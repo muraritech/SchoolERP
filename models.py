@@ -400,6 +400,8 @@ class AttendanceLog(Base):
     status = Column(String(20), default="present")  # present, absent, late, half_day
     is_manual_entry = Column(Boolean, default=False)  # If manually marked
     remarks = Column(String(255), nullable=True)
+    sms_sent = Column(Boolean, default=False)  # Whether SMS notification was sent
+    whatsapp_sent = Column(Boolean, default=False)  # Whether WhatsApp notification was sent
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     

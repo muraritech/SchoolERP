@@ -29,6 +29,10 @@ const DailyAttendance: React.FC = () => {
   const [sendSMS, setSendSMS] = useState(false);
   const [markingAbsent, setMarkingAbsent] = useState(false);
 
+  // Checkbox selection for notifications
+  const [selectedStudentIds, setSelectedStudentIds] = useState<Set<number>>(new Set());
+  const [sendingNotifications, setSendingNotifications] = useState(false);
+
   const fetchAttendance = useCallback(async () => {
     try {
       setLoading(true);
@@ -113,6 +117,47 @@ const DailyAttendance: React.FC = () => {
     }
   };
 
+  // Checkbox helpers
+  const toggleStudentSelection = (studentId: number) => {
+    setSelectedStudentIds(prev => {
+      const next = new Set(prev);
+      if (next.has(studentId)) next.delete(studentId);
+      else next.add(studentId);
+      return next;
+    });
+  };
+
+  // Only students with at least one unsent notification are eligible
+  const eligibleForNotify = attendanceRecords.filter(r => !r.sms_sent || !r.whatsapp_sent);
+
+  const toggleSelectAll = () => {
+    if (selectedStudentIds.size === eligibleForNotify.length && eligibleForNotify.length > 0) {
+      setSelectedStudentIds(new Set());
+    } else {
+      setSelectedStudentIds(new Set(eligibleForNotify.map(r => r.student_id)));
+    }
+  };
+
+  const handleSendNotifications = async (channel: 'sms' | 'whatsapp' | 'both') => {
+    if (selectedStudentIds.size === 0) return;
+    try {
+      setSendingNotifications(true);
+      setError(null);
+      const result = await attendanceService.sendNotifications(
+        Array.from(selectedStudentIds),
+        selectedDate,
+        channel
+      );
+      setSuccess(result.message);
+      setSelectedStudentIds(new Set());
+      fetchAttendance();
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to send notifications');
+    } finally {
+      setSendingNotifications(false);
+    }
+  };
+
   const getStatusBadge = (status: string) => {
     const styles: Record<string, string> = {
       present: 'bg-green-100 text-green-800',
@@ -150,7 +195,32 @@ const DailyAttendance: React.FC = () => {
           <h1 className="text-2xl font-bold text-gray-900">Daily Attendance</h1>
           <p className="text-gray-500">Track and manage student attendance</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex gap-3 flex-wrap">
+          {selectedStudentIds.size > 0 && (
+            <>
+              <button
+                onClick={() => handleSendNotifications('sms')}
+                disabled={sendingNotifications}
+                className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50 text-sm"
+              >
+                {sendingNotifications ? 'Sending...' : `Send SMS (${selectedStudentIds.size})`}
+              </button>
+              <button
+                onClick={() => handleSendNotifications('whatsapp')}
+                disabled={sendingNotifications}
+                className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 disabled:opacity-50 text-sm"
+              >
+                {sendingNotifications ? 'Sending...' : `Send WhatsApp (${selectedStudentIds.size})`}
+              </button>
+              <button
+                onClick={() => handleSendNotifications('both')}
+                disabled={sendingNotifications}
+                className="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 disabled:opacity-50 text-sm"
+              >
+                {sendingNotifications ? 'Sending...' : `Send Both (${selectedStudentIds.size})`}
+              </button>
+            </>
+          )}
           <button
             onClick={() => setShowMarkAbsentModal(true)}
             className="bg-orange-600 text-white px-4 py-2 rounded-lg hover:bg-orange-700"
@@ -308,58 +378,96 @@ const DailyAttendance: React.FC = () => {
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
           </div>
         ) : (
+          <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-gray-200">
             <thead className="bg-gray-50">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Student</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Class</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">RFID</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Check In</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Check Out</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Device</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Parent Phone</th>
+                <th className="px-3 py-3 text-center">
+                  <input
+                    type="checkbox"
+                    checked={selectedStudentIds.size > 0 && selectedStudentIds.size === eligibleForNotify.length && eligibleForNotify.length > 0}
+                    onChange={toggleSelectAll}
+                    className="h-4 w-4 text-indigo-600 rounded"
+                    title="Select all students with unsent notifications"
+                  />
+                </th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Student</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Class</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Check In</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Check Out</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+                <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">SMS Sent</th>
+                <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">WhatsApp Sent</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Device</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Parent Phone</th>
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
-              {attendanceRecords.map((record) => (
+              {attendanceRecords.map((record) => {
+                const canSelect = !record.sms_sent || !record.whatsapp_sent;
+                return (
                 <tr key={record.student_id} className={record.status === 'absent' ? 'bg-red-50' : ''}>
-                  <td className="px-6 py-4 whitespace-nowrap">
+                  <td className="px-3 py-3 text-center">
+                    {canSelect ? (
+                      <input
+                        type="checkbox"
+                        checked={selectedStudentIds.has(record.student_id)}
+                        onChange={() => toggleStudentSelection(record.student_id)}
+                        className="h-4 w-4 text-indigo-600 rounded"
+                      />
+                    ) : (
+                      <span className="text-green-500 text-sm">✓</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">
                     <div className="text-sm font-medium text-gray-900">{record.student_name}</div>
                     <div className="text-sm text-gray-500">{record.admission_number}</div>
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
                     {record.class_name} - {record.section_name}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 font-mono">
-                    {record.rfid_id || '-'}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
                     {formatTime(record.check_in_time)}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
                     {formatTime(record.check_out_time)}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
+                  <td className="px-4 py-3 whitespace-nowrap">
                     {getStatusBadge(record.status)}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                  <td className="px-4 py-3 whitespace-nowrap text-center">
+                    {record.sms_sent ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Yes</span>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">No</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap text-center">
+                    {record.whatsapp_sent ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Yes</span>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">No</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">
                     {record.device_name || (record.is_manual_entry ? 'Manual' : '-')}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">
                     {record.parent_phone || '-'}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
               {attendanceRecords.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-6 py-12 text-center text-gray-500">
+                  <td colSpan={10} className="px-6 py-12 text-center text-gray-500">
                     No attendance records found for the selected filters.
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 

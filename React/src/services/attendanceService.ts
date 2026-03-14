@@ -67,6 +67,8 @@ export interface DailyAttendanceRecord {
   device_name?: string;
   is_manual_entry: boolean;
   attendance_id?: number;
+  sms_sent: boolean;
+  whatsapp_sent: boolean;
 }
 
 export interface StudentAttendanceSummary {
@@ -220,6 +222,20 @@ const attendanceService = {
   getLiveAttendance: async (limit?: number): Promise<AttendanceLog[]> => {
     const params = limit ? { limit } : {};
     const response = await api.get('/attendance/live', { params });
+    return response.data;
+  },
+
+  // Send notifications (SMS/WhatsApp) to selected students
+  sendNotifications: async (
+    studentIds: number[],
+    attendanceDate?: string,
+    channels: 'sms' | 'whatsapp' | 'both' = 'both'
+  ): Promise<{ message: string; sms_sent: number; whatsapp_sent: number; errors: string[] }> => {
+    const params = new URLSearchParams();
+    studentIds.forEach(id => params.append('student_ids', String(id)));
+    if (attendanceDate) params.append('attendance_date', attendanceDate);
+    params.append('channels', channels);
+    const response = await api.post(`/attendance/send-notifications?${params}`);
     return response.data;
   },
 

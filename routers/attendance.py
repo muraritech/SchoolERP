@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, BackgroundTasks
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, and_, case
 from database import get_db
@@ -12,6 +12,9 @@ from auth import get_current_user, require_role
 from typing import List, Optional
 from datetime import datetime, date, time, timedelta
 import httpx
+import logging
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/attendance", tags=["Attendance Management"])
 
@@ -34,6 +37,8 @@ def build_attendance_response(log: AttendanceLog) -> dict:
         "status": log.status,
         "is_manual_entry": log.is_manual_entry,
         "remarks": log.remarks,
+        "sms_sent": log.sms_sent if hasattr(log, 'sms_sent') else False,
+        "whatsapp_sent": log.whatsapp_sent if hasattr(log, 'whatsapp_sent') else False,
         "created_at": log.created_at
     }
 
@@ -41,6 +46,7 @@ def build_attendance_response(log: AttendanceLog) -> dict:
 @router.post("/scan", response_model=RFIDScanResponse)
 async def process_rfid_scan(
     scan_data: RFIDScanRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db)
 ):
     """
@@ -86,6 +92,15 @@ async def process_rfid_scan(
         if existing_log.check_in_time and not existing_log.check_out_time:
             existing_log.check_out_time = scan_time
             db.commit()
+            # Send check-out notification in background
+            background_tasks.add_task(
+                send_attendance_notification_bg,
+                student_id=student.id,
+                attendance_log_id=existing_log.id,
+                event_type="check_out",
+                check_in_time=existing_log.check_in_time,
+                check_out_time=scan_time
+            )
             return RFIDScanResponse(
                 success=True,
                 message=f"Check-out recorded for {student.first_name}",
@@ -123,6 +138,16 @@ async def process_rfid_scan(
     db.add(new_log)
     db.commit()
     db.refresh(new_log)
+    
+    # Send check-in notification in background
+    background_tasks.add_task(
+        send_attendance_notification_bg,
+        student_id=student.id,
+        attendance_log_id=new_log.id,
+        event_type="check_in",
+        check_in_time=scan_time,
+        check_out_time=None
+    )
     
     return RFIDScanResponse(
         success=True,
@@ -275,7 +300,9 @@ async def get_daily_attendance(
             "status": student_status,
             "device_name": log.device.device_name if log and log.device else None,
             "is_manual_entry": log.is_manual_entry if log else False,
-            "attendance_id": log.id if log else None
+            "attendance_id": log.id if log else None,
+            "sms_sent": log.sms_sent if log and hasattr(log, 'sms_sent') else False,
+            "whatsapp_sent": log.whatsapp_sent if log and hasattr(log, 'whatsapp_sent') else False,
         })
     
     total_pages = (total_students + page_size - 1) // page_size
@@ -512,10 +539,14 @@ async def send_absence_sms(students: List[Student], attendance_date: date, db: S
             continue
         
         # Format message
+        cls = f"{student.class_info.class_name} - {student.class_info.section_name}" if student.class_info else "N/A"
         message = default_message.format(
             student_name=f"{student.first_name} {student.surname or ''}".strip(),
             date=attendance_date.strftime("%d-%m-%Y"),
-            admission_number=student.admission_number
+            admission_number=student.admission_number,
+            class_name=cls,
+            check_in_time="-",
+            check_out_time="-",
         )
         
         # Create SMS log entry
@@ -529,13 +560,20 @@ async def send_absence_sms(students: List[Student], attendance_date: date, db: S
         )
         db.add(sms_log)
         
-        # Try to send SMS (implement actual SMS sending logic based on provider)
+        # Try to send SMS
         try:
             success = await send_sms_via_provider(config, phone, message)
             if success:
                 sms_log.status = "sent"
                 sms_log.sent_at = datetime.utcnow()
                 sms_count += 1
+                # Update the attendance log sms_sent flag
+                att_log = db.query(AttendanceLog).filter(
+                    AttendanceLog.student_id == student.id,
+                    AttendanceLog.attendance_date == attendance_date
+                ).first()
+                if att_log:
+                    att_log.sms_sent = True
             else:
                 sms_log.status = "failed"
         except Exception as e:
@@ -567,6 +605,249 @@ async def send_sms_via_provider(config: SMSConfig, phone: str, message: str) -> 
         return False
     except Exception:
         return False
+
+
+# ==================== NOTIFICATION HELPERS ====================
+
+async def _get_sms_config_and_template(db: Session, template_type: str):
+    """Get active SMS config and template for a given type."""
+    config = db.query(SMSConfig).filter(
+        SMSConfig.is_active == True,
+        SMSConfig.is_default == True
+    ).first()
+    template = db.query(SMSTemplate).filter(
+        SMSTemplate.template_type == template_type,
+        SMSTemplate.is_active == True
+    ).first()
+    return config, template
+
+
+def _format_notification_message(template_text: str, student, event_type: str,
+                                  attendance_date=None, check_in_time=None, check_out_time=None) -> str:
+    """Format a notification message with student/attendance placeholders."""
+    name = f"{student.first_name} {student.surname or ''}".strip()
+    dt = attendance_date or date.today()
+    date_str = dt.strftime("%d-%m-%Y") if hasattr(dt, 'strftime') else str(dt)
+    cin = check_in_time.strftime("%I:%M %p") if check_in_time else "-"
+    cout = check_out_time.strftime("%I:%M %p") if check_out_time else "-"
+    cls = f"{student.class_info.class_name} - {student.class_info.section_name}" if student.class_info else "N/A"
+
+    return template_text.format(
+        student_name=name,
+        date=date_str,
+        admission_number=student.admission_number,
+        check_in_time=cin,
+        check_out_time=cout,
+        class_name=cls,
+    )
+
+
+_DEFAULT_TEMPLATES = {
+    "check_in": "Dear Parent, your ward {student_name} ({class_name}) has arrived at school on {date} at {check_in_time}.",
+    "check_out": "Dear Parent, your ward {student_name} ({class_name}) has left school on {date}. Check-in: {check_in_time}, Check-out: {check_out_time}.",
+    "attendance_absent": "Dear Parent, your ward {student_name} ({class_name}) was absent from school on {date}. Please contact the school for more details.",
+}
+
+
+async def _send_sms_for_log(db: Session, config: SMSConfig, student, message: str, msg_type: str) -> bool:
+    """Send SMS and create log entry."""
+    phone = student.mobile_number
+    if not phone or not config:
+        return False
+    sms_log = SMSLog(
+        config_id=config.id, student_id=student.id,
+        phone_number=phone, message=message,
+        message_type=msg_type, status="pending"
+    )
+    db.add(sms_log)
+    try:
+        success = await send_sms_via_provider(config, phone, message)
+        if success:
+            sms_log.status = "sent"
+            sms_log.sent_at = datetime.utcnow()
+            db.commit()
+            return True
+        sms_log.status = "failed"
+        db.commit()
+    except Exception as e:
+        sms_log.status = "failed"
+        sms_log.provider_response = str(e)
+        db.commit()
+    return False
+
+
+async def _send_whatsapp_for_log(db: Session, phone: str, message: str) -> bool:
+    """
+    Send WhatsApp message via configured provider.
+    Uses WhatsApp Business API / generic WhatsApp gateway.
+    Returns True if sent successfully.
+    """
+    if not phone:
+        return False
+    try:
+        # Normalize phone number
+        phone = phone.strip()
+        if not phone.startswith("+"):
+            if phone.startswith("0"):
+                phone = phone[1:]
+            if len(phone) == 10:
+                phone = "+91" + phone
+
+        # Try to find WhatsApp config (provider_name containing 'whatsapp')
+        whatsapp_config = db.query(SMSConfig).filter(
+            SMSConfig.is_active == True,
+            SMSConfig.provider_name.ilike("%whatsapp%")
+        ).first()
+
+        if whatsapp_config and whatsapp_config.base_url:
+            async with httpx.AsyncClient() as client:
+                payload = {
+                    "apikey": whatsapp_config.api_key,
+                    "phone": phone,
+                    "message": message,
+                }
+                headers = {"Authorization": f"Bearer {whatsapp_config.api_key}"}
+                response = await client.post(
+                    whatsapp_config.base_url, json=payload, headers=headers, timeout=30.0
+                )
+                return response.status_code in (200, 201)
+        # Fallback: log that WhatsApp is not configured but mark as attempted
+        logger.info(f"WhatsApp provider not configured. Message for {phone}: {message[:60]}...")
+        return False
+    except Exception as e:
+        logger.error(f"WhatsApp send error: {e}")
+        return False
+
+
+async def send_attendance_notification_bg(student_id: int, attendance_log_id: int,
+                                           event_type: str, check_in_time=None, check_out_time=None):
+    """Background task: send SMS + WhatsApp for a single attendance event."""
+    from database import SessionLocal
+    db = SessionLocal()
+    try:
+        student = db.query(Student).options(
+            joinedload(Student.class_info)
+        ).filter(Student.id == student_id).first()
+        if not student or not student.mobile_number:
+            return
+
+        log = db.query(AttendanceLog).filter(AttendanceLog.id == attendance_log_id).first()
+        if not log:
+            return
+
+        template_type = "check_in" if event_type == "check_in" else "check_out"
+        config, template = await _get_sms_config_and_template(db, template_type)
+        template_text = template.message_template if template else _DEFAULT_TEMPLATES.get(template_type, "")
+
+        message = _format_notification_message(
+            template_text, student, event_type,
+            log.attendance_date, check_in_time, check_out_time
+        )
+
+        # Send SMS
+        sms_ok = False
+        if config:
+            sms_ok = await _send_sms_for_log(db, config, student, message, f"attendance_{template_type}")
+        if sms_ok:
+            log.sms_sent = True
+
+        # Send WhatsApp
+        wa_ok = await _send_whatsapp_for_log(db, student.mobile_number, message)
+        if wa_ok:
+            log.whatsapp_sent = True
+
+        db.commit()
+    except Exception as e:
+        logger.error(f"Notification background task error: {e}")
+    finally:
+        db.close()
+
+
+# ==================== SEND NOTIFICATIONS ENDPOINT ====================
+
+@router.post("/send-notifications", response_model=dict)
+async def send_attendance_notifications(
+    student_ids: List[int] = Query(..., description="Student IDs to notify"),
+    attendance_date: date = Query(default=None, description="Attendance date"),
+    channels: str = Query(default="both", description="sms, whatsapp, or both"),
+    current_user: User = Depends(require_role(["super_admin", "admin", "teacher"])),
+    db: Session = Depends(get_db)
+):
+    """
+    Send SMS/WhatsApp notifications for selected students whose messages haven't been sent yet.
+    This is used to manually trigger notifications for students with sms_sent=No or whatsapp_sent=No.
+    """
+    if attendance_date is None:
+        attendance_date = date.today()
+
+    send_sms_flag = channels in ("sms", "both")
+    send_whatsapp_flag = channels in ("whatsapp", "both")
+
+    config, _ = await _get_sms_config_and_template(db, "attendance_absent")
+
+    sms_count = 0
+    whatsapp_count = 0
+    errors = []
+
+    for sid in student_ids:
+        student = db.query(Student).options(
+            joinedload(Student.class_info)
+        ).filter(Student.id == sid).first()
+        if not student:
+            continue
+
+        log = db.query(AttendanceLog).filter(
+            AttendanceLog.student_id == sid,
+            AttendanceLog.attendance_date == attendance_date
+        ).first()
+
+        if not log:
+            continue
+
+        # Determine message type based on student status
+        if log.status == "absent":
+            template_type = "attendance_absent"
+        elif log.check_out_time:
+            template_type = "check_out"
+        else:
+            template_type = "check_in"
+
+        _, template = await _get_sms_config_and_template(db, template_type)
+        template_text = template.message_template if template else _DEFAULT_TEMPLATES.get(template_type, "")
+
+        message = _format_notification_message(
+            template_text, student, template_type,
+            log.attendance_date, log.check_in_time, log.check_out_time
+        )
+
+        phone = student.mobile_number
+        if not phone:
+            errors.append(f"{student.first_name}: No phone number")
+            continue
+
+        # Send SMS if required and not already sent
+        if send_sms_flag and not log.sms_sent:
+            if config:
+                sms_ok = await _send_sms_for_log(db, config, student, message, f"attendance_{template_type}")
+                if sms_ok:
+                    log.sms_sent = True
+                    sms_count += 1
+
+        # Send WhatsApp if required and not already sent
+        if send_whatsapp_flag and not log.whatsapp_sent:
+            wa_ok = await _send_whatsapp_for_log(db, phone, message)
+            if wa_ok:
+                log.whatsapp_sent = True
+                whatsapp_count += 1
+
+    db.commit()
+
+    return {
+        "message": f"Notifications sent. SMS: {sms_count}, WhatsApp: {whatsapp_count}",
+        "sms_sent": sms_count,
+        "whatsapp_sent": whatsapp_count,
+        "errors": errors,
+    }
 
 
 @router.get("/live", response_model=List[dict])

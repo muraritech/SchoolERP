@@ -61,6 +61,11 @@ const AttendanceSummary = () => {
   const [studentHistory, setStudentHistory] = useState<StudentAttendanceHistory | null>(null);
   const [showStudentModal, setShowStudentModal] = useState(false);
 
+  // Notification states
+  const [selectedStudentIds, setSelectedStudentIds] = useState<Set<number>>(new Set());
+  const [sendingNotifications, setSendingNotifications] = useState(false);
+  const [success, setSuccess] = useState('');
+
   const years = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i);
   const months = [
     { value: 1, name: 'January' }, { value: 2, name: 'February' }, { value: 3, name: 'March' },
@@ -216,6 +221,53 @@ const AttendanceSummary = () => {
     }
   };
 
+  // Clear selection when data changes
+  useEffect(() => {
+    setSelectedStudentIds(new Set());
+  }, [dailyData]);
+
+  // Notification helpers
+  const eligibleForNotify = dailyData.filter(r => !r.sms_sent || !r.whatsapp_sent);
+
+  const toggleStudentSelection = (studentId: number) => {
+    setSelectedStudentIds(prev => {
+      const next = new Set(prev);
+      if (next.has(studentId)) next.delete(studentId);
+      else next.add(studentId);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedStudentIds.size === eligibleForNotify.length) {
+      setSelectedStudentIds(new Set());
+    } else {
+      setSelectedStudentIds(new Set(eligibleForNotify.map(r => r.student_id)));
+    }
+  };
+
+  const handleSendNotifications = async (channel: 'sms' | 'whatsapp' | 'both') => {
+    if (selectedStudentIds.size === 0) return;
+    setSendingNotifications(true);
+    setError('');
+    setSuccess('');
+    try {
+      const result = await attendanceService.sendNotifications(
+        Array.from(selectedStudentIds),
+        selectedDate,
+        channel
+      );
+      setSuccess(result.message || `Notifications sent successfully!`);
+      setSelectedStudentIds(new Set());
+      // Reload data to refresh sent status
+      loadData();
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to send notifications');
+    } finally {
+      setSendingNotifications(false);
+    }
+  };
+
   const getPercentageColor = (percentage: number) => {
     if (percentage >= 90) return 'text-green-600';
     if (percentage >= 75) return 'text-blue-600';
@@ -258,6 +310,13 @@ const AttendanceSummary = () => {
         <div className="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg flex justify-between items-center">
           <span>{error}</span>
           <button onClick={() => setError('')} className="text-red-700 hover:text-red-900 text-xl">&times;</button>
+        </div>
+      )}
+
+      {success && (
+        <div className="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded-lg flex justify-between items-center">
+          <span>{success}</span>
+          <button onClick={() => setSuccess('')} className="text-green-700 hover:text-green-900 text-xl">&times;</button>
         </div>
       )}
 
@@ -380,6 +439,45 @@ const AttendanceSummary = () => {
         </div>
       </div>
 
+      {/* Send Notification Buttons (Daily view only) */}
+      {viewType === 'daily' && selectedStudentIds.size > 0 && (
+        <div className="bg-white rounded-xl shadow-sm p-4 mb-6 flex flex-wrap items-center gap-3">
+          <span className="text-sm font-medium text-gray-700">
+            {selectedStudentIds.size} student{selectedStudentIds.size > 1 ? 's' : ''} selected
+          </span>
+          <button
+            onClick={() => handleSendNotifications('sms')}
+            disabled={sendingNotifications}
+            className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center gap-2 text-sm font-medium"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+            </svg>
+            Send SMS ({selectedStudentIds.size})
+          </button>
+          <button
+            onClick={() => handleSendNotifications('whatsapp')}
+            disabled={sendingNotifications}
+            className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 flex items-center gap-2 text-sm font-medium"
+          >
+            <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/>
+            </svg>
+            Send WhatsApp ({selectedStudentIds.size})
+          </button>
+          <button
+            onClick={() => handleSendNotifications('both')}
+            disabled={sendingNotifications}
+            className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center gap-2 text-sm font-medium"
+          >
+            Send Both ({selectedStudentIds.size})
+          </button>
+          {sendingNotifications && (
+            <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-indigo-600" />
+          )}
+        </div>
+      )}
+
       {/* Statistics Cards */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
         <div className="bg-white rounded-xl shadow-sm p-5 border-l-4 border-indigo-500">
@@ -416,21 +514,46 @@ const AttendanceSummary = () => {
               <table className="min-w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50">
                   <tr>
+                    <th className="px-4 py-3.5 text-center">
+                      <input
+                        type="checkbox"
+                        checked={eligibleForNotify.length > 0 && selectedStudentIds.size === eligibleForNotify.length}
+                        onChange={toggleSelectAll}
+                        className="h-4 w-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
+                        title="Select all for notifications"
+                      />
+                    </th>
                     <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Student</th>
                     <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Admission No</th>
                     <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Class</th>
                     <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Check In</th>
                     <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Check Out</th>
                     <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
+                    <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">SMS Sent</th>
+                    <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">WhatsApp Sent</th>
                     <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="bg-white divide-y divide-gray-200">
                   {dailyData.length === 0 ? (
-                    <tr><td colSpan={7} className="px-6 py-12 text-center text-gray-500">No attendance records found</td></tr>
+                    <tr><td colSpan={10} className="px-6 py-12 text-center text-gray-500">No attendance records found</td></tr>
                   ) : (
-                    dailyData.map((record) => (
+                    dailyData.map((record) => {
+                      const canSelect = !record.sms_sent || !record.whatsapp_sent;
+                      return (
                       <tr key={record.student_id} className="hover:bg-gray-50 transition-colors">
+                        <td className="px-4 py-4 text-center">
+                          {canSelect ? (
+                            <input
+                              type="checkbox"
+                              checked={selectedStudentIds.has(record.student_id)}
+                              onChange={() => toggleStudentSelection(record.student_id)}
+                              className="h-4 w-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
+                            />
+                          ) : (
+                            <span className="text-green-500" title="All notifications sent">✓</span>
+                          )}
+                        </td>
                         <td className="px-6 py-4 whitespace-nowrap">
                           <div className="flex items-center">
                             <div className="h-10 w-10 flex-shrink-0 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-medium">
@@ -456,6 +579,16 @@ const AttendanceSummary = () => {
                           </span>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-center">
+                          <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${record.sms_sent ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
+                            {record.sms_sent ? 'Yes' : 'No'}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-center">
+                          <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${record.whatsapp_sent ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
+                            {record.whatsapp_sent ? 'Yes' : 'No'}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-center">
                           <button
                             onClick={() => viewStudentHistory(record.student_id)}
                             className="text-indigo-600 hover:text-indigo-900 text-sm font-medium"
@@ -464,7 +597,8 @@ const AttendanceSummary = () => {
                           </button>
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>
