@@ -12,7 +12,8 @@ export interface Student {
   caste?: string;
   aadhaar_number?: string;
   pen?: string;
-  photo_url?: string;
+  photo_data?: string;
+  photo_thumbnail?: string;
   mobile_number?: string;
   phone_number?: string;
   email?: string;
@@ -44,7 +45,8 @@ export interface StudentCreate {
   caste?: string;
   aadhaar_number?: string;
   pen?: string;
-  photo_url?: string;
+  photo_data?: string;
+  photo_thumbnail?: string;
   mobile_number?: string;
   phone_number?: string;
   email?: string;
@@ -67,7 +69,8 @@ export interface StudentUpdate {
   caste?: string;
   aadhaar_number?: string;
   pen?: string;
-  photo_url?: string;
+  photo_data?: string;
+  photo_thumbnail?: string;
   mobile_number?: string;
   phone_number?: string;
   email?: string;
@@ -231,7 +234,7 @@ export interface PerformanceReport {
     mobile_number?: string;
     address?: string;
     admission_date?: string;
-    photo_url?: string;
+    photo_thumbnail?: string;
   };
   attendance?: {
     from_date: string;

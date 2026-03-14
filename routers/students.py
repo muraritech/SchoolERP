@@ -11,13 +11,38 @@ from auth import get_current_user, require_role
 from typing import Optional, List
 import csv
 import io
+import base64
 from datetime import datetime, date, timedelta
+from PIL import Image
 import time
 
 router = APIRouter(prefix="/api/students", tags=["Student Management"])
 
 
-def build_student_response(student: Student) -> dict:
+def generate_thumbnail(base64_data: str, max_size: int = 64) -> str:
+    """Generate a small base64 thumbnail from a base64 image string.
+    Returns a base64 JPEG string for list views (64x64, quality 50)."""
+    try:
+        # Extract raw base64 data if it has a data URI prefix
+        if ',' in base64_data:
+            raw = base64_data.split(',', 1)[1]
+        else:
+            raw = base64_data
+
+        img_bytes = base64.b64decode(raw)
+        img = Image.open(io.BytesIO(img_bytes))
+        img = img.convert('RGB')
+        img.thumbnail((max_size, max_size), Image.LANCZOS)
+
+        buffer = io.BytesIO()
+        img.save(buffer, format='JPEG', quality=50, optimize=True)
+        thumb_b64 = base64.b64encode(buffer.getvalue()).decode('utf-8')
+        return f"data:image/jpeg;base64,{thumb_b64}"
+    except Exception:
+        return ""
+
+
+def build_student_response(student: Student, include_photo: bool = False) -> dict:
     """Build student response with class details."""
     response = {
         "id": student.id,
@@ -31,7 +56,8 @@ def build_student_response(student: Student) -> dict:
         "caste": student.caste,
         "aadhaar_number": student.aadhaar_number,
         "pen": student.pen,
-        "photo_url": student.photo_url,
+        "photo_data": student.photo_data if include_photo else None,
+        "photo_thumbnail": student.photo_thumbnail,
         "mobile_number": student.mobile_number,
         "phone_number": student.phone_number,
         "email": student.email,
@@ -206,14 +232,19 @@ async def create_student(
                 detail=f"Class with id {student_data.class_id} not found"
             )
     
-    new_student = Student(**student_data.model_dump())
+    data = student_data.model_dump()
+    # Generate thumbnail if photo_data is provided
+    if data.get('photo_data'):
+        data['photo_thumbnail'] = generate_thumbnail(data['photo_data'])
+    
+    new_student = Student(**data)
     db.add(new_student)
     db.commit()
     db.refresh(new_student)
     
     # Reload with relationships
     student = db.query(Student).options(joinedload(Student.class_info)).filter(Student.id == new_student.id).first()
-    return StudentResponse(**build_student_response(student))
+    return StudentResponse(**build_student_response(student, include_photo=True))
 
 
 @router.get("/{student_id}", response_model=StudentResponse, summary="Get Student Details")
@@ -229,7 +260,7 @@ async def get_student(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Student with id {student_id} not found"
         )
-    return StudentResponse(**build_student_response(student))
+    return StudentResponse(**build_student_response(student, include_photo=True))
 
 
 @router.put("/{student_id}", response_model=StudentResponse, summary="Update Student")
@@ -258,6 +289,10 @@ async def update_student(
                 detail=f"Class with id {update_data['class_id']} not found"
             )
     
+    # Generate thumbnail if photo_data is being updated
+    if 'photo_data' in update_data and update_data['photo_data']:
+        update_data['photo_thumbnail'] = generate_thumbnail(update_data['photo_data'])
+    
     for field, value in update_data.items():
         setattr(student, field, value)
     
@@ -266,7 +301,7 @@ async def update_student(
     
     # Reload with relationships
     student = db.query(Student).options(joinedload(Student.class_info)).filter(Student.id == student_id).first()
-    return StudentResponse(**build_student_response(student))
+    return StudentResponse(**build_student_response(student, include_photo=True))
 
 
 @router.delete("/{student_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete Student")
@@ -448,7 +483,6 @@ async def import_students_csv(
                     mobile_number=safe_str(row.get('Mobile Number'), 15),
                     session_timings=safe_str(row.get('* Sessions (Student Timings)'), 100),
                     class_id=class_id,
-                    photo_url=safe_str(row.get('Photo'), 500),
                     aadhaar_number=safe_str(row.get('Adhar Card Number'), 20),
                     parent_login_username=safe_str(row.get('Login Username For Parent'), 100),
                     parent_login_password=safe_str(row.get('Login Password For Parent'), 255),
@@ -742,7 +776,7 @@ async def get_student_performance_report(
             "mobile_number": student.mobile_number,
             "address": student.address,
             "admission_date": str(student.admission_date) if student.admission_date else None,
-            "photo_url": student.photo_url
+            "photo_thumbnail": student.photo_thumbnail
         },
         "attendance": {
             "from_date": str(year_start),

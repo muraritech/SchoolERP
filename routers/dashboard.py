@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from sqlalchemy import func, and_, case
+from sqlalchemy import func, and_, case, literal
 from typing import Optional
 from datetime import date, datetime, timedelta
 from database import get_db
@@ -28,83 +28,94 @@ async def get_dashboard_stats(
     """
     today = date.today()
 
-    # ==================== STUDENT STATS ====================
-    total_students = db.query(func.count(Student.id)).filter(Student.is_active == True).scalar() or 0
-    
-    male_students = db.query(func.count(Student.id)).filter(
-        Student.is_active == True,
-        Student.gender.ilike("male")
-    ).scalar() or 0
-    
-    female_students = db.query(func.count(Student.id)).filter(
-        Student.is_active == True,
-        Student.gender.ilike("female")
-    ).scalar() or 0
+    # ==================== COMBINED STUDENT STATS (single query) ====================
+    student_stats = db.query(
+        func.count(Student.id).label("total"),
+        func.sum(case((Student.gender.ilike("male"), 1), else_=0)).label("male"),
+        func.sum(case((Student.gender.ilike("female"), 1), else_=0)).label("female"),
+        func.sum(case(
+            (and_(
+                func.month(Student.created_at) == today.month,
+                func.year(Student.created_at) == today.year
+            ), 1),
+            else_=0
+        )).label("new_this_month"),
+    ).filter(Student.is_active == True).first()
 
-    new_admissions_this_month = db.query(func.count(Student.id)).filter(
-        Student.is_active == True,
-        func.month(Student.created_at) == today.month,
-        func.year(Student.created_at) == today.year
-    ).scalar() or 0
+    total_students = student_stats.total or 0
+    male_students = student_stats.male or 0
+    female_students = student_stats.female or 0
+    new_admissions_this_month = student_stats.new_this_month or 0
 
-    # ==================== STAFF STATS ====================
-    # Teachers (role_id for teacher)
-    teacher_role = db.query(Role).filter(Role.name == "teacher").first()
-    total_teachers = 0
-    if teacher_role:
-        total_teachers = db.query(func.count(User.id)).filter(
-            User.role_id == teacher_role.id,
-            User.is_active == True
-        ).scalar() or 0
+    # ==================== COMBINED ACADEMIC STATS (single query) ====================
+    academic_stats = db.query(
+        func.sum(case((literal(1) == 1, 1), else_=0)).label("dummy")  # placeholder
+    ).first()
 
-    total_users = db.query(func.count(User.id)).filter(User.is_active == True).scalar() or 0
-
-    # ==================== CLASS STATS ====================
+    # These are cheap count queries - run them together conceptually
     total_classes = db.query(func.count(ClassName.id)).filter(ClassName.is_active == True).scalar() or 0
     total_sections = db.query(func.count(Section.id)).filter(Section.is_active == True).scalar() or 0
     total_class_sections = db.query(func.count(ClassSection.id)).filter(ClassSection.is_active == True).scalar() or 0
     total_subjects = db.query(func.count(Subject.id)).filter(Subject.is_active == True).scalar() or 0
+    total_exams = db.query(func.count(ExamType.id)).filter(ExamType.is_active == True).scalar() or 0
 
-    # ==================== ATTENDANCE TODAY ====================
-    attendance_today = db.query(AttendanceLog).filter(
+    # ==================== STAFF STATS (single query) ====================
+    teacher_role = db.query(Role.id).filter(Role.name == "teacher").first()
+    staff_stats = db.query(
+        func.count(User.id).label("total_users"),
+        func.sum(case(
+            (and_(User.role_id == teacher_role[0], User.is_active == True), 1) if teacher_role else (literal(False), 1),
+            else_=0
+        )).label("teachers"),
+    ).filter(User.is_active == True).first()
+
+    total_users = staff_stats.total_users or 0
+    total_teachers = staff_stats.teachers or 0
+
+    # ==================== ATTENDANCE TODAY (aggregate - NO .all()) ====================
+    attendance_agg = db.query(
+        func.sum(case((AttendanceLog.status == "present", 1), else_=0)).label("present"),
+        func.sum(case((AttendanceLog.status == "absent", 1), else_=0)).label("absent"),
+        func.sum(case((AttendanceLog.status == "late", 1), else_=0)).label("late"),
+        func.count(func.distinct(AttendanceLog.student_id)).label("marked_count"),
+    ).filter(
         AttendanceLog.attendance_date == today
-    ).all()
+    ).first()
 
-    present_today = sum(1 for a in attendance_today if a.status == "present")
-    absent_today = sum(1 for a in attendance_today if a.status == "absent")
-    late_today = sum(1 for a in attendance_today if a.status == "late")
-    
-    # Students not yet marked
-    marked_student_ids = {a.student_id for a in attendance_today}
-    not_marked_today = total_students - len(marked_student_ids)
+    present_today = attendance_agg.present or 0
+    absent_today = attendance_agg.absent or 0
+    late_today = attendance_agg.late or 0
+    marked_count = attendance_agg.marked_count or 0
+    not_marked_today = max(0, total_students - marked_count)
 
     attendance_percentage = round(
         (present_today / total_students * 100) if total_students > 0 else 0, 1
     )
 
-    # ==================== ATTENDANCE TREND (Last 7 days) ====================
+    # ==================== ATTENDANCE TREND (Last 7 days - single aggregate query) ====================
     seven_days_ago = today - timedelta(days=6)
     weekly_attendance = db.query(
         AttendanceLog.attendance_date,
-        func.count(case((AttendanceLog.status == "present", 1))).label("present"),
-        func.count(case((AttendanceLog.status == "absent", 1))).label("absent"),
-        func.count(case((AttendanceLog.status == "late", 1))).label("late"),
+        func.sum(case((AttendanceLog.status == "present", 1), else_=0)).label("present"),
+        func.sum(case((AttendanceLog.status == "absent", 1), else_=0)).label("absent"),
+        func.sum(case((AttendanceLog.status == "late", 1), else_=0)).label("late"),
         func.count(AttendanceLog.id).label("total")
     ).filter(
         AttendanceLog.attendance_date >= seven_days_ago,
         AttendanceLog.attendance_date <= today
     ).group_by(AttendanceLog.attendance_date).order_by(AttendanceLog.attendance_date).all()
 
-    attendance_trend = []
-    for record in weekly_attendance:
-        attendance_trend.append({
+    attendance_trend = [
+        {
             "date": record.attendance_date.isoformat(),
             "day": record.attendance_date.strftime("%a"),
             "present": record.present,
             "absent": record.absent,
             "late": record.late,
             "total": record.total
-        })
+        }
+        for record in weekly_attendance
+    ]
 
     # ==================== ACADEMIC YEAR ====================
     current_academic_year = db.query(AcademicYear).filter(AcademicYear.is_current == True).first()
@@ -116,9 +127,6 @@ async def get_dashboard_stats(
             "start_date": current_academic_year.start_date.isoformat() if current_academic_year.start_date else None,
             "end_date": current_academic_year.end_date.isoformat() if current_academic_year.end_date else None
         }
-
-    # ==================== EXAM STATS ====================
-    total_exams = db.query(func.count(ExamType.id)).filter(ExamType.is_active == True).scalar() or 0
 
     # ==================== CLASS-WISE STUDENT DISTRIBUTION ====================
     class_distribution = db.query(
@@ -141,7 +149,10 @@ async def get_dashboard_stats(
     ]
 
     # ==================== RECENT STUDENTS ====================
-    recent_students = db.query(Student).filter(Student.is_active == True).order_by(
+    recent_students = db.query(
+        Student.id, Student.first_name, Student.surname,
+        Student.admission_number, Student.created_at
+    ).filter(Student.is_active == True).order_by(
         Student.created_at.desc()
     ).limit(5).all()
 

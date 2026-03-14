@@ -99,8 +99,8 @@ const ReportCard = ({ reportCard, examName, academicYear, gradeScale, displayMar
               <h3 className="font-semibold text-purple-800">Student Details</h3>
             </div>
             <div className="flex items-start gap-4">
-              {reportCard.photo_url ? (
-                <img src={reportCard.photo_url} alt="Student" className="h-14 w-14 rounded-lg object-cover border-2 border-purple-200" />
+              {reportCard.photo_thumbnail ? (
+                <img src={reportCard.photo_thumbnail} alt="Student" className="h-14 w-14 rounded-lg object-cover border-2 border-purple-200" />
               ) : (
                 <div className="h-14 w-14 bg-gradient-to-br from-purple-500 to-pink-500 rounded-lg flex items-center justify-center text-white text-xl font-bold">
                   {reportCard.student_name.charAt(0)}

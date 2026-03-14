@@ -202,7 +202,8 @@ class Student(Base):
     caste = Column(String(50), nullable=True)  # Caste
     aadhaar_number = Column(String(20), nullable=True, index=True)  # Adhar Card Number
     pen = Column(String(50), nullable=True, index=True)  # PEN (Permanent Education Number)
-    photo_url = Column(String(500), nullable=True)  # Photo
+    photo_data = Column(Text, nullable=True)  # Base64 encoded photo (full resolution)
+    photo_thumbnail = Column(Text, nullable=True)  # Base64 encoded thumbnail (low-res for list view)
     
     # Contact Information
     mobile_number = Column(String(15), nullable=True, index=True)  # Mobile Number

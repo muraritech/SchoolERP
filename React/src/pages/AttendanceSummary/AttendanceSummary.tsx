@@ -26,7 +26,7 @@ const AttendanceSummary = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalRecords, setTotalRecords] = useState(0);
-  const pageSize = 20;
+  const pageSize = 10;
 
   // Filter states
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());

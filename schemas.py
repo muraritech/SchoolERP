@@ -350,7 +350,8 @@ class StudentBase(BaseModel):
     blood_group: Optional[str] = None
     caste: Optional[str] = None
     aadhaar_number: Optional[str] = None
-    photo_url: Optional[str] = None
+    photo_data: Optional[str] = None  # Base64 encoded photo
+    photo_thumbnail: Optional[str] = None  # Base64 thumbnail (auto-generated)
     
     # Contact Information
     mobile_number: Optional[str] = None
@@ -384,7 +385,8 @@ class StudentUpdate(BaseModel):
     caste: Optional[str] = None
     aadhaar_number: Optional[str] = None
     pen: Optional[str] = None
-    photo_url: Optional[str] = None
+    photo_data: Optional[str] = None  # Base64 encoded photo
+    photo_thumbnail: Optional[str] = None  # Base64 thumbnail (auto-generated)
     
     # Contact Information
     mobile_number: Optional[str] = None
