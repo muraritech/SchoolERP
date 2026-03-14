@@ -20,3 +20,157 @@ code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
     monospace;
 }
+
+/* ===== Global Dark Mode Theme ===== */
+
+/* Body & root backgrounds */
+.dark body,
+.dark {
+  color-scheme: dark;
+}
+
+/* White cards / panels → dark surface */
+.dark .bg-white {
+  background-color: #1e293b !important; /* slate-800 */
+}
+
+/* Light gray backgrounds → dark base */
+.dark .bg-gray-50 {
+  background-color: #0f172a !important; /* slate-900 */
+}
+.dark .bg-gray-100 {
+  background-color: #111827 !important; /* gray-900 */
+}
+
+/* Text colors */
+.dark .text-gray-900 {
+  color: #f1f5f9 !important; /* slate-100 */
+}
+.dark .text-gray-800 {
+  color: #e2e8f0 !important; /* slate-200 */
+}
+.dark .text-gray-700 {
+  color: #cbd5e1 !important; /* slate-300 */
+}
+.dark .text-gray-600 {
+  color: #94a3b8 !important; /* slate-400 */
+}
+.dark .text-gray-500 {
+  color: #64748b !important; /* slate-500 */
+}
+
+/* Borders */
+.dark .border-gray-200 {
+  border-color: #334155 !important; /* slate-700 */
+}
+.dark .border-gray-300 {
+  border-color: #475569 !important; /* slate-600 */
+}
+.dark .border-gray-100 {
+  border-color: #1e293b !important; /* slate-800 */
+}
+.dark .divide-gray-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #334155 !important;
+}
+
+/* Table header backgrounds */
+.dark .bg-gray-50 th,
+.dark thead.bg-gray-50 {
+  background-color: #1e293b !important;
+}
+.dark tr:hover {
+  background-color: rgba(51, 65, 85, 0.3) !important;
+}
+
+/* Inputs / selects */
+.dark input,
+.dark select,
+.dark textarea {
+  background-color: #1e293b !important;
+  border-color: #475569 !important;
+  color: #e2e8f0 !important;
+}
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #64748b !important;
+}
+.dark input:focus,
+.dark select:focus,
+.dark textarea:focus {
+  border-color: #6366f1 !important;
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2) !important;
+}
+
+/* Modals / overlays */
+.dark .bg-black\/50,
+.dark .bg-black\/30 {
+  background-color: rgba(0, 0, 0, 0.7) !important;
+}
+
+/* Shadow adjustments → darker in dark mode */
+.dark .shadow-sm,
+.dark .shadow,
+.dark .shadow-md,
+.dark .shadow-lg {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.3) !important;
+}
+
+/* Hover states on white/light bg */
+.dark .hover\:bg-gray-50:hover {
+  background-color: #334155 !important;
+}
+.dark .hover\:bg-gray-100:hover {
+  background-color: #1e293b !important;
+}
+
+/* Badge / pill backgrounds */
+.dark .bg-indigo-100 {
+  background-color: rgba(99, 102, 241, 0.2) !important;
+}
+.dark .bg-green-100 {
+  background-color: rgba(34, 197, 94, 0.15) !important;
+}
+.dark .bg-red-100 {
+  background-color: rgba(239, 68, 68, 0.15) !important;
+}
+.dark .bg-yellow-100 {
+  background-color: rgba(234, 179, 8, 0.15) !important;
+}
+.dark .bg-blue-100 {
+  background-color: rgba(59, 130, 246, 0.15) !important;
+}
+.dark .bg-purple-100 {
+  background-color: rgba(168, 85, 247, 0.15) !important;
+}
+.dark .bg-orange-100 {
+  background-color: rgba(249, 115, 22, 0.15) !important;
+}
+
+/* Rounded card containers that use ring/border */
+.dark .ring-1.ring-gray-200,
+.dark .ring-gray-200 {
+  --tw-ring-color: #334155 !important;
+}
+
+/* Scrollbar in dark mode */
+.dark ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.dark ::-webkit-scrollbar-track {
+  background: #1e293b;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: #475569;
+  border-radius: 4px;
+}
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+
+/* Smooth transition for theme switch */
+*, *::before, *::after {
+  transition-property: background-color, border-color, color;
+  transition-duration: 200ms;
+  transition-timing-function: ease-in-out;
+}
