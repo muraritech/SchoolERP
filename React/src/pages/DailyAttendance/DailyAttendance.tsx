@@ -32,17 +32,17 @@ const DailyAttendance: React.FC = () => {
   const fetchAttendance = useCallback(async () => {
     try {
       setLoading(true);
-      const data = await attendanceService.getDailyAttendance({
+      const response = await attendanceService.getDailyAttendance({
         attendance_date: selectedDate,
         class_name: selectedClass || undefined,
         section_name: selectedSection || undefined,
         status_filter: statusFilter || undefined,
       });
-      setAttendanceRecords(data);
+      setAttendanceRecords(response.data);
       
       // Extract unique class options
       const uniqueClasses = new Map<string, ClassOption>();
-      data.forEach(record => {
+      response.data.forEach((record: DailyAttendanceRecord) => {
         if (record.class_name) {
           const key = `${record.class_name}-${record.section_name || ''}`;
           if (!uniqueClasses.has(key)) {
