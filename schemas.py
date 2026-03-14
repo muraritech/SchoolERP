@@ -383,6 +383,7 @@ class StudentUpdate(BaseModel):
     blood_group: Optional[str] = None
     caste: Optional[str] = None
     aadhaar_number: Optional[str] = None
+    pen: Optional[str] = None
     photo_url: Optional[str] = None
     
     # Contact Information

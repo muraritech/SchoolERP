@@ -81,6 +81,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         { path: '/examination/manage-exams', label: 'Manage Exams', icon: '📋', roles: ['super_admin', 'admin'] },
         { path: '/examination/map-exams', label: 'Map Exams', icon: '📌', roles: ['super_admin', 'admin'] },
         { path: '/examination/marks-entry', label: 'Marks Entry', icon: '✏️', roles: ['super_admin', 'admin', 'teacher'] },
+        { path: '/examination/results', label: 'Results', icon: '📊', roles: ['super_admin', 'admin', 'teacher'] },
       ]
     },
     { 
@@ -119,7 +120,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         <div className="p-4 border-b border-indigo-700">
           <div className="flex items-center justify-between">
             {sidebarOpen && (
-              <h1 className="text-lg font-bold">School ERP</h1>
+              <h1 className="text-lg font-bold">KRISHNAVENI</h1>
             )}
             <button
               onClick={() => setSidebarOpen(!sidebarOpen)}

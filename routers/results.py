@@ -328,7 +328,7 @@ async def get_report_cards(
             "student_id": student.id,
             "student_name": student_name,
             "admission_number": student.admission_number or "",
-            "father_name": student.father_name or "",
+            "father_name": student.father_guardian_name or "",
             "photo_url": student.photo_url,
             "class_name": cs_class_name,
             "section_name": cs_section_name,

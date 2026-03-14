@@ -30,6 +30,7 @@ def build_student_response(student: Student) -> dict:
         "blood_group": student.blood_group,
         "caste": student.caste,
         "aadhaar_number": student.aadhaar_number,
+        "pen": student.pen,
         "photo_url": student.photo_url,
         "mobile_number": student.mobile_number,
         "phone_number": student.phone_number,

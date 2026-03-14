@@ -19,6 +19,7 @@ import MarksEntry from './pages/MarksEntry/MarksEntry';
 import Devices from './pages/Devices/Devices';
 import AttendanceSummary from './pages/AttendanceSummary/AttendanceSummary';
 import SMSSettings from './pages/SMSSettings/SMSSettings';
+import Results from './pages/Results/Results';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated, isLoading } = useAuth();
@@ -192,6 +193,14 @@ const AppRoutes = () => {
         element={
           <ProtectedRoute>
             <MarksEntry />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/examination/results"
+        element={
+          <ProtectedRoute>
+            <Results />
           </ProtectedRoute>
         }
       />

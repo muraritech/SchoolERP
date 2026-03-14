@@ -201,6 +201,7 @@ class Student(Base):
     blood_group = Column(String(10), nullable=True)  # Blood Group
     caste = Column(String(50), nullable=True)  # Caste
     aadhaar_number = Column(String(20), nullable=True, index=True)  # Adhar Card Number
+    pen = Column(String(50), nullable=True, index=True)  # PEN (Permanent Education Number)
     photo_url = Column(String(500), nullable=True)  # Photo
     
     # Contact Information

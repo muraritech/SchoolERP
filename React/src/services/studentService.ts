@@ -11,6 +11,7 @@ export interface Student {
   blood_group?: string;
   caste?: string;
   aadhaar_number?: string;
+  pen?: string;
   photo_url?: string;
   mobile_number?: string;
   phone_number?: string;
@@ -42,6 +43,7 @@ export interface StudentCreate {
   blood_group?: string;
   caste?: string;
   aadhaar_number?: string;
+  pen?: string;
   photo_url?: string;
   mobile_number?: string;
   phone_number?: string;
@@ -64,6 +66,7 @@ export interface StudentUpdate {
   blood_group?: string;
   caste?: string;
   aadhaar_number?: string;
+  pen?: string;
   photo_url?: string;
   mobile_number?: string;
   phone_number?: string;
