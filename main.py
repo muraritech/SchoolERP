@@ -1,0 +1,73 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from contextlib import asynccontextmanager
+from database import engine, Base
+from routers import auth, subjects, teachers, fees, attendance, exams, students, class_names, sections, class_sections, grades, academic_years, exam_types, examination_schedules
+from config import settings
+
+# Create database tables on startup (with error handling)
+try:
+    Base.metadata.create_all(bind=engine)
+except Exception as e:
+    print(f"Warning: Could not create tables at startup: {e}")
+    print("Tables may already exist or database may not be accessible yet.")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application lifespan context manager."""
+    # Startup
+    print(f"Starting {settings.APP_NAME} v{settings.APP_VERSION}")
+    yield
+    # Shutdown
+    print(f"Shutting down {settings.APP_NAME}")
+
+# Initialize FastAPI application
+app = FastAPI(
+    title=settings.APP_NAME,
+    version=settings.APP_VERSION,
+    description="School Management ERP Web API with role-based access control",
+    lifespan=lifespan
+)
+
+# CORS Configuration
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Change in production
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Include routers
+app.include_router(auth.router)
+app.include_router(subjects.router)
+app.include_router(teachers.router)
+app.include_router(students.router)
+app.include_router(fees.router)
+app.include_router(attendance.router)
+app.include_router(exams.router)
+app.include_router(class_names.router)
+app.include_router(sections.router)
+app.include_router(class_sections.router)
+app.include_router(grades.router)
+app.include_router(academic_years.router)
+app.include_router(exam_types.router)
+app.include_router(examination_schedules.router)
+
+@app.get("/", tags=["Health"])
+async def root():
+    """API health check endpoint."""
+    return {
+        "message": "School Management ERP API is running",
+        "app": settings.APP_NAME,
+        "version": settings.APP_VERSION
+    }
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(
+        "main:app",
+        host="0.0.0.0",
+        port=8000,
+        reload=settings.DEBUG
+    )

@@ -1,0 +1,701 @@
+from pydantic import BaseModel, EmailStr, Field, field_validator
+from typing import Optional, List
+from datetime import date, datetime
+from enum import Enum
+
+# ==================== AUTHENTICATION SCHEMAS ====================
+class TokenData(BaseModel):
+    """JWT token data schema."""
+    sub: str
+    user_id: int
+    role: str
+    exp: Optional[datetime] = None
+
+class TokenResponse(BaseModel):
+    """Token response schema."""
+    access_token: str
+    token_type: str = "bearer"
+    user_id: int
+    role: str
+
+class LoginRequest(BaseModel):
+    """Login request schema."""
+    email: str
+    password: str
+
+# ==================== ROLE SCHEMAS ====================
+class RoleBase(BaseModel):
+    """Base role schema."""
+    name: str
+    description: Optional[str] = None
+
+class RoleCreate(RoleBase):
+    """Role creation schema."""
+    pass
+
+class RoleResponse(RoleBase):
+    """Role response schema."""
+    id: int
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ==================== USER SCHEMAS ====================
+class UserBase(BaseModel):
+    """Base user schema."""
+    email: EmailStr
+    username: str
+    full_name: str
+    phone: Optional[str] = None
+    role_id: int
+
+class UserCreate(UserBase):
+    """User creation schema."""
+    password: str
+    
+    @field_validator("password")
+    def validate_password(cls, v):
+        if len(v) < 8:
+            raise ValueError("Password must be at least 8 characters long")
+        return v
+
+class UserUpdate(BaseModel):
+    """User update schema."""
+    full_name: Optional[str] = None
+    phone: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class UserResponse(UserBase):
+    """User response schema."""
+    id: int
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ==================== SUBJECT SCHEMAS ====================
+class SubjectBase(BaseModel):
+    """Base subject schema."""
+    name: str
+    code: str
+    description: Optional[str] = None
+
+class SubjectCreate(SubjectBase):
+    """Subject creation schema."""
+    pass
+
+class SubjectUpdate(BaseModel):
+    """Subject update schema."""
+    name: Optional[str] = None
+    description: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class SubjectResponse(SubjectBase):
+    """Subject response schema."""
+    id: int
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+class ClassSectionInfo(BaseModel):
+    """Class section info for subject response."""
+    id: int
+    class_name: str
+    section_name: str
+
+
+class SubjectWithClassSectionsResponse(SubjectBase):
+    """Subject response with class sections."""
+    id: int
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    class_sections: List[ClassSectionInfo] = []
+    
+    class Config:
+        from_attributes = True
+
+
+class SubjectClassSectionAssign(BaseModel):
+    """Schema for assigning class sections to a subject."""
+    class_section_ids: List[int]
+
+
+# ==================== TEACHER SCHEMAS ====================
+class TeacherBase(BaseModel):
+    """Base teacher schema."""
+    employee_id: str
+    qualification: str
+    experience_years: int = 0
+    specialization: Optional[str] = None
+
+class TeacherCreate(TeacherBase):
+    """Teacher creation with user data."""
+    email: EmailStr
+    username: str
+    full_name: str
+    phone: Optional[str] = None
+
+class TeacherUpdate(BaseModel):
+    """Teacher update schema."""
+    qualification: Optional[str] = None
+    experience_years: Optional[int] = None
+    specialization: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class TeacherResponse(TeacherBase):
+    """Teacher response schema."""
+    id: int
+    user_id: int
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    user: Optional[UserResponse] = None
+    
+    class Config:
+        from_attributes = True
+
+# ==================== TEACHER SUBJECT MAPPING ====================
+class TeacherSubjectAssign(BaseModel):
+    """Schema to assign subjects to teacher."""
+    subject_ids: List[int]
+
+class TeacherSubjectResponse(BaseModel):
+    """Teacher subject mapping response."""
+    teacher_id: int
+    subject_id: int
+    subject_name: str
+    assigned_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ==================== CLASS NAME MASTER DATA SCHEMAS ====================
+class ClassNameBase(BaseModel):
+    """Base class name schema."""
+    name: str
+    display_order: Optional[int] = 0
+    description: Optional[str] = None
+
+class ClassNameCreate(ClassNameBase):
+    """Class name creation schema."""
+    pass
+
+class ClassNameUpdate(BaseModel):
+    """Class name update schema."""
+    name: Optional[str] = None
+    display_order: Optional[int] = None
+    description: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class ClassNameResponse(ClassNameBase):
+    """Class name response schema."""
+    id: int
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ==================== SECTION MASTER DATA SCHEMAS ====================
+class SectionBase(BaseModel):
+    """Base section schema."""
+    name: str
+    display_order: Optional[int] = 0
+    description: Optional[str] = None
+
+class SectionCreate(SectionBase):
+    """Section creation schema."""
+    pass
+
+class SectionUpdate(BaseModel):
+    """Section update schema."""
+    name: Optional[str] = None
+    display_order: Optional[int] = None
+    description: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class SectionResponse(SectionBase):
+    """Section response schema."""
+    id: int
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ==================== CLASS-SECTION MAPPING SCHEMAS ====================
+class ClassSectionBase(BaseModel):
+    """Base class-section mapping schema."""
+    class_name_id: int
+    section_id: int
+    capacity: Optional[int] = 50
+
+class ClassSectionCreate(ClassSectionBase):
+    """Class-section mapping creation schema."""
+    pass
+
+class ClassSectionBulkAssign(BaseModel):
+    """Bulk assign sections to a class."""
+    class_name_id: int
+    section_ids: List[int]
+    capacity: Optional[int] = 50
+
+class ClassSectionUpdate(BaseModel):
+    """Class-section mapping update schema."""
+    capacity: Optional[int] = None
+    is_active: Optional[bool] = None
+
+class ClassSectionResponse(BaseModel):
+    """Class-section mapping response schema."""
+    id: int
+    class_name_id: int
+    class_name: str  # Populated from join
+    section_id: int
+    section_name: str  # Populated from join
+    capacity: int
+    is_active: bool
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+class ClassWithSectionsResponse(BaseModel):
+    """Class with all its assigned sections."""
+    id: int
+    name: str
+    display_order: int
+    description: Optional[str]
+    is_active: bool
+    sections: List[SectionResponse]
+    
+    class Config:
+        from_attributes = True
+
+# ==================== CLASS SCHEMAS ====================
+class ClassBase(BaseModel):
+    """Base class schema."""
+    class_name: str  # e.g., "1 CLASS", "2 CLASS"
+    section_name: str  # e.g., "A", "B", "BB"
+    teacher_id: Optional[int] = None
+    capacity: int = 50
+
+class ClassCreate(ClassBase):
+    """Class creation schema."""
+    pass
+
+class ClassUpdate(BaseModel):
+    """Class update schema."""
+    class_name: Optional[str] = None
+    section_name: Optional[str] = None
+    teacher_id: Optional[int] = None
+    capacity: Optional[int] = None
+    is_active: Optional[bool] = None
+
+class ClassResponse(ClassBase):
+    """Class response schema."""
+    id: int
+    is_active: bool
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ==================== PARENT SCHEMAS ====================
+class ParentBase(BaseModel):
+    """Base parent schema."""
+    relationship: str
+    occupation: Optional[str] = None
+
+class ParentCreate(ParentBase):
+    """Parent creation with user data."""
+    email: EmailStr
+    username: str
+    full_name: str
+    phone: Optional[str] = None
+
+class ParentResponse(ParentBase):
+    """Parent response schema."""
+    id: int
+    user_id: int
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    user: Optional[UserResponse] = None
+    
+    class Config:
+        from_attributes = True
+
+# ==================== STUDENT SCHEMAS ====================
+class StudentBase(BaseModel):
+    """Base student schema matching CSV structure."""
+    # Basic Identification
+    admission_number: str
+    rfid_id: Optional[str] = None
+    
+    # Personal Details
+    first_name: str
+    surname: Optional[str] = None
+    date_of_birth: Optional[date] = None
+    gender: Optional[str] = None
+    blood_group: Optional[str] = None
+    caste: Optional[str] = None
+    aadhaar_number: Optional[str] = None
+    photo_url: Optional[str] = None
+    
+    # Contact Information
+    mobile_number: Optional[str] = None
+    phone_number: Optional[str] = None
+    email: Optional[str] = None
+    address: Optional[str] = None
+    
+    # Parent/Guardian Details
+    father_guardian_name: Optional[str] = None
+    mother_name: Optional[str] = None
+    parent_login_username: Optional[str] = None
+    parent_login_password: Optional[str] = None
+    
+    # Academic Details
+    class_id: Optional[int] = None
+    session_timings: Optional[str] = None
+    admission_date: Optional[date] = None
+
+class StudentCreate(StudentBase):
+    """Student creation schema."""
+    pass
+
+class StudentUpdate(BaseModel):
+    """Student update schema."""
+    # Personal Details
+    first_name: Optional[str] = None
+    surname: Optional[str] = None
+    date_of_birth: Optional[date] = None
+    gender: Optional[str] = None
+    blood_group: Optional[str] = None
+    caste: Optional[str] = None
+    aadhaar_number: Optional[str] = None
+    photo_url: Optional[str] = None
+    
+    # Contact Information
+    mobile_number: Optional[str] = None
+    phone_number: Optional[str] = None
+    email: Optional[str] = None
+    address: Optional[str] = None
+    
+    # Parent/Guardian Details
+    father_guardian_name: Optional[str] = None
+    mother_name: Optional[str] = None
+    
+    # Academic Details
+    class_id: Optional[int] = None
+    session_timings: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class StudentSearchFilters(BaseModel):
+    """Student search filter schema."""
+    class_name: Optional[str] = None  # Filter by class name
+    section: Optional[str] = None  # Filter by section
+    aadhaar_number: Optional[str] = None  # Filter by Aadhaar
+    admission_number: Optional[str] = None  # Filter by admission number
+    mobile_number: Optional[str] = None  # Filter by mobile
+
+class StudentResponse(StudentBase):
+    """Student response schema."""
+    id: int
+    user_id: Optional[int] = None
+    parent_id: Optional[int] = None
+    roll_number: Optional[str] = None
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    class_name: Optional[str] = None  # Populated from class_info
+    section_name: Optional[str] = None  # Populated from class_info
+    
+    class Config:
+        from_attributes = True
+
+class StudentListResponse(BaseModel):
+    """Paginated student list response."""
+    students: List[StudentResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+# ==================== FEES SCHEMAS ====================
+class FeesBase(BaseModel):
+    """Base fees schema."""
+    student_id: int
+    amount: float
+    month: str
+    due_date: date
+    notes: Optional[str] = None
+
+class FeesCreate(FeesBase):
+    """Fees creation schema."""
+    pass
+
+class FeesUpdate(BaseModel):
+    """Fees update schema."""
+    status: Optional[str] = None
+    payment_date: Optional[date] = None
+    notes: Optional[str] = None
+
+class FeesResponse(FeesBase):
+    """Fees response schema."""
+    id: int
+    status: str
+    payment_date: Optional[date] = None
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+class FeesDashboard(BaseModel):
+    """Fees dashboard schema."""
+    total_collected: float
+    total_pending: float
+    total_partially_paid: float
+    total_students: int
+    students_paid: int
+    students_pending: int
+
+# ==================== ATTENDANCE SCHEMAS ====================
+class AttendanceBase(BaseModel):
+    """Base attendance schema."""
+    student_id: int
+    class_id: int
+    attendance_date: date
+    status: str
+    remarks: Optional[str] = None
+
+class AttendanceCreate(AttendanceBase):
+    """Attendance creation schema."""
+    pass
+
+class AttendanceUpdate(BaseModel):
+    """Attendance update schema."""
+    status: Optional[str] = None
+    remarks: Optional[str] = None
+
+class AttendanceResponse(AttendanceBase):
+    """Attendance response schema."""
+    id: int
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+class AttendanceDashboard(BaseModel):
+    """Attendance dashboard schema."""
+    attendance_date: date
+    total_students: int
+    present: int
+    absent: int
+    leave: int
+    attendance_percentage: float
+
+# ==================== EXAM SCHEMAS ====================
+class ExamBase(BaseModel):
+    """Base exam schema."""
+    student_id: int
+    subject_id: int
+    exam_name: str
+    exam_date: date
+    marks_obtained: float
+    total_marks: float = 100
+    comments: Optional[str] = None
+
+class ExamCreate(ExamBase):
+    """Exam creation schema."""
+    pass
+
+class ExamUpdate(BaseModel):
+    """Exam update schema."""
+    marks_obtained: Optional[float] = None
+    grade: Optional[str] = None
+    comments: Optional[str] = None
+
+class ExamResponse(ExamBase):
+    """Exam response schema."""
+    id: int
+    grade: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+class ExamDashboard(BaseModel):
+    """Exam results dashboard schema."""
+    subject_name: str
+    total_students: int
+    average_marks: float
+    highest_marks: float
+    lowest_marks: float
+    pass_count: int
+    fail_count: int
+
+
+# ==================== GRADE CRITERIA SCHEMAS ====================
+class GradeCriteriaBase(BaseModel):
+    """Base grade criteria schema."""
+    min_percentage: float = Field(..., ge=0, le=100)
+    max_percentage: float = Field(..., ge=0, le=100)
+    grade: str
+    teacher_remarks: Optional[str] = None
+    grade_point: Optional[int] = None
+    general_remarks: Optional[str] = None
+    is_active: bool = True
+    display_order: Optional[int] = 0
+
+class GradeCriteriaCreate(GradeCriteriaBase):
+    """Grade criteria creation schema."""
+    pass
+
+class GradeCriteriaUpdate(BaseModel):
+    """Grade criteria update schema."""
+    min_percentage: Optional[float] = None
+    max_percentage: Optional[float] = None
+    grade: Optional[str] = None
+    teacher_remarks: Optional[str] = None
+    grade_point: Optional[int] = None
+    general_remarks: Optional[str] = None
+    is_active: Optional[bool] = None
+    display_order: Optional[int] = None
+
+class GradeCriteriaResponse(GradeCriteriaBase):
+    """Grade criteria response schema."""
+    id: int
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+class GradeCriteriaBulkUpdate(BaseModel):
+    """Bulk update grade criteria schema."""
+    criteria: List[GradeCriteriaCreate]
+
+
+# ==================== ACADEMIC YEAR SCHEMAS ====================
+class AcademicYearBase(BaseModel):
+    """Base academic year schema."""
+    name: str
+
+
+class AcademicYearCreate(AcademicYearBase):
+    """Academic year creation schema."""
+    pass
+
+
+class AcademicYearUpdate(BaseModel):
+    """Academic year update schema."""
+    name: Optional[str] = None
+    is_current: Optional[bool] = None
+    is_active: Optional[bool] = None
+
+
+class AcademicYearResponse(AcademicYearBase):
+    """Academic year response schema."""
+    id: int
+    is_current: bool
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+# ==================== EXAM TYPE SCHEMAS ====================
+class ExamTypeBase(BaseModel):
+    """Base exam type schema."""
+    name: str
+    academic_year_id: Optional[int] = None
+    description: Optional[str] = None
+
+
+class ExamTypeCreate(ExamTypeBase):
+    """Exam type creation schema."""
+    pass
+
+
+class ExamTypeUpdate(BaseModel):
+    """Exam type update schema."""
+    name: Optional[str] = None
+    academic_year_id: Optional[int] = None
+    description: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class ExamTypeResponse(ExamTypeBase):
+    """Exam type response schema."""
+    id: int
+    is_active: bool
+    academic_year_name: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+# ==================== EXAMINATION SCHEDULE SCHEMAS ====================
+class ExaminationScheduleClassSectionInfo(BaseModel):
+    """Class section info for examination schedule response."""
+    id: int
+    class_name: str
+    section_name: str
+
+
+class ExaminationScheduleBase(BaseModel):
+    """Base examination schedule schema."""
+    exam_type_id: int
+    academic_year_id: Optional[int] = None
+    from_date: date
+    to_date: date
+
+
+class ExaminationScheduleCreate(ExaminationScheduleBase):
+    """Examination schedule creation schema."""
+    class_section_ids: List[int]
+
+
+class ExaminationScheduleUpdate(BaseModel):
+    """Examination schedule update schema."""
+    exam_type_id: Optional[int] = None
+    academic_year_id: Optional[int] = None
+    from_date: Optional[date] = None
+    to_date: Optional[date] = None
+    class_section_ids: Optional[List[int]] = None
+    is_active: Optional[bool] = None
+
+
+class ExaminationScheduleResponse(BaseModel):
+    """Examination schedule response schema."""
+    id: int
+    exam_type_id: int
+    exam_type_name: str
+    academic_year_id: Optional[int] = None
+    academic_year_name: Optional[str] = None
+    from_date: date
+    to_date: date
+    is_active: bool
+    class_sections: List[ExaminationScheduleClassSectionInfo] = []
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True

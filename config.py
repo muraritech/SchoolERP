@@ -1,0 +1,40 @@
+from pydantic_settings import BaseSettings
+from typing import Optional
+from urllib.parse import quote
+
+class Settings(BaseSettings):
+    """Application configuration settings."""
+    
+    # Database Configuration - SQL Server
+    # Format: mssql+pyodbc://username:password@server/database?driver=driver_name
+    DB_SERVER: str = "VAARADHI007"
+    DB_NAME: str = "SchoolERP"
+    DB_USER: str = "sa"
+    DB_PASSWORD: str = "p@ssw0rd123!"
+    DB_DRIVER: str = "ODBC Driver 17 for SQL Server"
+    
+    @property
+    def DATABASE_URL(self) -> str:
+        # Use DSN-less connection string with full parameters
+        # This avoids URL encoding issues with driver names
+        encoded_user = quote(self.DB_USER, safe='')
+        encoded_password = quote(self.DB_PASSWORD, safe='')
+        encoded_driver = quote(self.DB_DRIVER, safe='ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz0123456789-_')
+        # Format: mssql+pyodbc:///?odbc_connect=DRIVER={...};SERVER=...;DATABASE=...;UID=...;PWD=...
+        odbc_connect = f"DRIVER={{{self.DB_DRIVER}}};SERVER={self.DB_SERVER};DATABASE={self.DB_NAME};UID={self.DB_USER};PWD={self.DB_PASSWORD}"
+        return f"mssql+pyodbc:///?odbc_connect={quote(odbc_connect, safe='')}"
+    
+    # JWT Configuration
+    SECRET_KEY: str = "your-secret-key-change-in-production"
+    ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    
+    # App Configuration
+    APP_NAME: str = "School Management ERP"
+    APP_VERSION: str = "1.0.0"
+    DEBUG: bool = True
+    
+    class Config:
+        env_file = ".env"
+
+settings = Settings()
