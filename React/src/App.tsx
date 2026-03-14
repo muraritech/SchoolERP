@@ -19,6 +19,8 @@ import PerformanceReport from './pages/PerformanceReport/PerformanceReport';
 import Grades from './pages/Grades/Grades';
 import AcademicYearPage from './pages/AcademicYear/AcademicYear';
 import ManageExams from './pages/ManageExams/ManageExams';
+import MapExams from './pages/MapExams/MapExams';
+import MarksEntry from './pages/MarksEntry/MarksEntry';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated, isLoading } = useAuth();
@@ -216,6 +218,22 @@ const AppRoutes = () => {
         element={
           <ProtectedRoute>
             <ManageExams />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/examination/map-exams"
+        element={
+          <ProtectedRoute>
+            <MapExams />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/examination/marks-entry"
+        element={
+          <ProtectedRoute>
+            <MarksEntry />
           </ProtectedRoute>
         }
       />

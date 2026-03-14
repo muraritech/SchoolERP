@@ -433,3 +433,30 @@ class ExaminationScheduleClassSection(Base):
     # Relationships
     examination_schedule = relationship("ExaminationSchedule", back_populates="class_sections")
     class_section = relationship("ClassSection")
+
+
+# ==================== STUDENT EXAM MARKS ====================
+class StudentExamMark(Base):
+    """Student exam marks for storing individual subject marks per exam."""
+    __tablename__ = "student_exam_marks"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
+    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False)
+    exam_type_id = Column(Integer, ForeignKey("exam_types.id"), nullable=False)
+    academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=True)
+    class_section_id = Column(Integer, ForeignKey("class_sections.id"), nullable=True)
+    marks_obtained = Column(Float, nullable=True)  # Null if absent
+    max_marks = Column(Float, default=50)
+    min_marks = Column(Float, default=18)
+    is_absent = Column(Boolean, default=False)  # For "AB" entries
+    remarks = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relationships
+    student = relationship("Student")
+    subject = relationship("Subject")
+    exam_type = relationship("ExamType")
+    academic_year = relationship("AcademicYear")
+    class_section = relationship("ClassSection")

@@ -699,3 +699,68 @@ class ExaminationScheduleResponse(BaseModel):
     
     class Config:
         from_attributes = True
+
+
+# ==================== STUDENT EXAM MARKS SCHEMAS ====================
+class StudentMarkEntry(BaseModel):
+    """Single student mark entry for a subject."""
+    student_id: int
+    marks_obtained: Optional[float] = None
+    is_absent: bool = False
+
+
+class SubjectMarkEntry(BaseModel):
+    """Subject with marks for all students."""
+    subject_id: int
+    subject_name: str
+    max_marks: float = 50
+    min_marks: float = 18
+    marks: List[StudentMarkEntry] = []
+
+
+class MarksEntryRequest(BaseModel):
+    """Request schema for bulk marks entry."""
+    exam_type_id: int
+    academic_year_id: Optional[int] = None
+    class_section_id: int
+    subjects: List[SubjectMarkEntry]
+
+
+class StudentMarkResponse(BaseModel):
+    """Response for a single student's mark in a subject."""
+    id: Optional[int] = None
+    student_id: int
+    subject_id: int
+    marks_obtained: Optional[float] = None
+    max_marks: float = 50
+    min_marks: float = 18
+    is_absent: bool = False
+
+
+class StudentWithMarks(BaseModel):
+    """Student info with their marks across subjects."""
+    student_id: int
+    student_name: str
+    admission_number: str
+    marks: dict  # subject_id -> marks_obtained or "AB"
+
+
+class SubjectColumnInfo(BaseModel):
+    """Subject column info for marks entry grid."""
+    subject_id: int
+    subject_name: str
+    max_marks: float = 50
+    min_marks: float = 18
+
+
+class MarksEntryGridResponse(BaseModel):
+    """Response schema for marks entry grid."""
+    exam_type_id: int
+    exam_type_name: str
+    academic_year_id: Optional[int] = None
+    academic_year_name: Optional[str] = None
+    class_section_id: int
+    class_name: str
+    section_name: str
+    subjects: List[SubjectColumnInfo]
+    students: List[StudentWithMarks]

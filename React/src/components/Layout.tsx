@@ -68,6 +68,8 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         { path: '/examination/subjects', label: 'Subjects', icon: '📚', roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/examination/academic-year', label: 'Academic Year', icon: '📅', roles: ['super_admin', 'admin'] },
         { path: '/examination/manage-exams', label: 'Manage Exams', icon: '📋', roles: ['super_admin', 'admin'] },
+        { path: '/examination/map-exams', label: 'Map Exams', icon: '📌', roles: ['super_admin', 'admin'] },
+        { path: '/examination/marks-entry', label: 'Marks Entry', icon: '✏️', roles: ['super_admin', 'admin', 'teacher'] },
       ]
     },
     { 
