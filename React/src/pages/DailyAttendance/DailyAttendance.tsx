@@ -1,0 +1,425 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import attendanceService, { DailyAttendanceRecord, AttendanceLog, PaginatedResponse } from '../../services/attendanceService';
+import deviceService, { AttendanceDevice } from '../../services/deviceService';
+
+interface ClassOption {
+  class_name: string;
+  section_name: string;
+}
+
+const DailyAttendance: React.FC = () => {
+  const [attendanceRecords, setAttendanceRecords] = useState<DailyAttendanceRecord[]>([]);
+  const [liveScans, setLiveScans] = useState<AttendanceLog[]>([]);
+  const [devices, setDevices] = useState<AttendanceDevice[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  
+  // Filters
+  const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [selectedClass, setSelectedClass] = useState<string>('');
+  const [selectedSection, setSelectedSection] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<string>('');
+  
+  // Available classes (unique from attendance records)
+  const [classOptions, setClassOptions] = useState<ClassOption[]>([]);
+  
+  // Mark absent modal
+  const [showMarkAbsentModal, setShowMarkAbsentModal] = useState(false);
+  const [sendSMS, setSendSMS] = useState(false);
+  const [markingAbsent, setMarkingAbsent] = useState(false);
+
+  const fetchAttendance = useCallback(async () => {
+    try {
+      setLoading(true);
+      const response = await attendanceService.getDailyAttendance({
+        attendance_date: selectedDate,
+        class_name: selectedClass || undefined,
+        section_name: selectedSection || undefined,
+        status_filter: statusFilter || undefined,
+      });
+      setAttendanceRecords(response.data);
+      
+      // Extract unique class options
+      const uniqueClasses = new Map<string, ClassOption>();
+      response.data.forEach((record: DailyAttendanceRecord) => {
+        if (record.class_name) {
+          const key = `${record.class_name}-${record.section_name || ''}`;
+          if (!uniqueClasses.has(key)) {
+            uniqueClasses.set(key, { 
+              class_name: record.class_name, 
+              section_name: record.section_name || '' 
+            });
+          }
+        }
+      });
+      setClassOptions(Array.from(uniqueClasses.values()));
+      
+      setError(null);
+    } catch (err) {
+      setError('Failed to fetch attendance data');
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedDate, selectedClass, selectedSection, statusFilter]);
+
+  const fetchLiveScans = useCallback(async () => {
+    try {
+      const data = await attendanceService.getLiveAttendance(10);
+      setLiveScans(data);
+    } catch (err) {
+      console.error('Failed to fetch live scans', err);
+    }
+  }, []);
+
+  const fetchDevices = useCallback(async () => {
+    try {
+      const data = await deviceService.getDevices(true);
+      setDevices(data);
+    } catch (err) {
+      console.error('Failed to fetch devices', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchAttendance();
+    fetchDevices();
+  }, [fetchAttendance, fetchDevices]);
+
+  // Poll for live scans every 5 seconds
+  useEffect(() => {
+    fetchLiveScans();
+    const interval = setInterval(fetchLiveScans, 5000);
+    return () => clearInterval(interval);
+  }, [fetchLiveScans]);
+
+  const handleMarkBulkAbsent = async () => {
+    try {
+      setMarkingAbsent(true);
+      const result = await attendanceService.markBulkAbsent(
+        selectedDate,
+        selectedClass || undefined,
+        selectedSection || undefined,
+        sendSMS
+      );
+      setSuccess(`${result.message}. SMS sent: ${result.sms_sent}`);
+      setShowMarkAbsentModal(false);
+      fetchAttendance();
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to mark absent');
+    } finally {
+      setMarkingAbsent(false);
+    }
+  };
+
+  const getStatusBadge = (status: string) => {
+    const styles: Record<string, string> = {
+      present: 'bg-green-100 text-green-800',
+      absent: 'bg-red-100 text-red-800',
+      late: 'bg-yellow-100 text-yellow-800',
+      half_day: 'bg-orange-100 text-orange-800',
+    };
+    return (
+      <span className={`px-2 py-1 text-xs font-medium rounded-full ${styles[status] || styles.absent}`}>
+        {status.charAt(0).toUpperCase() + status.slice(1)}
+      </span>
+    );
+  };
+
+  const formatTime = (timeStr?: string) => {
+    if (!timeStr) return '-';
+    return new Date(timeStr).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  };
+
+  // Calculate summary stats
+  const stats = {
+    total: attendanceRecords.length,
+    present: attendanceRecords.filter(r => r.status === 'present' || r.status === 'late').length,
+    absent: attendanceRecords.filter(r => r.status === 'absent').length,
+    late: attendanceRecords.filter(r => r.status === 'late').length,
+  };
+
+  const connectedDevices = devices.filter(d => d.status === 'connected');
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex justify-between items-center">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Daily Attendance</h1>
+          <p className="text-gray-500">Track and manage student attendance</p>
+        </div>
+        <div className="flex gap-3">
+          <button
+            onClick={() => setShowMarkAbsentModal(true)}
+            className="bg-orange-600 text-white px-4 py-2 rounded-lg hover:bg-orange-700"
+          >
+            Mark Absent & Notify
+          </button>
+          <button
+            onClick={fetchAttendance}
+            className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700"
+          >
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      {/* Messages */}
+      {error && (
+        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg flex justify-between items-center">
+          <span>{error}</span>
+          <button onClick={() => setError(null)} className="text-red-500 hover:text-red-700">×</button>
+        </div>
+      )}
+      {success && (
+        <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg flex justify-between items-center">
+          <span>{success}</span>
+          <button onClick={() => setSuccess(null)} className="text-green-500 hover:text-green-700">×</button>
+        </div>
+      )}
+
+      {/* Device Status Bar */}
+      <div className="bg-white rounded-lg shadow-sm p-4">
+        <div className="flex items-center gap-6">
+          <div className="flex items-center gap-2">
+            <span className="text-gray-600">Connected Devices:</span>
+            {connectedDevices.length > 0 ? (
+              <div className="flex gap-2">
+                {connectedDevices.map(device => (
+                  <span key={device.id} className="px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm">
+                    {device.device_name} ✓
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <span className="text-orange-600">No devices connected</span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Live Scans Panel */}
+      {liveScans.length > 0 && (
+        <div className="bg-gradient-to-r from-indigo-500 to-purple-600 rounded-lg shadow-lg p-4 text-white">
+          <h3 className="text-lg font-semibold mb-3 flex items-center gap-2">
+            <span className="animate-pulse">●</span> Live Attendance Feed
+          </h3>
+          <div className="flex gap-4 overflow-x-auto pb-2">
+            {liveScans.slice(0, 5).map((scan) => (
+              <div key={scan.id} className="flex-shrink-0 bg-white/20 rounded-lg p-3 min-w-[200px]">
+                <div className="font-medium">{scan.student_name}</div>
+                <div className="text-sm opacity-80">{scan.class_name} - {scan.section_name}</div>
+                <div className="text-xs mt-1">
+                  {formatTime(scan.check_in_time)} 
+                  {scan.status === 'late' && <span className="ml-2 bg-yellow-500 px-2 rounded">Late</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Stats Cards */}
+      <div className="grid grid-cols-4 gap-4">
+        <div className="bg-white rounded-lg shadow-sm p-4">
+          <div className="text-3xl font-bold text-gray-900">{stats.total}</div>
+          <div className="text-gray-500">Total Students</div>
+        </div>
+        <div className="bg-white rounded-lg shadow-sm p-4">
+          <div className="text-3xl font-bold text-green-600">{stats.present}</div>
+          <div className="text-gray-500">Present</div>
+        </div>
+        <div className="bg-white rounded-lg shadow-sm p-4">
+          <div className="text-3xl font-bold text-red-600">{stats.absent}</div>
+          <div className="text-gray-500">Absent</div>
+        </div>
+        <div className="bg-white rounded-lg shadow-sm p-4">
+          <div className="text-3xl font-bold text-yellow-600">{stats.late}</div>
+          <div className="text-gray-500">Late</div>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="bg-white rounded-lg shadow-sm p-4">
+        <div className="grid grid-cols-4 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Date</label>
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Class</label>
+            <select
+              value={selectedClass}
+              onChange={(e) => {
+                setSelectedClass(e.target.value);
+                setSelectedSection('');
+              }}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2"
+            >
+              <option value="">All Classes</option>
+              {[...new Set(classOptions.map(c => c.class_name))].map(className => (
+                <option key={className} value={className}>{className}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Section</label>
+            <select
+              value={selectedSection}
+              onChange={(e) => setSelectedSection(e.target.value)}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2"
+              disabled={!selectedClass}
+            >
+              <option value="">All Sections</option>
+              {classOptions
+                .filter(c => c.class_name === selectedClass)
+                .map(c => (
+                  <option key={c.section_name} value={c.section_name}>{c.section_name}</option>
+                ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2"
+            >
+              <option value="">All Status</option>
+              <option value="present">Present</option>
+              <option value="absent">Absent</option>
+              <option value="late">Late</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Attendance Table */}
+      <div className="bg-white rounded-lg shadow-sm overflow-hidden">
+        {loading ? (
+          <div className="flex items-center justify-center h-64">
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
+          </div>
+        ) : (
+          <table className="min-w-full divide-y divide-gray-200">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Student</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Class</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">RFID</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Check In</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Check Out</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Device</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Parent Phone</th>
+              </tr>
+            </thead>
+            <tbody className="bg-white divide-y divide-gray-200">
+              {attendanceRecords.map((record) => (
+                <tr key={record.student_id} className={record.status === 'absent' ? 'bg-red-50' : ''}>
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <div className="text-sm font-medium text-gray-900">{record.student_name}</div>
+                    <div className="text-sm text-gray-500">{record.admission_number}</div>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                    {record.class_name} - {record.section_name}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 font-mono">
+                    {record.rfid_id || '-'}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                    {formatTime(record.check_in_time)}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                    {formatTime(record.check_out_time)}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    {getStatusBadge(record.status)}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                    {record.device_name || (record.is_manual_entry ? 'Manual' : '-')}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                    {record.parent_phone || '-'}
+                  </td>
+                </tr>
+              ))}
+              {attendanceRecords.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="px-6 py-12 text-center text-gray-500">
+                    No attendance records found for the selected filters.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* Mark Absent Modal */}
+      {showMarkAbsentModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-md mx-4">
+            <div className="px-6 py-4 border-b border-gray-200">
+              <h2 className="text-xl font-semibold text-gray-900">Mark Absent Students</h2>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-gray-600">
+                This will mark all students who haven't checked in today as absent.
+              </p>
+              
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
+                <div className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    id="sendSMS"
+                    checked={sendSMS}
+                    onChange={(e) => setSendSMS(e.target.checked)}
+                    className="h-5 w-5 text-indigo-600 rounded"
+                  />
+                  <label htmlFor="sendSMS" className="text-sm font-medium text-gray-700">
+                    Send SMS notification to parents of absent students
+                  </label>
+                </div>
+              </div>
+
+              <div className="bg-gray-50 rounded-lg p-4 text-sm text-gray-600">
+                <strong>Filters Applied:</strong>
+                <ul className="mt-2 space-y-1">
+                  <li>Date: {selectedDate}</li>
+                  <li>Class: {selectedClass || 'All'}</li>
+                  <li>Section: {selectedSection || 'All'}</li>
+                </ul>
+              </div>
+
+              <div className="flex gap-3 pt-4">
+                <button
+                  onClick={() => setShowMarkAbsentModal(false)}
+                  className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleMarkBulkAbsent}
+                  disabled={markingAbsent}
+                  className="flex-1 px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 disabled:opacity-50"
+                >
+                  {markingAbsent ? 'Processing...' : 'Mark Absent'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default DailyAttendance;

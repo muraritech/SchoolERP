@@ -102,7 +102,7 @@ const Login: React.FC = () => {
           {/* Role Info */}
           <div className="mt-6 pt-6 border-t border-gray-200">
             <p className="text-xs text-gray-400 text-center">
-              School Management ERP - Role Based Access Control
+              KRISHNAVENI - School Management System
             </p>
           </div>
         </div>

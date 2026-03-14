@@ -4,12 +4,7 @@ import Layout from './components/Layout';
 import Login from './pages/Login/Login';
 import Dashboard from './pages/Dashboard/Dashboard';
 import Students from './pages/Students/Students';
-import Fees from './pages/Fees/Fees';
-import Exams from './pages/Exams/Exams';
 import Subjects from './pages/Subjects/Subjects';
-import Teachers from './pages/Teachers/Teachers';
-import AttendancePage from './pages/Attendance/Attendance';
-import Users from './pages/Users/Users';
 import Unauthorized from './pages/Unauthorized/Unauthorized';
 import Classes from './pages/Classes/Classes';
 import ClassNames from './pages/ClassNames/ClassNames';
@@ -19,6 +14,18 @@ import PerformanceReport from './pages/PerformanceReport/PerformanceReport';
 import Grades from './pages/Grades/Grades';
 import AcademicYearPage from './pages/AcademicYear/AcademicYear';
 import ManageExams from './pages/ManageExams/ManageExams';
+import MapExams from './pages/MapExams/MapExams';
+import MarksEntry from './pages/MarksEntry/MarksEntry';
+import Devices from './pages/Devices/Devices';
+import AttendanceSummary from './pages/AttendanceSummary/AttendanceSummary';
+import SMSSettings from './pages/SMSSettings/SMSSettings';
+import Results from './pages/Results/Results';
+import RoleAccess from './pages/Settings/RoleAccess';
+import FeeStructurePage from './pages/FeeManagement/FeeStructure';
+import FeePaymentPage from './pages/FeeManagement/FeePayment';
+import FeeSummaryPage from './pages/FeeManagement/FeeSummary';
+import PaymentGatewaySettings from './pages/Settings/PaymentGateway';
+import UserManagement from './pages/Settings/UserManagement';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated, isLoading } = useAuth();
@@ -84,50 +91,10 @@ const AppRoutes = () => {
         }
       />
       <Route
-        path="/fees"
-        element={
-          <ProtectedRoute>
-            <Fees />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/exams"
-        element={
-          <ProtectedRoute>
-            <Exams />
-          </ProtectedRoute>
-        }
-      />
-      <Route
         path="/subjects"
         element={
           <ProtectedRoute>
             <Subjects />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/teachers"
-        element={
-          <ProtectedRoute>
-            <Teachers />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/attendance"
-        element={
-          <ProtectedRoute>
-            <AttendancePage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/users"
-        element={
-          <ProtectedRoute>
-            <Users />
           </ProtectedRoute>
         }
       />
@@ -216,6 +183,102 @@ const AppRoutes = () => {
         element={
           <ProtectedRoute>
             <ManageExams />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/examination/map-exams"
+        element={
+          <ProtectedRoute>
+            <MapExams />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/examination/marks-entry"
+        element={
+          <ProtectedRoute>
+            <MarksEntry />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/examination/results"
+        element={
+          <ProtectedRoute>
+            <Results />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/attendance/summary"
+        element={
+          <ProtectedRoute>
+            <AttendanceSummary />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/attendance/devices"
+        element={
+          <ProtectedRoute>
+            <Devices />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/sms"
+        element={
+          <ProtectedRoute>
+            <SMSSettings />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/role-access"
+        element={
+          <ProtectedRoute>
+            <RoleAccess />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/fees/structure"
+        element={
+          <ProtectedRoute>
+            <FeeStructurePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/fees/payment"
+        element={
+          <ProtectedRoute>
+            <FeePaymentPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/fees/summary"
+        element={
+          <ProtectedRoute>
+            <FeeSummaryPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/payment-gateway"
+        element={
+          <ProtectedRoute>
+            <PaymentGatewaySettings />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/users"
+        element={
+          <ProtectedRoute>
+            <UserManagement />
           </ProtectedRoute>
         }
       />

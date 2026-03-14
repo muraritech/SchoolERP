@@ -65,11 +65,15 @@ class UserUpdate(BaseModel):
     full_name: Optional[str] = None
     phone: Optional[str] = None
     is_active: Optional[bool] = None
+    role_id: Optional[int] = None
+    email: Optional[str] = None
+    password: Optional[str] = None
 
 class UserResponse(UserBase):
     """User response schema."""
     id: int
     is_active: bool
+    role_name: Optional[str] = None
     created_at: datetime
     updated_at: datetime
     
@@ -350,7 +354,8 @@ class StudentBase(BaseModel):
     blood_group: Optional[str] = None
     caste: Optional[str] = None
     aadhaar_number: Optional[str] = None
-    photo_url: Optional[str] = None
+    photo_data: Optional[str] = None  # Base64 encoded photo
+    photo_thumbnail: Optional[str] = None  # Base64 thumbnail (auto-generated)
     
     # Contact Information
     mobile_number: Optional[str] = None
@@ -383,7 +388,9 @@ class StudentUpdate(BaseModel):
     blood_group: Optional[str] = None
     caste: Optional[str] = None
     aadhaar_number: Optional[str] = None
-    photo_url: Optional[str] = None
+    pen: Optional[str] = None
+    photo_data: Optional[str] = None  # Base64 encoded photo
+    photo_thumbnail: Optional[str] = None  # Base64 thumbnail (auto-generated)
     
     # Contact Information
     mobile_number: Optional[str] = None
@@ -697,5 +704,523 @@ class ExaminationScheduleResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     
+    class Config:
+        from_attributes = True
+
+
+# ==================== STUDENT EXAM MARKS SCHEMAS ====================
+class StudentMarkEntry(BaseModel):
+    """Single student mark entry for a subject."""
+    student_id: int
+    marks_obtained: Optional[float] = None
+    is_absent: bool = False
+
+
+class SubjectMarkEntry(BaseModel):
+    """Subject with marks for all students."""
+    subject_id: int
+    subject_name: str
+    max_marks: float = 50
+    min_marks: float = 18
+    marks: List[StudentMarkEntry] = []
+
+
+class MarksEntryRequest(BaseModel):
+    """Request schema for bulk marks entry."""
+    exam_type_id: int
+    academic_year_id: Optional[int] = None
+    class_section_id: int
+    subjects: List[SubjectMarkEntry]
+
+
+class StudentMarkResponse(BaseModel):
+    """Response for a single student's mark in a subject."""
+    id: Optional[int] = None
+    student_id: int
+    subject_id: int
+    marks_obtained: Optional[float] = None
+    max_marks: float = 50
+    min_marks: float = 18
+    is_absent: bool = False
+
+
+class StudentWithMarks(BaseModel):
+    """Student info with their marks across subjects."""
+    student_id: int
+    student_name: str
+    admission_number: str
+    marks: dict  # subject_id -> marks_obtained or "AB"
+
+
+class SubjectColumnInfo(BaseModel):
+    """Subject column info for marks entry grid."""
+    subject_id: int
+    subject_name: str
+    max_marks: float = 50
+    min_marks: float = 18
+
+
+class MarksEntryGridResponse(BaseModel):
+    """Response schema for marks entry grid."""
+    exam_type_id: int
+    exam_type_name: str
+    academic_year_id: Optional[int] = None
+    academic_year_name: Optional[str] = None
+    class_section_id: int
+    class_name: str
+    section_name: str
+    subjects: List[SubjectColumnInfo]
+    students: List[StudentWithMarks]
+
+
+# ==================== ATTENDANCE DEVICE SCHEMAS ====================
+class AttendanceDeviceBase(BaseModel):
+    """Base attendance device schema."""
+    device_name: str
+    device_model: Optional[str] = None
+    serial_number: Optional[str] = None
+    ip_address: str
+    port: int = 6321
+    connection_type: str = "TCP/IP"
+    location: Optional[str] = None
+
+
+class AttendanceDeviceCreate(AttendanceDeviceBase):
+    """Attendance device creation schema."""
+    pass
+
+
+class AttendanceDeviceUpdate(BaseModel):
+    """Attendance device update schema."""
+    device_name: Optional[str] = None
+    device_model: Optional[str] = None
+    serial_number: Optional[str] = None
+    ip_address: Optional[str] = None
+    port: Optional[int] = None
+    connection_type: Optional[str] = None
+    location: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class AttendanceDeviceResponse(AttendanceDeviceBase):
+    """Attendance device response schema."""
+    id: int
+    status: str
+    last_connected_at: Optional[datetime] = None
+    last_heartbeat_at: Optional[datetime] = None
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+class DeviceConnectionRequest(BaseModel):
+    """Request to connect/disconnect a device."""
+    action: str  # "connect" or "disconnect"
+
+
+class DeviceConnectionResponse(BaseModel):
+    """Response for device connection action."""
+    device_id: int
+    status: str
+    message: str
+    connected_at: Optional[datetime] = None
+
+
+# ==================== ATTENDANCE LOG SCHEMAS ====================
+class AttendanceLogBase(BaseModel):
+    """Base attendance log schema."""
+    student_id: int
+    attendance_date: date
+    status: str = "present"
+    remarks: Optional[str] = None
+
+
+class AttendanceLogCreate(AttendanceLogBase):
+    """Attendance log creation schema."""
+    device_id: Optional[int] = None
+    rfid_scanned: Optional[str] = None
+    check_in_time: Optional[datetime] = None
+    is_manual_entry: bool = False
+
+
+class AttendanceLogUpdate(BaseModel):
+    """Attendance log update schema."""
+    status: Optional[str] = None
+    check_in_time: Optional[datetime] = None
+    check_out_time: Optional[datetime] = None
+    remarks: Optional[str] = None
+
+
+class AttendanceLogResponse(BaseModel):
+    """Attendance log response schema."""
+    id: int
+    student_id: int
+    student_name: Optional[str] = None
+    admission_number: Optional[str] = None
+    class_name: Optional[str] = None
+    section_name: Optional[str] = None
+    device_id: Optional[int] = None
+    device_name: Optional[str] = None
+    rfid_scanned: Optional[str] = None
+    attendance_date: date
+    check_in_time: Optional[datetime] = None
+    check_out_time: Optional[datetime] = None
+    status: str
+    is_manual_entry: bool
+    remarks: Optional[str] = None
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+class RFIDScanRequest(BaseModel):
+    """Request schema for RFID scan event."""
+    device_id: int
+    rfid_id: str
+    scan_time: Optional[datetime] = None
+
+
+class RFIDScanResponse(BaseModel):
+    """Response schema for RFID scan event."""
+    success: bool
+    message: str
+    student_id: Optional[int] = None
+    student_name: Optional[str] = None
+    attendance_id: Optional[int] = None
+    status: Optional[str] = None
+
+
+class AttendanceReportFilters(BaseModel):
+    """Filters for attendance report."""
+    from_date: date
+    to_date: date
+    class_id: Optional[int] = None
+    class_name: Optional[str] = None
+    section_name: Optional[str] = None
+
+
+class StudentAttendanceSummary(BaseModel):
+    """Summary of a student's attendance."""
+    student_id: int
+    student_name: str
+    admission_number: str
+    class_name: Optional[str] = None
+    section_name: Optional[str] = None
+    total_days: int
+    present_days: int
+    absent_days: int
+    late_days: int
+    attendance_percentage: float
+
+
+class DailyAttendanceReport(BaseModel):
+    """Daily attendance report for a class."""
+    date: date
+    total_students: int
+    present_count: int
+    absent_count: int
+    late_count: int
+    students: List[AttendanceLogResponse]
+
+
+# ==================== SMS CONFIG SCHEMAS ====================
+class SMSConfigBase(BaseModel):
+    """Base SMS config schema."""
+    provider_name: str
+    api_key: str
+    api_secret: Optional[str] = None
+    sender_id: Optional[str] = None
+    base_url: Optional[str] = None
+
+
+class SMSConfigCreate(SMSConfigBase):
+    """SMS config creation schema."""
+    is_default: bool = False
+
+
+class SMSConfigUpdate(BaseModel):
+    """SMS config update schema."""
+    provider_name: Optional[str] = None
+    api_key: Optional[str] = None
+    api_secret: Optional[str] = None
+    sender_id: Optional[str] = None
+    base_url: Optional[str] = None
+    is_active: Optional[bool] = None
+    is_default: Optional[bool] = None
+
+
+class SMSConfigResponse(BaseModel):
+    """SMS config response schema (masks sensitive data)."""
+    id: int
+    provider_name: str
+    api_key_masked: str  # Only show last 4 characters
+    sender_id: Optional[str] = None
+    base_url: Optional[str] = None
+    is_active: bool
+    is_default: bool
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+# ==================== SMS TEMPLATE SCHEMAS ====================
+class SMSTemplateBase(BaseModel):
+    """Base SMS template schema."""
+    name: str
+    template_type: str
+    message_template: str
+
+
+class SMSTemplateCreate(SMSTemplateBase):
+    """SMS template creation schema."""
+    is_default: bool = False
+
+
+class SMSTemplateUpdate(BaseModel):
+    """SMS template update schema."""
+    name: Optional[str] = None
+    template_type: Optional[str] = None
+    message_template: Optional[str] = None
+    is_active: Optional[bool] = None
+    is_default: Optional[bool] = None
+
+
+class SMSTemplateResponse(SMSTemplateBase):
+    """SMS template response schema."""
+    id: int
+    is_active: bool
+    is_default: bool
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+# ==================== SMS LOG SCHEMAS ====================
+class SMSLogResponse(BaseModel):
+    """SMS log response schema."""
+    id: int
+    config_id: Optional[int] = None
+    provider_name: Optional[str] = None
+    student_id: Optional[int] = None
+    student_name: Optional[str] = None
+    phone_number: str
+    message: str
+    message_type: Optional[str] = None
+    status: str
+    sent_at: Optional[datetime] = None
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+class SendSMSRequest(BaseModel):
+    """Request to send SMS."""
+    phone_number: str
+    message: str
+    student_id: Optional[int] = None
+    message_type: Optional[str] = None
+
+
+class SendBulkSMSRequest(BaseModel):
+    """Request to send bulk SMS for absent students."""
+    attendance_date: date
+    class_id: Optional[int] = None
+    template_type: str = "attendance_absent"
+
+
+class SMSSendResponse(BaseModel):
+    """Response for SMS send action."""
+    success: bool
+    message: str
+    sms_log_id: Optional[int] = None
+
+
+class SMSTestRequest(BaseModel):
+    """Request to test SMS configuration."""
+    config_id: int
+    phone_number: str
+
+
+# ==================== FEE STRUCTURE SCHEMAS ====================
+class FeeStructureBase(BaseModel):
+    """Base fee structure schema."""
+    academic_year_id: int
+    class_name_id: int
+    fee_type: str
+    amount: float
+    frequency: str = "yearly"
+    description: Optional[str] = None
+    is_mandatory: bool = True
+
+
+class FeeStructureCreate(FeeStructureBase):
+    """Fee structure creation schema."""
+    pass
+
+
+class FeeStructureUpdate(BaseModel):
+    """Fee structure update schema."""
+    fee_type: Optional[str] = None
+    amount: Optional[float] = None
+    frequency: Optional[str] = None
+    description: Optional[str] = None
+    is_mandatory: Optional[bool] = None
+    is_active: Optional[bool] = None
+
+
+class FeeStructureResponse(FeeStructureBase):
+    """Fee structure response schema."""
+    id: int
+    is_active: bool
+    academic_year_name: Optional[str] = None
+    class_name: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class FeeStructureBulkCreate(BaseModel):
+    """Create fee structures for a class in bulk."""
+    academic_year_id: int
+    class_name_id: int
+    items: List[dict]  # [{"fee_type": "Tuition", "amount": 5000, "frequency": "monthly", ...}]
+
+
+# ==================== FEE PAYMENT SCHEMAS ====================
+class FeePaymentCreate(BaseModel):
+    """Fee payment creation (manual/cash)."""
+    student_id: int
+    academic_year_id: int
+    fee_structure_id: Optional[int] = None
+    amount_paid: float
+    payment_method: str = "cash"
+    transaction_id: Optional[str] = None
+    receipt_number: Optional[str] = None
+    remarks: Optional[str] = None
+
+
+class FeePaymentResponse(BaseModel):
+    """Fee payment response schema."""
+    id: int
+    student_id: int
+    student_name: Optional[str] = None
+    admission_number: Optional[str] = None
+    academic_year_id: int
+    academic_year_name: Optional[str] = None
+    fee_structure_id: Optional[int] = None
+    fee_type: Optional[str] = None
+    amount_paid: float
+    payment_date: datetime
+    payment_method: str
+    transaction_id: Optional[str] = None
+    razorpay_order_id: Optional[str] = None
+    receipt_number: Optional[str] = None
+    status: str
+    remarks: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class StudentFeeSummary(BaseModel):
+    """Fee summary for a single student."""
+    student_id: int
+    student_name: str
+    admission_number: str
+    class_name: Optional[str] = None
+    total_fee: float
+    total_paid: float
+    total_due: float
+    last_payment_date: Optional[datetime] = None
+    fee_breakdown: List[dict] = []  # [{fee_type, amount, paid, due}]
+
+
+class PaginatedFeeSummaryResponse(BaseModel):
+    """Paginated fee summary response with aggregate totals."""
+    items: List[StudentFeeSummary]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    total_fee: float
+    total_paid: float
+    total_due: float
+
+
+class RazorpayOrderCreate(BaseModel):
+    """Create a Razorpay order."""
+    student_id: int
+    academic_year_id: int
+    amount: float
+    fee_structure_id: Optional[int] = None
+    remarks: Optional[str] = None
+
+
+class RazorpayOrderResponse(BaseModel):
+    """Razorpay order creation response."""
+    order_id: str
+    amount: int  # in paise
+    currency: str
+    key_id: str
+    student_name: str
+    student_email: Optional[str] = None
+    student_phone: Optional[str] = None
+    receipt: str
+
+
+class RazorpayVerifyPayment(BaseModel):
+    """Verify a Razorpay payment."""
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
+    student_id: int
+    academic_year_id: int
+    amount: float
+    fee_structure_id: Optional[int] = None
+    remarks: Optional[str] = None
+
+
+# ==================== PAYMENT GATEWAY CONFIG SCHEMAS ====================
+class PaymentGatewayConfigCreate(BaseModel):
+    """Payment gateway config creation."""
+    provider: str = "razorpay"
+    key_id: str
+    key_secret: str
+    webhook_secret: Optional[str] = None
+    is_test_mode: bool = True
+
+
+class PaymentGatewayConfigUpdate(BaseModel):
+    """Payment gateway config update."""
+    provider: Optional[str] = None
+    key_id: Optional[str] = None
+    key_secret: Optional[str] = None
+    webhook_secret: Optional[str] = None
+    is_test_mode: Optional[bool] = None
+    is_active: Optional[bool] = None
+
+
+class PaymentGatewayConfigResponse(BaseModel):
+    """Payment gateway config response (masks secrets)."""
+    id: int
+    provider: str
+    key_id_masked: str
+    is_test_mode: bool
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
     class Config:
         from_attributes = True

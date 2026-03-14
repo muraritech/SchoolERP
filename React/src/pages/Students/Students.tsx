@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import studentService, { Student, StudentFilters, StudentCreate, SearchOptions, ClassInfo } from '../../services/studentService';
 import classSectionService from '../../services/classSectionService';
@@ -32,6 +32,9 @@ const Students: React.FC = () => {
   // Modal state
   const [showModal, setShowModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showViewModal, setShowViewModal] = useState(false);
+  const [viewingStudent, setViewingStudent] = useState<Student | null>(null);
+  const [loadingStudent, setLoadingStudent] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [importResult, setImportResult] = useState<{
@@ -47,7 +50,15 @@ const Students: React.FC = () => {
   // Messages
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  
+
+  // Photo capture state
+  const [showCamera, setShowCamera] = useState(false);
+  const [photoPreview, setPhotoPreview] = useState<string>('');
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+
   // Form state
   const [formData, setFormData] = useState<StudentCreate>({
     admission_number: '',
@@ -57,6 +68,7 @@ const Students: React.FC = () => {
     mobile_number: '',
     phone_number: '',
     aadhaar_number: '',
+    pen: '',
     class_id: undefined,
     gender: '',
     date_of_birth: '',
@@ -67,7 +79,7 @@ const Students: React.FC = () => {
     caste: '',
     session_timings: '',
     rfid_id: '',
-    photo_url: '',
+    photo_data: '',
   });
 
   // Load search options and classes on mount
@@ -187,6 +199,7 @@ const Students: React.FC = () => {
         mobile_number: formData.mobile_number,
         phone_number: formData.phone_number,
         aadhaar_number: formData.aadhaar_number,
+        pen: formData.pen,
         class_id: formData.class_id,
         gender: formData.gender,
         date_of_birth: formData.date_of_birth,
@@ -196,7 +209,7 @@ const Students: React.FC = () => {
         blood_group: formData.blood_group,
         caste: formData.caste,
         session_timings: formData.session_timings,
-        photo_url: formData.photo_url,
+        photo_data: formData.photo_data || undefined,
       });
       setSuccess('Student updated successfully!');
       setShowModal(false);
@@ -222,7 +235,7 @@ const Students: React.FC = () => {
     }
   };
 
-  const handleEdit = (student: Student) => {
+  const handleEdit = async (student: Student) => {
     setEditingStudent(student);
     setFormData({
       admission_number: student.admission_number,
@@ -232,6 +245,7 @@ const Students: React.FC = () => {
       mobile_number: student.mobile_number || '',
       phone_number: student.phone_number || '',
       aadhaar_number: student.aadhaar_number || '',
+      pen: student.pen || '',
       class_id: student.class_id,
       gender: student.gender || '',
       date_of_birth: student.date_of_birth || '',
@@ -242,9 +256,33 @@ const Students: React.FC = () => {
       caste: student.caste || '',
       session_timings: student.session_timings || '',
       rfid_id: student.rfid_id || '',
-      photo_url: student.photo_url || '',
+      photo_data: '',
     });
+    // Show thumbnail immediately, then fetch full-res photo
+    setPhotoPreview(student.photo_thumbnail || '');
     setShowModal(true);
+    try {
+      const fullStudent = await studentService.getStudent(student.id);
+      if (fullStudent.photo_data) {
+        setPhotoPreview(fullStudent.photo_data);
+      }
+    } catch (err) {
+      console.error('Failed to load full photo:', err);
+    }
+  };
+
+  const handleView = async (student: Student) => {
+    setLoadingStudent(true);
+    setViewingStudent(student);
+    setShowViewModal(true);
+    try {
+      const fullStudent = await studentService.getStudent(student.id);
+      setViewingStudent(fullStudent);
+    } catch (err) {
+      console.error('Failed to load student details:', err);
+    } finally {
+      setLoadingStudent(false);
+    }
   };
 
   const convertExcelToCSV = (file: File): Promise<File> => {
@@ -334,6 +372,7 @@ const Students: React.FC = () => {
       mobile_number: '',
       phone_number: '',
       aadhaar_number: '',
+      pen: '',
       class_id: undefined,
       gender: '',
       date_of_birth: '',
@@ -344,8 +383,106 @@ const Students: React.FC = () => {
       caste: '',
       session_timings: '',
       rfid_id: '',
-      photo_url: '',
+      photo_data: '',
     });
+    setPhotoPreview('');
+  };
+
+  // Photo handling functions
+  const compressImage = (file: File, maxWidth: number = 800): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          let width = img.width;
+          let height = img.height;
+          if (width > maxWidth) {
+            height = (height * maxWidth) / width;
+            width = maxWidth;
+          }
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) { reject('Canvas not supported'); return; }
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+          resolve(dataUrl);
+        };
+        img.onerror = () => reject('Failed to load image');
+        img.src = e.target?.result as string;
+      };
+      reader.onerror = () => reject('Failed to read file');
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setError('Please select a valid image file');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Image size must be less than 10MB');
+      return;
+    }
+    try {
+      const compressed = await compressImage(file);
+      setFormData({ ...formData, photo_data: compressed });
+      setPhotoPreview(compressed);
+    } catch {
+      setError('Failed to process image');
+    }
+  };
+
+  const startCamera = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+      });
+      cameraStreamRef.current = stream;
+      setShowCamera(true);
+      // Attach stream after DOM renders
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+        }
+      }, 100);
+    } catch {
+      setError('Unable to access camera. Please check permissions.');
+    }
+  };
+
+  const capturePhoto = () => {
+    if (!videoRef.current || !canvasRef.current) return;
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+    setFormData({ ...formData, photo_data: dataUrl });
+    setPhotoPreview(dataUrl);
+    stopCamera();
+  };
+
+  const stopCamera = () => {
+    if (cameraStreamRef.current) {
+      cameraStreamRef.current.getTracks().forEach(track => track.stop());
+      cameraStreamRef.current = null;
+    }
+    setShowCamera(false);
+  };
+
+  const removePhoto = () => {
+    setFormData({ ...formData, photo_data: '' });
+    setPhotoPreview('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   return (
@@ -521,6 +658,9 @@ const Students: React.FC = () => {
             <table className="min-w-full divide-y divide-gray-200">
               <thead className="bg-gray-50">
                 <tr>
+                  <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-12">
+                    Photo
+                  </th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Admission No
                   </th>
@@ -543,6 +683,9 @@ const Students: React.FC = () => {
                     Aadhaar
                   </th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    PEN
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Status
                   </th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -553,13 +696,29 @@ const Students: React.FC = () => {
               <tbody className="bg-white divide-y divide-gray-200">
                 {students.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-12 text-center text-gray-500">
+                    <td colSpan={11} className="px-4 py-12 text-center text-gray-500">
                       No students found. Try adjusting your filters or add new students.
                     </td>
                   </tr>
                 ) : (
                   students.map((student) => (
                     <tr key={student.id} className="hover:bg-gray-50">
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        {student.photo_thumbnail ? (
+                          <img
+                            src={student.photo_thumbnail}
+                            alt=""
+                            className="w-8 h-8 rounded-full object-cover border border-gray-200"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center">
+                            <span className="text-indigo-600 text-xs font-bold">
+                              {student.first_name?.charAt(0)?.toUpperCase() || '?'}
+                            </span>
+                          </div>
+                        )}
+                      </td>
                       <td className="px-4 py-3 whitespace-nowrap text-sm font-medium text-indigo-600">
                         {student.admission_number}
                       </td>
@@ -581,6 +740,9 @@ const Students: React.FC = () => {
                       <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">
                         {student.aadhaar_number || '-'}
                       </td>
+                      <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">
+                        {student.pen || '-'}
+                      </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span className={`px-2 py-1 text-xs rounded-full ${
                           student.is_active 
@@ -592,8 +754,14 @@ const Students: React.FC = () => {
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap text-sm">
                         <button
+                          onClick={() => handleView(student)}
+                          className="text-emerald-600 hover:text-emerald-900 mr-2"
+                        >
+                          View
+                        </button>
+                        <button
                           onClick={() => handleEdit(student)}
-                          className="text-indigo-600 hover:text-indigo-900 mr-3"
+                          className="text-indigo-600 hover:text-indigo-900 mr-2"
                         >
                           Edit
                         </button>
@@ -667,7 +835,7 @@ const Students: React.FC = () => {
       {showModal && (
         <div className="fixed inset-0 z-50 overflow-y-auto">
           <div className="flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center">
-            <div className="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" onClick={() => setShowModal(false)}></div>
+            <div className="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" onClick={() => { stopCamera(); setShowModal(false); }}></div>
 
             <div className="relative bg-white rounded-xl shadow-xl max-w-3xl w-full mx-auto p-6 z-10 max-h-[90vh] overflow-y-auto">
               <h3 className="text-lg font-semibold text-gray-900 mb-4">
@@ -797,6 +965,16 @@ const Students: React.FC = () => {
                     />
                   </div>
                   <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">PEN</label>
+                    <input
+                      type="text"
+                      value={formData.pen}
+                      onChange={(e) => setFormData({ ...formData, pen: e.target.value })}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
+                      placeholder="Permanent Education Number"
+                    />
+                  </div>
+                  <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
                     <input
                       type="email"
@@ -872,16 +1050,93 @@ const Students: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Photo URL */}
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Photo URL</label>
-                  <input
-                    type="text"
-                    value={formData.photo_url}
-                    onChange={(e) => setFormData({ ...formData, photo_url: e.target.value })}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
-                    placeholder="URL to student's photo"
-                  />
+                {/* Student Photo */}
+                <div className="border border-gray-200 rounded-lg p-4 bg-gray-50">
+                  <label className="block text-sm font-medium text-gray-700 mb-3">Student Photo</label>
+                  <div className="flex items-start gap-4">
+                    {/* Photo Preview */}
+                    <div className="flex-shrink-0">
+                      {photoPreview ? (
+                        <div className="relative group">
+                          <img
+                            src={photoPreview}
+                            alt="Student"
+                            className="w-24 h-24 rounded-lg object-cover border-2 border-indigo-200 shadow-sm"
+                          />
+                          <button
+                            type="button"
+                            onClick={removePhoto}
+                            className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 text-white rounded-full flex items-center justify-center text-xs hover:bg-red-600 shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
+                            title="Remove photo"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="w-24 h-24 rounded-lg bg-gray-200 flex items-center justify-center border-2 border-dashed border-gray-300">
+                          <span className="text-gray-400 text-3xl">👤</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Camera View */}
+                    {showCamera && (
+                      <div className="flex-shrink-0">
+                        <video
+                          ref={videoRef}
+                          autoPlay
+                          playsInline
+                          muted
+                          className="w-48 h-36 rounded-lg object-cover border-2 border-blue-300 bg-black"
+                        />
+                        <canvas ref={canvasRef} className="hidden" />
+                        <div className="flex gap-2 mt-2">
+                          <button
+                            type="button"
+                            onClick={capturePhoto}
+                            className="flex-1 px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs rounded-lg transition-colors flex items-center justify-center gap-1"
+                          >
+                            📸 Capture
+                          </button>
+                          <button
+                            type="button"
+                            onClick={stopCamera}
+                            className="flex-1 px-3 py-1.5 bg-gray-500 hover:bg-gray-600 text-white text-xs rounded-lg transition-colors"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Upload/Camera Buttons */}
+                    {!showCamera && (
+                      <div className="flex flex-col gap-2">
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept="image/*"
+                          onChange={handlePhotoUpload}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition-colors flex items-center gap-2"
+                        >
+                          📁 Upload Photo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={startCamera}
+                          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded-lg transition-colors flex items-center gap-2"
+                        >
+                          📷 Camera Capture
+                        </button>
+                        <p className="text-xs text-gray-400 mt-1">Max 10MB · JPG, PNG, WebP</p>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Address */}
@@ -901,6 +1156,7 @@ const Students: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
+                      stopCamera();
                       setShowModal(false);
                       setEditingStudent(null);
                       resetForm();
@@ -921,6 +1177,173 @@ const Students: React.FC = () => {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* View Student Detail Modal */}
+      {showViewModal && viewingStudent && (
+        <div className="fixed inset-0 z-50 overflow-y-auto">
+          <div className="flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center">
+            <div className="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" onClick={() => { setShowViewModal(false); setViewingStudent(null); }}></div>
+
+            <div className="relative bg-white rounded-xl shadow-xl max-w-2xl w-full mx-auto z-10 overflow-hidden">
+              {/* Header with gradient */}
+              <div className="bg-gradient-to-r from-indigo-600 to-purple-600 px-6 py-5 text-white">
+                <div className="flex items-center gap-4">
+                  {/* Photo */}
+                  <div className="flex-shrink-0">
+                    {loadingStudent && !viewingStudent.photo_data ? (
+                      <div className="w-20 h-20 rounded-full bg-white/20 animate-pulse"></div>
+                    ) : viewingStudent.photo_data || viewingStudent.photo_thumbnail ? (
+                      <img
+                        src={viewingStudent.photo_data || viewingStudent.photo_thumbnail}
+                        alt="Student"
+                        className="w-20 h-20 rounded-full object-cover border-3 border-white/50 shadow-lg"
+                      />
+                    ) : (
+                      <div className="w-20 h-20 rounded-full bg-white/20 flex items-center justify-center">
+                        <span className="text-3xl font-bold text-white/80">
+                          {viewingStudent.first_name?.charAt(0)?.toUpperCase() || '?'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex-1 text-left">
+                    <h3 className="text-xl font-bold">{viewingStudent.first_name} {viewingStudent.surname || ''}</h3>
+                    <p className="text-indigo-200 text-sm">{viewingStudent.admission_number}</p>
+                    <div className="flex items-center gap-2 mt-1">
+                      {viewingStudent.class_name && (
+                        <span className="bg-white/20 px-2 py-0.5 rounded text-xs">{viewingStudent.class_name} - {viewingStudent.section_name}</span>
+                      )}
+                      <span className={`px-2 py-0.5 rounded text-xs ${viewingStudent.is_active ? 'bg-green-400/30 text-green-100' : 'bg-red-400/30 text-red-100'}`}>
+                        {viewingStudent.is_active ? 'Active' : 'Inactive'}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => { setShowViewModal(false); setViewingStudent(null); }}
+                    className="text-white/70 hover:text-white transition-colors"
+                  >
+                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              {/* Details body */}
+              <div className="p-6 max-h-[60vh] overflow-y-auto">
+                {loadingStudent && (
+                  <div className="flex items-center gap-2 text-indigo-600 text-sm mb-4">
+                    <div className="animate-spin rounded-full h-4 w-4 border-2 border-indigo-600 border-t-transparent"></div>
+                    Loading full details...
+                  </div>
+                )}
+
+                {/* Personal Information */}
+                <div className="mb-5">
+                  <h4 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Personal Information</h4>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-3">
+                    {[
+                      { label: 'First Name', value: viewingStudent.first_name },
+                      { label: 'Surname', value: viewingStudent.surname },
+                      { label: 'Gender', value: viewingStudent.gender },
+                      { label: 'Date of Birth', value: viewingStudent.date_of_birth },
+                      { label: 'Blood Group', value: viewingStudent.blood_group },
+                      { label: 'Caste', value: viewingStudent.caste },
+                    ].map(item => (
+                      <div key={item.label}>
+                        <p className="text-xs text-gray-400">{item.label}</p>
+                        <p className="text-sm font-medium text-gray-800">{item.value || '-'}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* ID & Academic */}
+                <div className="mb-5">
+                  <h4 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">ID & Academic</h4>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-3">
+                    {[
+                      { label: 'Admission No', value: viewingStudent.admission_number },
+                      { label: 'RFID / Biometric', value: viewingStudent.rfid_id },
+                      { label: 'Aadhaar Number', value: viewingStudent.aadhaar_number },
+                      { label: 'PEN', value: viewingStudent.pen },
+                      { label: 'Roll Number', value: viewingStudent.roll_number },
+                      { label: 'Session Timings', value: viewingStudent.session_timings },
+                      { label: 'Class', value: viewingStudent.class_name },
+                      { label: 'Section', value: viewingStudent.section_name },
+                      { label: 'Admission Date', value: viewingStudent.admission_date },
+                    ].map(item => (
+                      <div key={item.label}>
+                        <p className="text-xs text-gray-400">{item.label}</p>
+                        <p className="text-sm font-medium text-gray-800">{item.value || '-'}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Family & Contact */}
+                <div className="mb-5">
+                  <h4 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Family & Contact</h4>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-3">
+                    {[
+                      { label: 'Father/Guardian', value: viewingStudent.father_guardian_name },
+                      { label: 'Mother\'s Name', value: viewingStudent.mother_name },
+                      { label: 'Mobile', value: viewingStudent.mobile_number },
+                      { label: 'Phone', value: viewingStudent.phone_number },
+                      { label: 'Email', value: viewingStudent.email },
+                    ].map(item => (
+                      <div key={item.label}>
+                        <p className="text-xs text-gray-400">{item.label}</p>
+                        <p className="text-sm font-medium text-gray-800">{item.value || '-'}</p>
+                      </div>
+                    ))}
+                    <div className="col-span-2 md:col-span-3">
+                      <p className="text-xs text-gray-400">Address</p>
+                      <p className="text-sm font-medium text-gray-800">{viewingStudent.address || '-'}</p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* System Info */}
+                <div>
+                  <h4 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">System Info</h4>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-3">
+                    {[
+                      { label: 'Student ID', value: String(viewingStudent.id) },
+                      { label: 'Created At', value: viewingStudent.created_at ? new Date(viewingStudent.created_at).toLocaleString() : '-' },
+                      { label: 'Updated At', value: viewingStudent.updated_at ? new Date(viewingStudent.updated_at).toLocaleString() : '-' },
+                    ].map(item => (
+                      <div key={item.label}>
+                        <p className="text-xs text-gray-400">{item.label}</p>
+                        <p className="text-sm font-medium text-gray-800">{item.value || '-'}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Footer */}
+              <div className="border-t px-6 py-4 flex justify-end gap-3 bg-gray-50">
+                <button
+                  onClick={() => {
+                    setShowViewModal(false);
+                    if (viewingStudent) handleEdit(viewingStudent);
+                  }}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors text-sm"
+                >
+                  Edit Student
+                </button>
+                <button
+                  onClick={() => { setShowViewModal(false); setViewingStudent(null); }}
+                  className="px-4 py-2 text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors text-sm"
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </div>
         </div>

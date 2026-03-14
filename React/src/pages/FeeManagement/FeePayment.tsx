@@ -1,0 +1,504 @@
+import React, { useEffect, useState } from 'react';
+import feeService, { FeeStructure, FeePayment, RazorpayOrderResponse } from '../../services/feeService';
+import academicYearService, { AcademicYear } from '../../services/academicYearService';
+import classNameService, { ClassName } from '../../services/classNameService';
+
+declare global {
+  interface Window {
+    Razorpay: any;
+  }
+}
+
+interface StudentOption {
+  id: number;
+  name: string;
+  admission_number: string;
+}
+
+const FeePaymentPage: React.FC = () => {
+  const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
+  const [classNames, setClassNames] = useState<ClassName[]>([]);
+  const [feeStructures, setFeeStructures] = useState<FeeStructure[]>([]);
+  const [payments, setPayments] = useState<FeePayment[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  // Filters
+  const [selectedAYId, setSelectedAYId] = useState<number | null>(null);
+  const [selectedClassId, setSelectedClassId] = useState<number | null>(null);
+
+  // Payment Form
+  const [showPayForm, setShowPayForm] = useState(false);
+  const [payForm, setPayForm] = useState({
+    student_id: '',
+    academic_year_id: 0,
+    fee_structure_id: '',
+    amount_paid: '',
+    payment_method: 'cash',
+    remarks: '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [studentSearch, setStudentSearch] = useState('');
+  const [studentResults, setStudentResults] = useState<StudentOption[]>([]);
+  const [selectedStudent, setSelectedStudent] = useState<StudentOption | null>(null);
+
+  useEffect(() => {
+    loadInitialData();
+  }, []);
+
+  useEffect(() => {
+    if (selectedAYId) {
+      loadPayments();
+      loadFeeStructures();
+    }
+  }, [selectedAYId, selectedClassId]);
+
+  const loadInitialData = async () => {
+    try {
+      const [years, classes] = await Promise.all([
+        academicYearService.listAcademicYears(false),
+        classNameService.listClassNames(false),
+      ]);
+      setAcademicYears(years);
+      setClassNames(classes);
+      const current = years.find(y => y.is_current) || years[0];
+      if (current) setSelectedAYId(current.id);
+    } catch {
+      setError('Failed to load data');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadPayments = async () => {
+    try {
+      const data = await feeService.listPayments({
+        academic_year_id: selectedAYId || undefined,
+      });
+      setPayments(data);
+    } catch {
+      setError('Failed to load payments');
+    }
+  };
+
+  const loadFeeStructures = async () => {
+    if (!selectedAYId) return;
+    try {
+      const data = await feeService.listStructures(selectedAYId, selectedClassId || undefined);
+      setFeeStructures(data);
+    } catch { /* ignore */ }
+  };
+
+  const searchStudents = async (query: string) => {
+    setStudentSearch(query);
+    if (query.length < 2) { setStudentResults([]); return; }
+    try {
+      // We'll use the existing student API
+      const { default: api } = await import('../../services/api');
+      const res = await api.get(`/students?search=${encodeURIComponent(query)}&limit=10`);
+      const students = (res.data?.students || res.data || []).map((s: any) => ({
+        id: s.id,
+        name: `${s.first_name} ${s.surname || ''}`.trim(),
+        admission_number: s.admission_number,
+      }));
+      setStudentResults(students);
+    } catch { setStudentResults([]); }
+  };
+
+  const selectStudent = (s: StudentOption) => {
+    setSelectedStudent(s);
+    setStudentSearch(s.name);
+    setStudentResults([]);
+    setPayForm(p => ({ ...p, student_id: String(s.id) }));
+  };
+
+  const handleCashPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payForm.student_id || !payForm.amount_paid) {
+      setError('Please select a student and enter amount');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      await feeService.createPayment({
+        student_id: parseInt(payForm.student_id),
+        academic_year_id: payForm.academic_year_id || selectedAYId || 0,
+        fee_structure_id: payForm.fee_structure_id ? parseInt(payForm.fee_structure_id) : undefined,
+        amount_paid: parseFloat(payForm.amount_paid),
+        payment_method: payForm.payment_method,
+        remarks: payForm.remarks || undefined,
+      });
+      setSuccess('Payment recorded successfully!');
+      setShowPayForm(false);
+      resetPayForm();
+      loadPayments();
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to record payment');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRazorpayPayment = async () => {
+    if (!payForm.student_id || !payForm.amount_paid) {
+      setError('Please select a student and enter amount');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const orderData = await feeService.createRazorpayOrder({
+        student_id: parseInt(payForm.student_id),
+        academic_year_id: payForm.academic_year_id || selectedAYId || 0,
+        amount: parseFloat(payForm.amount_paid),
+        fee_structure_id: payForm.fee_structure_id ? parseInt(payForm.fee_structure_id) : undefined,
+        remarks: payForm.remarks || undefined,
+      });
+      openRazorpayCheckout(orderData);
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to create Razorpay order');
+      setSaving(false);
+    }
+  };
+
+  const openRazorpayCheckout = (order: RazorpayOrderResponse) => {
+    // Load Razorpay script if not loaded
+    if (!window.Razorpay) {
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.onload = () => initiateCheckout(order);
+      document.body.appendChild(script);
+    } else {
+      initiateCheckout(order);
+    }
+  };
+
+  const initiateCheckout = (order: RazorpayOrderResponse) => {
+    const options = {
+      key: order.key_id,
+      amount: order.amount,
+      currency: order.currency,
+      name: 'KRISHNAVENI School',
+      description: 'Fee Payment',
+      order_id: order.order_id,
+      prefill: {
+        name: order.student_name,
+        email: order.student_email || '',
+        contact: order.student_phone || '',
+      },
+      handler: async (response: any) => {
+        try {
+          await feeService.verifyRazorpayPayment({
+            razorpay_order_id: response.razorpay_order_id,
+            razorpay_payment_id: response.razorpay_payment_id,
+            razorpay_signature: response.razorpay_signature,
+            student_id: parseInt(payForm.student_id),
+            academic_year_id: payForm.academic_year_id || selectedAYId || 0,
+            amount: parseFloat(payForm.amount_paid),
+            fee_structure_id: payForm.fee_structure_id ? parseInt(payForm.fee_structure_id) : undefined,
+            remarks: payForm.remarks || undefined,
+          });
+          setSuccess('Online payment successful!');
+          setShowPayForm(false);
+          resetPayForm();
+          loadPayments();
+        } catch {
+          setError('Payment verification failed');
+        }
+      },
+      modal: {
+        ondismiss: () => setSaving(false),
+      },
+      theme: { color: '#4F46E5' },
+    };
+    const rzp = new window.Razorpay(options);
+    rzp.open();
+    setSaving(false);
+  };
+
+  const resetPayForm = () => {
+    setPayForm({
+      student_id: '',
+      academic_year_id: selectedAYId || 0,
+      fee_structure_id: '',
+      amount_paid: '',
+      payment_method: 'cash',
+      remarks: '',
+    });
+    setSelectedStudent(null);
+    setStudentSearch('');
+    setStudentResults([]);
+  };
+
+  const formatCurrency = (amt: number) =>
+    new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0 }).format(amt);
+
+  const formatDate = (d: string) => new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+
+  const getMethodBadge = (method: string) => {
+    const colors: Record<string, string> = {
+      cash: 'bg-green-100 text-green-700',
+      razorpay: 'bg-blue-100 text-blue-700',
+      bank_transfer: 'bg-purple-100 text-purple-700',
+      cheque: 'bg-amber-100 text-amber-700',
+    };
+    return colors[method] || 'bg-gray-100 text-gray-700';
+  };
+
+  const getStatusBadge = (status: string) => {
+    const colors: Record<string, string> = {
+      completed: 'bg-green-100 text-green-700',
+      pending: 'bg-yellow-100 text-yellow-700',
+      failed: 'bg-red-100 text-red-700',
+      refunded: 'bg-gray-100 text-gray-700',
+    };
+    return colors[status] || 'bg-gray-100 text-gray-700';
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-4">
+      {/* Header */}
+      <div className="bg-white rounded-lg shadow mb-6">
+        <div className="h-1 bg-teal-500 rounded-t-lg"></div>
+        <div className="bg-gray-100 px-4 py-3 border-b border-gray-200 flex justify-between items-center">
+          <h2 className="text-lg font-normal text-orange-600 tracking-wide">FEE PAYMENTS</h2>
+          <button
+            onClick={() => { resetPayForm(); setShowPayForm(true); }}
+            className="bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded text-sm font-medium"
+          >
+            + Collect Fee
+          </button>
+        </div>
+        <div className="p-4 flex flex-wrap gap-4 items-end">
+          <div>
+            <label className="block text-sm text-gray-600 mb-1">Academic Year</label>
+            <select
+              value={selectedAYId || ''}
+              onChange={e => setSelectedAYId(e.target.value ? parseInt(e.target.value) : null)}
+              className="px-3 py-2 border border-gray-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            >
+              {academicYears.map(y => <option key={y.id} value={y.id}>{y.name}</option>)}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Alerts */}
+      {error && (
+        <div className="bg-red-50 border-l-4 border-red-500 p-4 mb-4 rounded">
+          <p className="text-red-700 text-sm">{error}</p>
+          <button onClick={() => setError('')} className="text-red-500 text-xs mt-1 underline">Dismiss</button>
+        </div>
+      )}
+      {success && (
+        <div className="bg-green-50 border-l-4 border-green-500 p-4 mb-4 rounded">
+          <p className="text-green-700 text-sm">{success}</p>
+          <button onClick={() => setSuccess('')} className="text-green-500 text-xs mt-1 underline">Dismiss</button>
+        </div>
+      )}
+
+      {/* Payment Form Modal */}
+      {showPayForm && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto">
+            <div className="bg-gray-100 px-4 py-3 rounded-t-lg border-b flex justify-between items-center sticky top-0 z-10">
+              <h3 className="text-base font-medium text-gray-800">Collect Fee Payment</h3>
+              <button onClick={() => setShowPayForm(false)} className="text-gray-500 hover:text-gray-700 text-xl">&times;</button>
+            </div>
+            <form onSubmit={handleCashPayment} className="p-4 space-y-4">
+              {/* Student Search */}
+              <div className="relative">
+                <label className="block text-sm text-gray-600 mb-1">Search Student</label>
+                <input
+                  type="text"
+                  value={studentSearch}
+                  onChange={e => searchStudents(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  placeholder="Type student name or admission number..."
+                />
+                {studentResults.length > 0 && (
+                  <div className="absolute z-10 mt-1 w-full bg-white border rounded shadow-lg max-h-48 overflow-y-auto">
+                    {studentResults.map(s => (
+                      <div
+                        key={s.id}
+                        onClick={() => selectStudent(s)}
+                        className="px-3 py-2 hover:bg-indigo-50 cursor-pointer text-sm"
+                      >
+                        <span className="font-medium">{s.name}</span>
+                        <span className="text-gray-400 ml-2">({s.admission_number})</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {selectedStudent && (
+                  <div className="mt-1 text-xs text-indigo-600">
+                    Selected: {selectedStudent.name} ({selectedStudent.admission_number})
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm text-gray-600 mb-1">Academic Year</label>
+                  <select
+                    value={payForm.academic_year_id || selectedAYId || ''}
+                    onChange={e => setPayForm(p => ({ ...p, academic_year_id: parseInt(e.target.value) }))}
+                    className="w-full px-3 py-2 border border-gray-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  >
+                    {academicYears.map(y => <option key={y.id} value={y.id}>{y.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm text-gray-600 mb-1">Fee Component</label>
+                  <select
+                    value={payForm.fee_structure_id}
+                    onChange={e => {
+                      const fsId = e.target.value;
+                      setPayForm(p => ({ ...p, fee_structure_id: fsId }));
+                      if (fsId) {
+                        const fs = feeStructures.find(f => f.id === parseInt(fsId));
+                        if (fs) setPayForm(p => ({ ...p, amount_paid: String(fs.amount) }));
+                      }
+                    }}
+                    className="w-full px-3 py-2 border border-gray-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  >
+                    <option value="">General Payment</option>
+                    {feeStructures.map(f => (
+                      <option key={f.id} value={f.id}>{f.fee_type} - {f.class_name} ({formatCurrency(f.amount)})</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm text-gray-600 mb-1">Amount (₹)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={payForm.amount_paid}
+                    onChange={e => setPayForm(p => ({ ...p, amount_paid: e.target.value }))}
+                    className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    placeholder="0.00"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm text-gray-600 mb-1">Payment Method</label>
+                  <select
+                    value={payForm.payment_method}
+                    onChange={e => setPayForm(p => ({ ...p, payment_method: e.target.value }))}
+                    className="w-full px-3 py-2 border border-gray-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  >
+                    <option value="cash">Cash</option>
+                    <option value="bank_transfer">Bank Transfer</option>
+                    <option value="cheque">Cheque</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm text-gray-600 mb-1">Remarks</label>
+                <input
+                  type="text"
+                  value={payForm.remarks}
+                  onChange={e => setPayForm(p => ({ ...p, remarks: e.target.value }))}
+                  className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  placeholder="Optional remarks"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="bg-green-500 hover:bg-green-600 text-white px-6 py-2 rounded text-sm font-medium disabled:opacity-50"
+                >
+                  {saving ? 'Processing...' : 'Record Cash Payment'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRazorpayPayment}
+                  disabled={saving}
+                  className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded text-sm font-medium disabled:opacity-50 flex items-center gap-2"
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+                  Pay via Razorpay
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPayForm(false)}
+                  className="bg-red-500 hover:bg-red-600 text-white px-6 py-2 rounded text-sm font-medium"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Payments Table */}
+      <div className="bg-white rounded-lg shadow">
+        <div className="bg-gray-50 px-4 py-3 border-b flex justify-between items-center">
+          <h3 className="text-sm font-semibold text-gray-700">Recent Payments</h3>
+          <span className="text-xs text-gray-500">{payments.length} records</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="min-w-full">
+            <thead>
+              <tr className="bg-gray-50 text-left text-xs text-gray-500 uppercase tracking-wider">
+                <th className="px-4 py-3">Receipt #</th>
+                <th className="px-4 py-3">Student</th>
+                <th className="px-4 py-3">Admission No</th>
+                <th className="px-4 py-3">Fee Type</th>
+                <th className="px-4 py-3">Amount</th>
+                <th className="px-4 py-3">Method</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {payments.length === 0 ? (
+                <tr><td colSpan={8} className="px-4 py-8 text-center text-gray-500">No payments found</td></tr>
+              ) : (
+                payments.map((p, i) => (
+                  <tr key={p.id} className={i % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
+                    <td className="px-4 py-3 text-sm font-mono text-indigo-600">{p.receipt_number || '-'}</td>
+                    <td className="px-4 py-3 text-sm font-medium text-gray-900">{p.student_name || '-'}</td>
+                    <td className="px-4 py-3 text-sm text-gray-500">{p.admission_number || '-'}</td>
+                    <td className="px-4 py-3 text-sm text-gray-600">{p.fee_type || 'General'}</td>
+                    <td className="px-4 py-3 text-sm font-semibold text-gray-900">{formatCurrency(p.amount_paid)}</td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full capitalize ${getMethodBadge(p.payment_method)}`}>
+                        {p.payment_method.replace('_', ' ')}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full capitalize ${getStatusBadge(p.status)}`}>
+                        {p.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-sm text-gray-500">{formatDate(p.payment_date)}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default FeePaymentPage;

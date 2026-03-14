@@ -1,81 +1,648 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+"""Fee Management Router - Fee Structure, Payments, Summary, History."""
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
+from sqlalchemy import func, and_, desc
+from typing import List, Optional
+from datetime import datetime, date
 from database import get_db
-from models import Fees, User
-from schemas import FeesCreate, FeesResponse, FeesUpdate, FeesDashboard
-from auth import get_current_user, require_role
-from services.fees_service import FeesService
+from models import (
+    FeeStructure, FeePayment, PaymentGatewayConfig,
+    Student, Class, AcademicYear, ClassName, User
+)
+from schemas import (
+    FeeStructureCreate, FeeStructureUpdate, FeeStructureResponse,
+    FeeStructureBulkCreate, FeePaymentCreate, FeePaymentResponse,
+    StudentFeeSummary, PaginatedFeeSummaryResponse,
+    RazorpayOrderCreate, RazorpayOrderResponse,
+    RazorpayVerifyPayment
+)
+import math
+from auth import get_current_user
+import hashlib
+import hmac
+import uuid
 
-router = APIRouter(prefix="/api/fees", tags=["Fees Management"])
+router = APIRouter(prefix="/api/fees", tags=["Fee Management"])
 
-@router.post("/", response_model=FeesResponse, summary="Create Fee Record")
-async def create_fee(
-    fee_data: FeesCreate,
-    current_user: User = Depends(require_role("super_admin", "admin")),
-    db: Session = Depends(get_db)
-):
-    """Create new fee record (Admin/Super Admin only)."""
-    new_fee = Fees(**fee_data.model_dump())
-    db.add(new_fee)
-    db.commit()
-    db.refresh(new_fee)
-    return new_fee
 
-@router.get("/", response_model=list[FeesResponse], summary="List Fees")
-async def list_fees(
+# ==================== FEE STRUCTURE ENDPOINTS ====================
+
+@router.get("/structures", response_model=List[FeeStructureResponse], summary="List Fee Structures")
+async def list_fee_structures(
+    academic_year_id: Optional[int] = None,
+    class_name_id: Optional[int] = None,
+    active_only: bool = True,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Get list of all fee records."""
-    fees = db.query(Fees).all()
-    return fees
+    """List all fee structures, optionally filtered by academic year and class."""
+    query = db.query(FeeStructure)
+    if active_only:
+        query = query.filter(FeeStructure.is_active == True)
+    if academic_year_id:
+        query = query.filter(FeeStructure.academic_year_id == academic_year_id)
+    if class_name_id:
+        query = query.filter(FeeStructure.class_name_id == class_name_id)
 
-@router.get("/dashboard/summary", response_model=FeesDashboard, summary="Fees Dashboard")
-async def get_fees_dashboard(
-    current_user: User = Depends(require_role("super_admin", "admin")),
-    db: Session = Depends(get_db)
-):
-    """
-    Get fees dashboard with summary statistics.
-    Shows: total collected, pending, and breakdown by status.
-    Admin/Super Admin only.
-    """
-    return FeesService.get_fees_dashboard(db)
+    structures = query.order_by(FeeStructure.class_name_id, FeeStructure.fee_type).all()
 
-@router.get("/{fee_id}", response_model=FeesResponse, summary="Get Fee Record")
-async def get_fee(
-    fee_id: int,
+    result = []
+    for s in structures:
+        ay = db.query(AcademicYear.name).filter(AcademicYear.id == s.academic_year_id).scalar()
+        cn = db.query(ClassName.name).filter(ClassName.id == s.class_name_id).scalar()
+        result.append(FeeStructureResponse(
+            id=s.id,
+            academic_year_id=s.academic_year_id,
+            class_name_id=s.class_name_id,
+            fee_type=s.fee_type,
+            amount=s.amount,
+            frequency=s.frequency,
+            description=s.description,
+            is_mandatory=s.is_mandatory,
+            is_active=s.is_active,
+            academic_year_name=ay,
+            class_name=cn,
+            created_at=s.created_at,
+            updated_at=s.updated_at,
+        ))
+    return result
+
+
+@router.post("/structures", response_model=FeeStructureResponse, summary="Create Fee Structure")
+async def create_fee_structure(
+    data: FeeStructureCreate,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Get fee record by ID."""
-    fee = db.query(Fees).filter(Fees.id == fee_id).first()
-    if not fee:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Fee record not found"
-        )
-    return fee
+    """Create a new fee structure entry."""
+    structure = FeeStructure(
+        academic_year_id=data.academic_year_id,
+        class_name_id=data.class_name_id,
+        fee_type=data.fee_type,
+        amount=data.amount,
+        frequency=data.frequency,
+        description=data.description,
+        is_mandatory=data.is_mandatory,
+    )
+    db.add(structure)
+    db.commit()
+    db.refresh(structure)
 
-@router.put("/{fee_id}", response_model=FeesResponse, summary="Update Fee Record")
-async def update_fee(
-    fee_id: int,
-    fee_data: FeesUpdate,
-    current_user: User = Depends(require_role("super_admin", "admin")),
+    ay = db.query(AcademicYear.name).filter(AcademicYear.id == structure.academic_year_id).scalar()
+    cn = db.query(ClassName.name).filter(ClassName.id == structure.class_name_id).scalar()
+    return FeeStructureResponse(
+        id=structure.id,
+        academic_year_id=structure.academic_year_id,
+        class_name_id=structure.class_name_id,
+        fee_type=structure.fee_type,
+        amount=structure.amount,
+        frequency=structure.frequency,
+        description=structure.description,
+        is_mandatory=structure.is_mandatory,
+        is_active=structure.is_active,
+        academic_year_name=ay,
+        class_name=cn,
+        created_at=structure.created_at,
+        updated_at=structure.updated_at,
+    )
+
+
+@router.post("/structures/bulk", summary="Bulk Create Fee Structures")
+async def bulk_create_fee_structures(
+    data: FeeStructureBulkCreate,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Update fee record (Admin/Super Admin only)."""
-    fee = db.query(Fees).filter(Fees.id == fee_id).first()
-    if not fee:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Fee record not found"
+    """Create multiple fee structure entries for a class at once."""
+    created = 0
+    for item in data.items:
+        structure = FeeStructure(
+            academic_year_id=data.academic_year_id,
+            class_name_id=data.class_name_id,
+            fee_type=item.get("fee_type", ""),
+            amount=item.get("amount", 0),
+            frequency=item.get("frequency", "yearly"),
+            description=item.get("description"),
+            is_mandatory=item.get("is_mandatory", True),
         )
-    
-    update_data = fee_data.model_dump(exclude_unset=True)
-    for field, value in update_data.items():
-        setattr(fee, field, value)
-    
+        db.add(structure)
+        created += 1
     db.commit()
-    db.refresh(fee)
-    return fee
+    return {"message": f"{created} fee structures created", "created": created}
+
+
+@router.put("/structures/{structure_id}", response_model=FeeStructureResponse, summary="Update Fee Structure")
+async def update_fee_structure(
+    structure_id: int,
+    data: FeeStructureUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Update an existing fee structure."""
+    structure = db.query(FeeStructure).filter(FeeStructure.id == structure_id).first()
+    if not structure:
+        raise HTTPException(status_code=404, detail="Fee structure not found")
+
+    update_data = data.dict(exclude_unset=True)
+    for key, value in update_data.items():
+        setattr(structure, key, value)
+    structure.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(structure)
+
+    ay = db.query(AcademicYear.name).filter(AcademicYear.id == structure.academic_year_id).scalar()
+    cn = db.query(ClassName.name).filter(ClassName.id == structure.class_name_id).scalar()
+    return FeeStructureResponse(
+        id=structure.id,
+        academic_year_id=structure.academic_year_id,
+        class_name_id=structure.class_name_id,
+        fee_type=structure.fee_type,
+        amount=structure.amount,
+        frequency=structure.frequency,
+        description=structure.description,
+        is_mandatory=structure.is_mandatory,
+        is_active=structure.is_active,
+        academic_year_name=ay,
+        class_name=cn,
+        created_at=structure.created_at,
+        updated_at=structure.updated_at,
+    )
+
+
+@router.delete("/structures/{structure_id}", summary="Delete Fee Structure")
+async def delete_fee_structure(
+    structure_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Soft-delete a fee structure."""
+    structure = db.query(FeeStructure).filter(FeeStructure.id == structure_id).first()
+    if not structure:
+        raise HTTPException(status_code=404, detail="Fee structure not found")
+    structure.is_active = False
+    structure.updated_at = datetime.utcnow()
+    db.commit()
+    return {"message": "Fee structure deactivated"}
+
+
+# ==================== FEE PAYMENT ENDPOINTS ====================
+
+def _generate_receipt_number(db: Session) -> str:
+    """Generate a unique receipt number."""
+    today = date.today()
+    prefix = f"RCP-{today.strftime('%Y%m%d')}"
+    last = db.query(FeePayment).filter(
+        FeePayment.receipt_number.like(f"{prefix}%")
+    ).order_by(desc(FeePayment.id)).first()
+    if last and last.receipt_number:
+        try:
+            seq = int(last.receipt_number.split("-")[-1]) + 1
+        except ValueError:
+            seq = 1
+    else:
+        seq = 1
+    return f"{prefix}-{seq:04d}"
+
+
+@router.post("/payments", response_model=FeePaymentResponse, summary="Record Fee Payment (Cash/Manual)")
+async def create_fee_payment(
+    data: FeePaymentCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Record a manual/cash fee payment."""
+    student = db.query(Student).filter(Student.id == data.student_id).first()
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+
+    receipt = data.receipt_number or _generate_receipt_number(db)
+
+    payment = FeePayment(
+        student_id=data.student_id,
+        academic_year_id=data.academic_year_id,
+        fee_structure_id=data.fee_structure_id,
+        amount_paid=data.amount_paid,
+        payment_method=data.payment_method,
+        transaction_id=data.transaction_id,
+        receipt_number=receipt,
+        status="completed",
+        remarks=data.remarks,
+        created_by=current_user.id,
+    )
+    db.add(payment)
+    db.commit()
+    db.refresh(payment)
+
+    return _payment_to_response(payment, db)
+
+
+@router.get("/payments", response_model=List[FeePaymentResponse], summary="List Fee Payments")
+async def list_fee_payments(
+    student_id: Optional[int] = None,
+    academic_year_id: Optional[int] = None,
+    payment_method: Optional[str] = None,
+    status: Optional[str] = None,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    limit: int = 100,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """List fee payments with optional filters."""
+    query = db.query(FeePayment)
+    if student_id:
+        query = query.filter(FeePayment.student_id == student_id)
+    if academic_year_id:
+        query = query.filter(FeePayment.academic_year_id == academic_year_id)
+    if payment_method:
+        query = query.filter(FeePayment.payment_method == payment_method)
+    if status:
+        query = query.filter(FeePayment.status == status)
+    if from_date:
+        query = query.filter(FeePayment.payment_date >= from_date)
+    if to_date:
+        query = query.filter(FeePayment.payment_date <= to_date)
+
+    payments = query.order_by(desc(FeePayment.payment_date)).limit(limit).all()
+    return [_payment_to_response(p, db) for p in payments]
+
+
+@router.get("/payments/history/{student_id}", response_model=List[FeePaymentResponse], summary="Student Payment History")
+async def get_student_payment_history(
+    student_id: int,
+    academic_year_id: Optional[int] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get complete payment history for a student."""
+    query = db.query(FeePayment).filter(FeePayment.student_id == student_id)
+    if academic_year_id:
+        query = query.filter(FeePayment.academic_year_id == academic_year_id)
+    payments = query.order_by(desc(FeePayment.payment_date)).all()
+    return [_payment_to_response(p, db) for p in payments]
+
+
+# ==================== FEE SUMMARY ENDPOINTS ====================
+
+@router.get("/summary", response_model=PaginatedFeeSummaryResponse, summary="Fee Summary for All Students")
+async def get_fee_summary(
+    academic_year_id: Optional[int] = None,
+    class_name_id: Optional[int] = None,
+    search: Optional[str] = None,
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(10, ge=1, le=100, description="Rows per page"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Get fee paid/due summary for all students in a class or all classes.
+    Returns paginated results with 10 rows per page.
+    """
+    # Determine academic year
+    if not academic_year_id:
+        current_ay = db.query(AcademicYear).filter(AcademicYear.is_current == True).first()
+        if current_ay:
+            academic_year_id = current_ay.id
+
+    # Get students
+    student_query = db.query(Student).filter(Student.is_active == True)
+    if class_name_id:
+        # Join through Class table to filter by class_name
+        student_query = student_query.join(Class, Student.class_id == Class.id).filter(
+            Class.class_name.ilike(f"%{db.query(ClassName.name).filter(ClassName.id == class_name_id).scalar() or ''}%")
+        )
+    if search:
+        student_query = student_query.filter(
+            (Student.first_name + ' ' + Student.last_name).ilike(f"%{search}%") |
+            Student.admission_number.ilike(f"%{search}%")
+        )
+
+    # Total count for pagination
+    total_students = student_query.count()
+    total_pages = math.ceil(total_students / page_size) if total_students > 0 else 1
+
+    # Get ALL students for aggregate totals (before pagination)
+    all_students = student_query.all()
+    all_summaries = [_compute_student_fee_summary(db, s, academic_year_id) for s in all_students]
+    agg_total_fee = sum(s.total_fee for s in all_summaries)
+    agg_total_paid = sum(s.total_paid for s in all_summaries)
+    agg_total_due = sum(s.total_due for s in all_summaries)
+
+    # Apply pagination
+    skip = (page - 1) * page_size
+    paginated_students = student_query.offset(skip).limit(page_size).all()
+
+    result = []
+    for student in paginated_students:
+        summary = _compute_student_fee_summary(db, student, academic_year_id)
+        result.append(summary)
+
+    return PaginatedFeeSummaryResponse(
+        items=result,
+        total=total_students,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
+        total_fee=agg_total_fee,
+        total_paid=agg_total_paid,
+        total_due=agg_total_due,
+    )
+
+
+@router.get("/summary/{student_id}", response_model=StudentFeeSummary, summary="Fee Summary for One Student")
+async def get_student_fee_summary(
+    student_id: int,
+    academic_year_id: Optional[int] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get detailed fee summary for a specific student."""
+    student = db.query(Student).filter(Student.id == student_id).first()
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+
+    if not academic_year_id:
+        current_ay = db.query(AcademicYear).filter(AcademicYear.is_current == True).first()
+        if current_ay:
+            academic_year_id = current_ay.id
+
+    return _compute_student_fee_summary(db, student, academic_year_id)
+
+
+# ==================== RAZORPAY PAYMENT ENDPOINTS ====================
+
+@router.post("/razorpay/create-order", response_model=RazorpayOrderResponse, summary="Create Razorpay Order")
+async def create_razorpay_order(
+    data: RazorpayOrderCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Create a Razorpay order for online fee payment."""
+    # Get active gateway config
+    config = db.query(PaymentGatewayConfig).filter(
+        PaymentGatewayConfig.is_active == True,
+        PaymentGatewayConfig.provider == "razorpay"
+    ).first()
+    if not config:
+        raise HTTPException(status_code=400, detail="Razorpay is not configured. Please set up payment gateway in Settings.")
+
+    student = db.query(Student).filter(Student.id == data.student_id).first()
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+
+    amount_paise = int(data.amount * 100)
+    receipt = f"fee_{data.student_id}_{uuid.uuid4().hex[:8]}"
+
+    try:
+        import razorpay
+        client = razorpay.Client(auth=(config.key_id, config.key_secret))
+        order = client.order.create({
+            "amount": amount_paise,
+            "currency": "INR",
+            "receipt": receipt,
+            "notes": {
+                "student_id": str(data.student_id),
+                "academic_year_id": str(data.academic_year_id),
+                "fee_structure_id": str(data.fee_structure_id or ""),
+            }
+        })
+    except ImportError:
+        raise HTTPException(status_code=500, detail="Razorpay SDK not installed. Run: pip install razorpay")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to create Razorpay order: {str(e)}")
+
+    return RazorpayOrderResponse(
+        order_id=order["id"],
+        amount=amount_paise,
+        currency="INR",
+        key_id=config.key_id,
+        student_name=f"{student.first_name} {student.surname or ''}".strip(),
+        student_email=student.email,
+        student_phone=student.mobile_number,
+        receipt=receipt,
+    )
+
+
+@router.post("/razorpay/verify-payment", summary="Verify Razorpay Payment")
+async def verify_razorpay_payment(
+    data: RazorpayVerifyPayment,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Verify Razorpay payment signature and record the payment."""
+    config = db.query(PaymentGatewayConfig).filter(
+        PaymentGatewayConfig.is_active == True,
+        PaymentGatewayConfig.provider == "razorpay"
+    ).first()
+    if not config:
+        raise HTTPException(status_code=400, detail="Razorpay not configured")
+
+    # Verify signature
+    message = f"{data.razorpay_order_id}|{data.razorpay_payment_id}"
+    expected_signature = hmac.new(
+        config.key_secret.encode("utf-8"),
+        message.encode("utf-8"),
+        hashlib.sha256
+    ).hexdigest()
+
+    if expected_signature != data.razorpay_signature:
+        raise HTTPException(status_code=400, detail="Payment verification failed: Invalid signature")
+
+    # Record the payment
+    receipt = _generate_receipt_number(db)
+    payment = FeePayment(
+        student_id=data.student_id,
+        academic_year_id=data.academic_year_id,
+        fee_structure_id=data.fee_structure_id,
+        amount_paid=data.amount,
+        payment_method="razorpay",
+        transaction_id=data.razorpay_payment_id,
+        razorpay_order_id=data.razorpay_order_id,
+        razorpay_signature=data.razorpay_signature,
+        receipt_number=receipt,
+        status="completed",
+        remarks=data.remarks,
+        created_by=current_user.id,
+    )
+    db.add(payment)
+    db.commit()
+    db.refresh(payment)
+
+    return {
+        "success": True,
+        "message": "Payment verified and recorded successfully",
+        "payment_id": payment.id,
+        "receipt_number": receipt,
+    }
+
+
+# ==================== DASHBOARD FEE STATS ====================
+
+@router.get("/dashboard-stats", summary="Fee Dashboard Statistics")
+async def get_fee_dashboard_stats(
+    academic_year_id: Optional[int] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get fee stats for the dashboard."""
+    if not academic_year_id:
+        current_ay = db.query(AcademicYear).filter(AcademicYear.is_current == True).first()
+        if current_ay:
+            academic_year_id = current_ay.id
+
+    today = date.today()
+
+    # Fee collected today
+    collected_today = db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0)).filter(
+        FeePayment.status == "completed",
+        func.cast(FeePayment.payment_date, db.bind.dialect.type_descriptor(type(today))) == today
+    ).scalar() if academic_year_id else 0
+
+    # Fallback: query on date part
+    try:
+        collected_today = db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0)).filter(
+            FeePayment.status == "completed",
+            func.convert(type(""), FeePayment.payment_date, 23) == today.isoformat()
+        ).scalar()
+    except Exception:
+        collected_today = db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0)).filter(
+            FeePayment.status == "completed",
+            FeePayment.payment_date >= datetime.combine(today, datetime.min.time()),
+            FeePayment.payment_date < datetime.combine(today, datetime.max.time()),
+        ).scalar() or 0
+
+    # Fee collected this academic year
+    collected_this_year = 0
+    if academic_year_id:
+        collected_this_year = db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0)).filter(
+            FeePayment.status == "completed",
+            FeePayment.academic_year_id == academic_year_id,
+        ).scalar() or 0
+
+    # Total expected fees this year
+    total_expected = 0
+    if academic_year_id:
+        # Sum of (fee amount * number of active students in that class) for all active fee structures
+        structures = db.query(FeeStructure).filter(
+            FeeStructure.academic_year_id == academic_year_id,
+            FeeStructure.is_active == True,
+        ).all()
+        for s in structures:
+            # Count students in classes matching this class_name
+            cn = db.query(ClassName.name).filter(ClassName.id == s.class_name_id).scalar()
+            if cn:
+                student_count = db.query(func.count(Student.id)).join(
+                    Class, Student.class_id == Class.id
+                ).filter(
+                    Student.is_active == True,
+                    Class.class_name.ilike(f"%{cn}%")
+                ).scalar() or 0
+                total_expected += s.amount * student_count
+
+    pending_this_year = max(0, total_expected - collected_this_year)
+
+    return {
+        "collected_today": float(collected_today),
+        "collected_this_year": float(collected_this_year),
+        "pending_this_year": float(pending_this_year),
+        "total_expected": float(total_expected),
+    }
+
+
+# ==================== HELPERS ====================
+
+def _payment_to_response(payment: FeePayment, db: Session) -> FeePaymentResponse:
+    """Convert FeePayment model to response schema."""
+    student = db.query(Student).filter(Student.id == payment.student_id).first()
+    ay = db.query(AcademicYear.name).filter(AcademicYear.id == payment.academic_year_id).scalar()
+    fee_type = None
+    if payment.fee_structure_id:
+        fee_type = db.query(FeeStructure.fee_type).filter(FeeStructure.id == payment.fee_structure_id).scalar()
+
+    return FeePaymentResponse(
+        id=payment.id,
+        student_id=payment.student_id,
+        student_name=f"{student.first_name} {student.surname or ''}".strip() if student else None,
+        admission_number=student.admission_number if student else None,
+        academic_year_id=payment.academic_year_id,
+        academic_year_name=ay,
+        fee_structure_id=payment.fee_structure_id,
+        fee_type=fee_type,
+        amount_paid=payment.amount_paid,
+        payment_date=payment.payment_date,
+        payment_method=payment.payment_method,
+        transaction_id=payment.transaction_id,
+        razorpay_order_id=payment.razorpay_order_id,
+        receipt_number=payment.receipt_number,
+        status=payment.status,
+        remarks=payment.remarks,
+        created_at=payment.created_at,
+    )
+
+
+def _compute_student_fee_summary(db: Session, student: Student, academic_year_id: Optional[int]) -> StudentFeeSummary:
+    """Compute fee summary for a student."""
+    # Determine class name from student
+    class_name_str = None
+    class_name_id = None
+    if student.class_id:
+        cls = db.query(Class).filter(Class.id == student.class_id).first()
+        if cls:
+            class_name_str = cls.class_name
+            # Try to find matching ClassName
+            cn = db.query(ClassName).filter(ClassName.name.ilike(f"%{cls.class_name}%")).first()
+            if cn:
+                class_name_id = cn.id
+
+    # Get fee structures for this class
+    total_fee = 0.0
+    fee_breakdown = []
+    if class_name_id and academic_year_id:
+        structures = db.query(FeeStructure).filter(
+            FeeStructure.academic_year_id == academic_year_id,
+            FeeStructure.class_name_id == class_name_id,
+            FeeStructure.is_active == True,
+        ).all()
+        for s in structures:
+            paid_for_type = db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0)).filter(
+                FeePayment.student_id == student.id,
+                FeePayment.academic_year_id == academic_year_id,
+                FeePayment.fee_structure_id == s.id,
+                FeePayment.status == "completed",
+            ).scalar() or 0.0
+            due = max(0, s.amount - paid_for_type)
+            total_fee += s.amount
+            fee_breakdown.append({
+                "fee_type": s.fee_type,
+                "amount": s.amount,
+                "frequency": s.frequency,
+                "paid": float(paid_for_type),
+                "due": float(due),
+            })
+
+    # Total paid (including payments not tied to a specific fee structure)
+    total_paid_query = db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0)).filter(
+        FeePayment.student_id == student.id,
+        FeePayment.status == "completed",
+    )
+    if academic_year_id:
+        total_paid_query = total_paid_query.filter(FeePayment.academic_year_id == academic_year_id)
+    total_paid = float(total_paid_query.scalar() or 0)
+
+    # Last payment date
+    last_payment = db.query(FeePayment.payment_date).filter(
+        FeePayment.student_id == student.id,
+        FeePayment.status == "completed",
+    ).order_by(desc(FeePayment.payment_date)).first()
+
+    return StudentFeeSummary(
+        student_id=student.id,
+        student_name=f"{student.first_name} {student.surname or ''}".strip(),
+        admission_number=student.admission_number,
+        class_name=class_name_str,
+        total_fee=total_fee,
+        total_paid=total_paid,
+        total_due=max(0, total_fee - total_paid),
+        last_payment_date=last_payment[0] if last_payment else None,
+        fee_breakdown=fee_breakdown,
+    )

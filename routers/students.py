@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, func
 from database import get_db
-from models import Student, Class, User, ClassName, Section, ClassSection, Attendance, Fees, Exam, Subject, GradeCriteria
+from models import Student, Class, User, ClassName, Section, ClassSection, Subject, GradeCriteria, AttendanceLog, StudentExamMark, ExamType
 from schemas import (
     StudentCreate, StudentResponse, StudentUpdate, 
     StudentSearchFilters, StudentListResponse
@@ -11,13 +11,38 @@ from auth import get_current_user, require_role
 from typing import Optional, List
 import csv
 import io
-from datetime import datetime, date
+import base64
+from datetime import datetime, date, timedelta
+from PIL import Image
 import time
 
 router = APIRouter(prefix="/api/students", tags=["Student Management"])
 
 
-def build_student_response(student: Student) -> dict:
+def generate_thumbnail(base64_data: str, max_size: int = 64) -> str:
+    """Generate a small base64 thumbnail from a base64 image string.
+    Returns a base64 JPEG string for list views (64x64, quality 50)."""
+    try:
+        # Extract raw base64 data if it has a data URI prefix
+        if ',' in base64_data:
+            raw = base64_data.split(',', 1)[1]
+        else:
+            raw = base64_data
+
+        img_bytes = base64.b64decode(raw)
+        img = Image.open(io.BytesIO(img_bytes))
+        img = img.convert('RGB')
+        img.thumbnail((max_size, max_size), Image.LANCZOS)
+
+        buffer = io.BytesIO()
+        img.save(buffer, format='JPEG', quality=50, optimize=True)
+        thumb_b64 = base64.b64encode(buffer.getvalue()).decode('utf-8')
+        return f"data:image/jpeg;base64,{thumb_b64}"
+    except Exception:
+        return ""
+
+
+def build_student_response(student: Student, include_photo: bool = False) -> dict:
     """Build student response with class details."""
     response = {
         "id": student.id,
@@ -30,7 +55,9 @@ def build_student_response(student: Student) -> dict:
         "blood_group": student.blood_group,
         "caste": student.caste,
         "aadhaar_number": student.aadhaar_number,
-        "photo_url": student.photo_url,
+        "pen": student.pen,
+        "photo_data": student.photo_data if include_photo else None,
+        "photo_thumbnail": student.photo_thumbnail,
         "mobile_number": student.mobile_number,
         "phone_number": student.phone_number,
         "email": student.email,
@@ -205,14 +232,19 @@ async def create_student(
                 detail=f"Class with id {student_data.class_id} not found"
             )
     
-    new_student = Student(**student_data.model_dump())
+    data = student_data.model_dump()
+    # Generate thumbnail if photo_data is provided
+    if data.get('photo_data'):
+        data['photo_thumbnail'] = generate_thumbnail(data['photo_data'])
+    
+    new_student = Student(**data)
     db.add(new_student)
     db.commit()
     db.refresh(new_student)
     
     # Reload with relationships
     student = db.query(Student).options(joinedload(Student.class_info)).filter(Student.id == new_student.id).first()
-    return StudentResponse(**build_student_response(student))
+    return StudentResponse(**build_student_response(student, include_photo=True))
 
 
 @router.get("/{student_id}", response_model=StudentResponse, summary="Get Student Details")
@@ -228,7 +260,7 @@ async def get_student(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Student with id {student_id} not found"
         )
-    return StudentResponse(**build_student_response(student))
+    return StudentResponse(**build_student_response(student, include_photo=True))
 
 
 @router.put("/{student_id}", response_model=StudentResponse, summary="Update Student")
@@ -257,6 +289,10 @@ async def update_student(
                 detail=f"Class with id {update_data['class_id']} not found"
             )
     
+    # Generate thumbnail if photo_data is being updated
+    if 'photo_data' in update_data and update_data['photo_data']:
+        update_data['photo_thumbnail'] = generate_thumbnail(update_data['photo_data'])
+    
     for field, value in update_data.items():
         setattr(student, field, value)
     
@@ -265,7 +301,7 @@ async def update_student(
     
     # Reload with relationships
     student = db.query(Student).options(joinedload(Student.class_info)).filter(Student.id == student_id).first()
-    return StudentResponse(**build_student_response(student))
+    return StudentResponse(**build_student_response(student, include_photo=True))
 
 
 @router.delete("/{student_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete Student")
@@ -447,7 +483,6 @@ async def import_students_csv(
                     mobile_number=safe_str(row.get('Mobile Number'), 15),
                     session_timings=safe_str(row.get('* Sessions (Student Timings)'), 100),
                     class_id=class_id,
-                    photo_url=safe_str(row.get('Photo'), 500),
                     aadhaar_number=safe_str(row.get('Adhar Card Number'), 20),
                     parent_login_username=safe_str(row.get('Login Username For Parent'), 100),
                     parent_login_password=safe_str(row.get('Login Password For Parent'), 255),
@@ -579,94 +614,19 @@ async def export_students_csv(
 @router.get("/{student_id}/performance-report", summary="Get Student Performance Report")
 async def get_student_performance_report(
     student_id: int,
-    from_date: Optional[str] = Query(None, description="Start date for attendance (YYYY-MM-DD)"),
-    to_date: Optional[str] = Query(None, description="End date for attendance (YYYY-MM-DD)"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """
-    Get comprehensive performance report for a student including:
+    Get performance report for a student including:
     - Student details
     - Attendance summary
-    - Fee information
-    - Exam results with grades
+    - Grade scale
     """
     # Get student with class info
     student = db.query(Student).options(joinedload(Student.class_info)).filter(Student.id == student_id).first()
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
-    
-    # Parse dates
-    start_date = None
-    end_date = None
-    if from_date:
-        try:
-            start_date = datetime.strptime(from_date, "%Y-%m-%d").date()
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid from_date format. Use YYYY-MM-DD")
-    if to_date:
-        try:
-            end_date = datetime.strptime(to_date, "%Y-%m-%d").date()
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid to_date format. Use YYYY-MM-DD")
-    
-    # Default to current academic year if no dates provided
-    if not start_date:
-        # Start from April 1st of current academic year
-        today = date.today()
-        if today.month >= 4:
-            start_date = date(today.year, 4, 1)
-        else:
-            start_date = date(today.year - 1, 4, 1)
-    if not end_date:
-        end_date = date.today()
-    
-    # Get attendance data
-    attendance_query = db.query(Attendance).filter(Attendance.student_id == student_id)
-    if start_date:
-        attendance_query = attendance_query.filter(Attendance.attendance_date >= start_date)
-    if end_date:
-        attendance_query = attendance_query.filter(Attendance.attendance_date <= end_date)
-    
-    attendance_records = attendance_query.all()
-    total_days = len(attendance_records)
-    days_present = len([a for a in attendance_records if a.status.value == 'present'])
-    days_absent = len([a for a in attendance_records if a.status.value == 'absent'])
-    days_leave = len([a for a in attendance_records if a.status.value == 'leave'])
-    attendance_percentage = round((days_present / total_days * 100), 2) if total_days > 0 else 0
-    
-    # Get fee information
-    fees = db.query(Fees).filter(Fees.student_id == student_id).all()
-    total_fee_amount = sum(f.amount for f in fees)
-    total_paid = sum(f.amount for f in fees if f.status.value == 'paid')
-    total_pending = sum(f.amount for f in fees if f.status.value in ['pending', 'overdue'])
-    total_partial = sum(f.amount for f in fees if f.status.value == 'partial')
-    
-    # Get exam results with subject names
-    exams = db.query(Exam).options(joinedload(Exam.subject)).filter(Exam.student_id == student_id).all()
-    
-    # Group exams by exam name
-    exam_results = {}
-    for exam in exams:
-        exam_name = exam.exam_name
-        if exam_name not in exam_results:
-            exam_results[exam_name] = {
-                "exam_name": exam_name,
-                "exam_date": str(exam.exam_date) if exam.exam_date else None,
-                "subjects": [],
-                "total_marks_obtained": 0,
-                "total_max_marks": 0
-            }
-        
-        exam_results[exam_name]["subjects"].append({
-            "subject_name": exam.subject.name if exam.subject else "Unknown",
-            "marks_obtained": exam.marks_obtained,
-            "total_marks": exam.total_marks,
-            "grade": exam.grade.value if exam.grade else None,
-            "percentage": round((exam.marks_obtained / exam.total_marks * 100), 2) if exam.total_marks > 0 else 0
-        })
-        exam_results[exam_name]["total_marks_obtained"] += exam.marks_obtained
-        exam_results[exam_name]["total_max_marks"] += exam.total_marks
     
     # Get grade criteria from database
     grade_criteria = db.query(GradeCriteria).filter(
@@ -694,37 +654,111 @@ async def get_student_performance_report(
             "E": "Below 33%"
         }
     
-    # Calculate overall grade for each exam using database criteria
-    def calculate_grade(percentage):
-        for criteria in grade_criteria:
-            if criteria.min_percentage <= percentage <= criteria.max_percentage:
-                return criteria.grade
-        # Fallback if no criteria found
-        if percentage >= 91:
-            return "A1"
-        elif percentage >= 81:
-            return "A2"
-        elif percentage >= 71:
-            return "B1"
-        elif percentage >= 61:
-            return "B2"
-        elif percentage >= 51:
-            return "C1"
-        elif percentage >= 41:
-            return "C2"
-        elif percentage >= 35:
-            return "D"
-        else:
-            return "FAIL"
+    # Calculate attendance data
+    # Get the current academic year (Jan to Dec of current year or adjust as needed)
+    current_year = date.today().year
+    year_start = date(current_year, 1, 1)
+    year_end = date.today()
     
-    for exam_name, data in exam_results.items():
-        if data["total_max_marks"] > 0:
-            overall_percentage = round((data["total_marks_obtained"] / data["total_max_marks"] * 100), 2)
-            data["overall_percentage"] = overall_percentage
-            data["overall_grade"] = calculate_grade(overall_percentage)
-        else:
-            data["overall_percentage"] = 0
-            data["overall_grade"] = "N/A"
+    # Calculate working days (exclude Sundays)
+    total_working_days = sum(1 for d in range((year_end - year_start).days + 1)
+                             if (year_start + timedelta(days=d)).weekday() < 6)
+    
+    # Get attendance counts for this student
+    attendance_counts = db.query(
+        AttendanceLog.status,
+        func.count(AttendanceLog.id)
+    ).filter(
+        AttendanceLog.student_id == student_id,
+        AttendanceLog.attendance_date >= year_start,
+        AttendanceLog.attendance_date <= year_end
+    ).group_by(AttendanceLog.status).all()
+    
+    counts_dict = {status: count for status, count in attendance_counts}
+    days_present = counts_dict.get("present", 0) + counts_dict.get("late", 0)
+    days_late = counts_dict.get("late", 0)
+    days_absent = total_working_days - days_present if total_working_days > days_present else 0
+    
+    attendance_percentage = round((days_present / total_working_days * 100), 2) if total_working_days > 0 else 0
+    
+    # Fetch exam marks for this student
+    exam_marks = db.query(StudentExamMark).options(
+        joinedload(StudentExamMark.subject),
+        joinedload(StudentExamMark.exam_type)
+    ).filter(
+        StudentExamMark.student_id == student_id
+    ).all()
+    
+    # Group marks by exam type
+    exams_dict = {}
+    for mark in exam_marks:
+        if not mark.exam_type:
+            continue
+        exam_id = mark.exam_type_id
+        if exam_id not in exams_dict:
+            exams_dict[exam_id] = {
+                "exam_name": mark.exam_type.name,
+                "exam_date": str(mark.created_at.date()) if mark.created_at else None,
+                "subjects": [],
+                "total_marks_obtained": 0,
+                "total_max_marks": 0
+            }
+        
+        # Calculate grade and grade point for this subject
+        marks_obtained = mark.marks_obtained if mark.marks_obtained is not None else 0
+        max_marks = mark.max_marks or 50
+        percentage = (marks_obtained / max_marks * 100) if max_marks > 0 else 0
+        
+        subject_grade = "N/A"
+        subject_grade_point = 0.0
+        for gc in grade_criteria:
+            if gc.min_percentage <= percentage <= gc.max_percentage:
+                subject_grade = gc.grade
+                subject_grade_point = gc.grade_point if gc.grade_point else 0.0
+                break
+        
+        subject_data = {
+            "subject_name": mark.subject.name if mark.subject else "Unknown",
+            "marks_obtained": int(marks_obtained) if not mark.is_absent else "AB",
+            "total_marks": int(max_marks),
+            "grade_point": round(subject_grade_point, 1),
+            "grade": subject_grade,
+            "is_absent": mark.is_absent
+        }
+        exams_dict[exam_id]["subjects"].append(subject_data)
+        
+        if not mark.is_absent:
+            exams_dict[exam_id]["total_marks_obtained"] += marks_obtained
+            exams_dict[exam_id]["total_max_marks"] += max_marks
+    
+    # Calculate overall GPA and grade for each exam
+    exams_list = []
+    for exam_id, exam_data in exams_dict.items():
+        total_obtained = exam_data["total_marks_obtained"]
+        total_max = exam_data["total_max_marks"]
+        overall_percentage = (total_obtained / total_max * 100) if total_max > 0 else 0
+        
+        # Calculate average GPA from subject grade points
+        subject_gpa_list = [s["grade_point"] for s in exam_data["subjects"] if not s.get("is_absent", False)]
+        average_gpa = sum(subject_gpa_list) / len(subject_gpa_list) if subject_gpa_list else 0.0
+        # Round to nearest decimal (1 decimal place)
+        average_gpa = round(average_gpa, 1)
+        
+        overall_grade = "N/A"
+        for gc in grade_criteria:
+            if gc.min_percentage <= overall_percentage <= gc.max_percentage:
+                overall_grade = gc.grade
+                break
+        
+        exams_list.append({
+            "exam_name": exam_data["exam_name"],
+            "exam_date": exam_data["exam_date"],
+            "subjects": exam_data["subjects"],
+            "total_marks_obtained": int(total_obtained),
+            "total_max_marks": int(total_max),
+            "average_gpa": average_gpa,
+            "overall_grade": overall_grade
+        })
     
     return {
         "student": {
@@ -742,33 +776,25 @@ async def get_student_performance_report(
             "mobile_number": student.mobile_number,
             "address": student.address,
             "admission_date": str(student.admission_date) if student.admission_date else None,
-            "photo_url": student.photo_url
+            "photo_thumbnail": student.photo_thumbnail,
+            "photo_data": student.photo_data
         },
         "attendance": {
-            "from_date": str(start_date),
-            "to_date": str(end_date),
-            "total_working_days": total_days,
+            "from_date": str(year_start),
+            "to_date": str(year_end),
+            "total_working_days": total_working_days,
             "days_present": days_present,
             "days_absent": days_absent,
-            "days_leave": days_leave,
+            "days_late": days_late,
             "attendance_percentage": attendance_percentage
         },
         "fees": {
-            "total_fee_amount": total_fee_amount,
-            "total_paid": total_paid,
-            "total_pending": total_pending,
-            "total_partial": total_partial,
-            "fee_records": [
-                {
-                    "month": f.month,
-                    "amount": f.amount,
-                    "status": f.status.value,
-                    "due_date": str(f.due_date) if f.due_date else None,
-                    "payment_date": str(f.payment_date) if f.payment_date else None
-                }
-                for f in fees
-            ]
+            "total_fee_amount": 0,
+            "total_paid": 0,
+            "total_pending": 0,
+            "total_partial": 0,
+            "fee_records": []
         },
-        "exams": list(exam_results.values()),
+        "exams": exams_list,
         "grade_scale": grade_scale
     }

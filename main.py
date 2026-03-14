@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from database import engine, Base
-from routers import auth, subjects, teachers, fees, attendance, exams, students, class_names, sections, class_sections, grades, academic_years, exam_types, examination_schedules
+from routers import auth, subjects, students, class_names, sections, class_sections, grades, academic_years, exam_types, examination_schedules, marks_entry, devices, attendance, sms, results, dashboard, chat, role_access, fees, payment_gateway
 from config import settings
 
 # Create database tables on startup (with error handling)
@@ -41,11 +41,7 @@ app.add_middleware(
 # Include routers
 app.include_router(auth.router)
 app.include_router(subjects.router)
-app.include_router(teachers.router)
 app.include_router(students.router)
-app.include_router(fees.router)
-app.include_router(attendance.router)
-app.include_router(exams.router)
 app.include_router(class_names.router)
 app.include_router(sections.router)
 app.include_router(class_sections.router)
@@ -53,6 +49,16 @@ app.include_router(grades.router)
 app.include_router(academic_years.router)
 app.include_router(exam_types.router)
 app.include_router(examination_schedules.router)
+app.include_router(marks_entry.router)
+app.include_router(devices.router)
+app.include_router(attendance.router)
+app.include_router(sms.router)
+app.include_router(results.router)
+app.include_router(dashboard.router)
+app.include_router(chat.router)
+app.include_router(role_access.router)
+app.include_router(fees.router)
+app.include_router(payment_gateway.router)
 
 @app.get("/", tags=["Health"])
 async def root():

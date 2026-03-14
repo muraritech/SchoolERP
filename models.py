@@ -13,12 +13,6 @@ class RoleEnum(str, enum.Enum):
     STUDENT = "student"
     PARENT = "parent"
 
-class AttendanceStatusEnum(str, enum.Enum):
-    """Attendance status enumeration."""
-    PRESENT = "present"
-    ABSENT = "absent"
-    LEAVE = "leave"
-
 class GradeEnum(str, enum.Enum):
     """Grade enumeration as per CBSE/ICSE standards."""
     A_PLUS = "A+"
@@ -30,12 +24,6 @@ class GradeEnum(str, enum.Enum):
     D = "D"
     E = "E"
     F = "F"
-
-class FeeStatusEnum(str, enum.Enum):
-    """Fee payment status."""
-    PAID = "paid"
-    PENDING = "pending"
-    PARTIALLY_PAID = "partially_paid"
 
 class GenderEnum(str, enum.Enum):
     """Gender enumeration."""
@@ -84,7 +72,6 @@ class User(Base):
     
     # Relationships
     role = relationship("Role", back_populates="users")
-    teacher = relationship("Teacher", back_populates="user", uselist=False)
     student = relationship("Student", back_populates="user", uselist=False)
     parent = relationship("Parent", back_populates="user", uselist=False)
 
@@ -147,8 +134,6 @@ class Subject(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     # Relationships
-    teacher_subjects = relationship("TeacherSubject", back_populates="subject", cascade="all, delete-orphan")
-    exams = relationship("Exam", back_populates="subject", cascade="all, delete-orphan")
     class_section_subjects = relationship("SubjectClassSection", back_populates="subject", cascade="all, delete-orphan")
 
 
@@ -166,38 +151,6 @@ class SubjectClassSection(Base):
     subject = relationship("Subject", back_populates="class_section_subjects")
     class_section = relationship("ClassSection")
 
-class Teacher(Base):
-    """Teacher model with subject mapping."""
-    __tablename__ = "teachers"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), unique=True, nullable=False)
-    employee_id = Column(String(20), unique=True, nullable=False, index=True)
-    qualification = Column(String(100), nullable=False)
-    experience_years = Column(Integer, default=0)
-    specialization = Column(String(100), nullable=True)
-    is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
-    # Relationships
-    user = relationship("User", back_populates="teacher")
-    subjects = relationship("TeacherSubject", back_populates="teacher", cascade="all, delete-orphan")
-    classes = relationship("Class", back_populates="teacher")
-
-class TeacherSubject(Base):
-    """Association table for Teacher-Subject many-to-many relationship."""
-    __tablename__ = "teacher_subjects"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    teacher_id = Column(Integer, ForeignKey("teachers.id"), nullable=False)
-    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False)
-    assigned_at = Column(DateTime, default=datetime.utcnow)
-    
-    # Relationships
-    teacher = relationship("Teacher", back_populates="subjects")
-    subject = relationship("Subject", back_populates="teacher_subjects")
-
 class Class(Base):
     """Class model for organizing students."""
     __tablename__ = "classes"
@@ -206,13 +159,11 @@ class Class(Base):
     name = Column(String(100), nullable=False)  # Combined name e.g., "1 CLASS - A"
     class_name = Column(String(50), nullable=False, index=True)  # e.g., "1 CLASS", "2 CLASS"
     section_name = Column(String(20), nullable=False, index=True)  # e.g., "A", "B", "BB"
-    teacher_id = Column(Integer, ForeignKey("teachers.id"), nullable=True)
     capacity = Column(Integer, default=50)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     
     # Relationships
-    teacher = relationship("Teacher", back_populates="classes")
     students = relationship("Student", back_populates="class_info")
 
 # ==================== STUDENT & PARENT ====================
@@ -250,7 +201,9 @@ class Student(Base):
     blood_group = Column(String(10), nullable=True)  # Blood Group
     caste = Column(String(50), nullable=True)  # Caste
     aadhaar_number = Column(String(20), nullable=True, index=True)  # Adhar Card Number
-    photo_url = Column(String(500), nullable=True)  # Photo
+    pen = Column(String(50), nullable=True, index=True)  # PEN (Permanent Education Number)
+    photo_data = Column(Text, nullable=True)  # Base64 encoded photo (full resolution)
+    photo_thumbnail = Column(Text, nullable=True)  # Base64 encoded thumbnail (low-res for list view)
     
     # Contact Information
     mobile_number = Column(String(15), nullable=True, index=True)  # Mobile Number
@@ -283,68 +236,6 @@ class Student(Base):
     user = relationship("User", back_populates="student")
     class_info = relationship("Class", back_populates="students")
     parent = relationship("Parent", back_populates="students")
-    fees = relationship("Fees", back_populates="student", cascade="all, delete-orphan")
-    attendance = relationship("Attendance", back_populates="student", cascade="all, delete-orphan")
-    exams = relationship("Exam", back_populates="student", cascade="all, delete-orphan")
-
-# ==================== FEES MANAGEMENT ====================
-class Fees(Base):
-    """Fees model for fee tracking."""
-    __tablename__ = "fees"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
-    amount = Column(Float, nullable=False)
-    status = Column(Enum(FeeStatusEnum), default=FeeStatusEnum.PENDING)
-    month = Column(String(20), nullable=False)  # e.g., "January-2024"
-    due_date = Column(Date, nullable=False)
-    payment_date = Column(Date, nullable=True)
-    notes = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
-    # Relationships
-    student = relationship("Student", back_populates="fees")
-
-# ==================== ATTENDANCE MANAGEMENT ====================
-class Attendance(Base):
-    """Attendance model for daily tracking."""
-    __tablename__ = "attendance"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
-    class_id = Column(Integer, ForeignKey("classes.id"), nullable=False)
-    attendance_date = Column(Date, nullable=False, index=True)
-    status = Column(Enum(AttendanceStatusEnum), nullable=False)
-    remarks = Column(String(255), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
-    # Relationships
-    student = relationship("Student", back_populates="attendance")
-    class_info = relationship("Class")
-
-# ==================== EXAM & MARKS ====================
-class Exam(Base):
-    """Exam model for exam records."""
-    __tablename__ = "exams"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
-    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False)
-    exam_name = Column(String(100), nullable=False)  # e.g., "Mid Term", "Final Term"
-    exam_date = Column(Date, nullable=False)
-    marks_obtained = Column(Float, nullable=False)
-    total_marks = Column(Float, default=100)
-    grade = Column(Enum(GradeEnum), nullable=True)
-    comments = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
-    # Relationships
-    student = relationship("Student", back_populates="exams")
-    subject = relationship("Subject", back_populates="exams")
-
 
 # ==================== GRADE CRITERIA ====================
 class GradeCriteria(Base):
@@ -433,3 +324,222 @@ class ExaminationScheduleClassSection(Base):
     # Relationships
     examination_schedule = relationship("ExaminationSchedule", back_populates="class_sections")
     class_section = relationship("ClassSection")
+
+
+# ==================== STUDENT EXAM MARKS ====================
+class StudentExamMark(Base):
+    """Student exam marks for storing individual subject marks per exam."""
+    __tablename__ = "student_exam_marks"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
+    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False)
+    exam_type_id = Column(Integer, ForeignKey("exam_types.id"), nullable=False)
+    academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=True)
+    class_section_id = Column(Integer, ForeignKey("class_sections.id"), nullable=True)
+    marks_obtained = Column(Float, nullable=True)  # Null if absent
+    max_marks = Column(Float, default=50)
+    min_marks = Column(Float, default=18)
+    is_absent = Column(Boolean, default=False)  # For "AB" entries
+    remarks = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relationships
+    student = relationship("Student")
+    subject = relationship("Subject")
+    exam_type = relationship("ExamType")
+    academic_year = relationship("AcademicYear")
+    class_section = relationship("ClassSection")
+
+
+# ==================== ATTENDANCE DEVICE ====================
+class AttendanceDevice(Base):
+    """RFID/Face Recognition device model for attendance tracking."""
+    __tablename__ = "attendance_devices"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    device_name = Column(String(100), nullable=False)  # User-friendly device name
+    device_model = Column(String(50), nullable=True)  # e.g., "SA-AI06"
+    serial_number = Column(String(100), unique=True, nullable=True)  # e.g., "AY SF05 070038"
+    ip_address = Column(String(45), nullable=False)  # Device IP address
+    port = Column(Integer, default=6321)  # TCP/IP port (from device specs)
+    connection_type = Column(String(20), default="TCP/IP")  # TCP/IP, RS485, Wiegand
+    location = Column(String(200), nullable=True)  # Physical location (e.g., "Main Gate")
+    status = Column(String(20), default="disconnected")  # connected, disconnected, error
+    last_connected_at = Column(DateTime, nullable=True)
+    last_heartbeat_at = Column(DateTime, nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relationships
+    attendance_logs = relationship("AttendanceLog", back_populates="device", cascade="all, delete-orphan")
+
+
+# ==================== ATTENDANCE LOG ====================
+class AttendanceStatusEnum(str, enum.Enum):
+    """Attendance status enumeration."""
+    PRESENT = "present"
+    ABSENT = "absent"
+    LATE = "late"
+    HALF_DAY = "half_day"
+
+
+class AttendanceLog(Base):
+    """Daily attendance log for students."""
+    __tablename__ = "attendance_logs"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
+    device_id = Column(Integer, ForeignKey("attendance_devices.id"), nullable=True)
+    rfid_scanned = Column(String(50), nullable=True)  # RFID that was scanned
+    attendance_date = Column(Date, nullable=False, index=True)
+    check_in_time = Column(DateTime, nullable=True)
+    check_out_time = Column(DateTime, nullable=True)
+    status = Column(String(20), default="present")  # present, absent, late, half_day
+    is_manual_entry = Column(Boolean, default=False)  # If manually marked
+    remarks = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relationships
+    student = relationship("Student")
+    device = relationship("AttendanceDevice", back_populates="attendance_logs")
+
+
+# ==================== SMS CONFIGURATION ====================
+class SMSConfig(Base):
+    """SMS API configuration for sending notifications."""
+    __tablename__ = "sms_configurations"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    provider_name = Column(String(50), nullable=False)  # e.g., "Twilio", "MSG91", "Fast2SMS"
+    api_key = Column(String(255), nullable=False)
+    api_secret = Column(String(255), nullable=True)
+    sender_id = Column(String(50), nullable=True)  # Sender ID/Name
+    base_url = Column(String(255), nullable=True)  # API base URL
+    is_active = Column(Boolean, default=True)
+    is_default = Column(Boolean, default=False)  # Default SMS provider
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relationships
+    sms_logs = relationship("SMSLog", back_populates="config", cascade="all, delete-orphan")
+
+
+# ==================== SMS LOG ====================
+class SMSLog(Base):
+    """Log of sent SMS messages."""
+    __tablename__ = "sms_logs"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    config_id = Column(Integer, ForeignKey("sms_configurations.id"), nullable=True)
+    student_id = Column(Integer, ForeignKey("students.id"), nullable=True)
+    phone_number = Column(String(20), nullable=False)
+    message = Column(Text, nullable=False)
+    message_type = Column(String(50), nullable=True)  # attendance_absent, attendance_late, general
+    status = Column(String(20), default="pending")  # pending, sent, failed, delivered
+    provider_response = Column(Text, nullable=True)  # API response
+    sent_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    
+    # Relationships
+    config = relationship("SMSConfig", back_populates="sms_logs")
+    student = relationship("Student")
+
+
+# ==================== SMS TEMPLATE ====================
+class SMSTemplate(Base):
+    """SMS templates for different notification types."""
+    __tablename__ = "sms_templates"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False)  # Template name
+    template_type = Column(String(50), nullable=False)  # attendance_absent, attendance_late, etc.
+    message_template = Column(Text, nullable=False)  # Template with placeholders like {student_name}
+    is_active = Column(Boolean, default=True)
+    is_default = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+# ==================== USER MENU ACCESS ====================
+class UserMenuAccess(Base):
+    """Per-user menu access control. If no records exist for a user, role-based defaults apply."""
+    __tablename__ = "user_menu_access"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    menu_path = Column(String(200), nullable=False)  # e.g. "/dashboard", "/students", "/examination/results"
+    is_allowed = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relationships
+    user = relationship("User")
+
+
+# ==================== FEE MANAGEMENT ====================
+class FeeStructure(Base):
+    """Fee structure defining fee components for each class per academic year."""
+    __tablename__ = "fee_structures"
+
+    id = Column(Integer, primary_key=True, index=True)
+    academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=False)
+    class_name_id = Column(Integer, ForeignKey("class_names.id"), nullable=False)
+    fee_type = Column(String(100), nullable=False)  # e.g., "Tuition Fee", "Lab Fee", "Transport Fee"
+    amount = Column(Float, nullable=False)
+    frequency = Column(String(30), default="yearly")  # yearly, half_yearly, quarterly, monthly, one_time
+    description = Column(String(255), nullable=True)
+    is_mandatory = Column(Boolean, default=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # Relationships
+    academic_year = relationship("AcademicYear")
+    class_name = relationship("ClassName")
+
+
+class FeePayment(Base):
+    """Records of fee payments made by students."""
+    __tablename__ = "fee_payments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
+    academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=False)
+    fee_structure_id = Column(Integer, ForeignKey("fee_structures.id"), nullable=True)
+    amount_paid = Column(Float, nullable=False)
+    payment_date = Column(DateTime, default=datetime.utcnow)
+    payment_method = Column(String(50), nullable=False)  # cash, razorpay, bank_transfer, cheque
+    transaction_id = Column(String(255), nullable=True, index=True)  # Razorpay payment_id or cheque no.
+    razorpay_order_id = Column(String(255), nullable=True, index=True)
+    razorpay_signature = Column(String(512), nullable=True)
+    receipt_number = Column(String(50), nullable=True, index=True)
+    status = Column(String(30), default="completed")  # completed, pending, failed, refunded
+    remarks = Column(String(255), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # Relationships
+    student = relationship("Student")
+    academic_year = relationship("AcademicYear")
+    fee_structure = relationship("FeeStructure")
+    created_by_user = relationship("User", foreign_keys=[created_by])
+
+
+class PaymentGatewayConfig(Base):
+    """Payment gateway configuration (Razorpay etc.)."""
+    __tablename__ = "payment_gateway_configs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    provider = Column(String(50), nullable=False, default="razorpay")  # razorpay, paytm, etc.
+    key_id = Column(String(255), nullable=False)
+    key_secret = Column(String(255), nullable=False)
+    webhook_secret = Column(String(255), nullable=True)
+    is_test_mode = Column(Boolean, default=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

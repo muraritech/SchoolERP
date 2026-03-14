@@ -1,0 +1,376 @@
+from fastapi import APIRouter, Depends, HTTPException, status, Query
+from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import func, and_
+from typing import List, Optional
+from database import get_db
+from models import (
+    StudentExamMark, Student, Subject, ExamType, AcademicYear,
+    ClassSection, ClassName, Section, SubjectClassSection, Class,
+    GradeCriteria, ExaminationSchedule, ExaminationScheduleClassSection, User
+)
+from auth import get_current_user, require_role
+from datetime import datetime
+
+router = APIRouter(prefix="/api/results", tags=["Results Management"])
+
+
+def get_grade_for_percentage(db: Session, percentage: float):
+    """Get grade info based on percentage."""
+    grade = db.query(GradeCriteria).filter(
+        GradeCriteria.is_active == True,
+        GradeCriteria.min_percentage <= percentage,
+        GradeCriteria.max_percentage >= percentage
+    ).order_by(GradeCriteria.display_order).first()
+    
+    if grade:
+        return {
+            "grade": grade.grade,
+            "grade_point": grade.grade_point or 0,
+            "teacher_remarks": grade.teacher_remarks or ""
+        }
+    return {"grade": "FAIL", "grade_point": 0, "teacher_remarks": "Keep trying"}
+
+
+@router.get("/exam-mappings", summary="Get Exam Mappings for Results")
+async def get_exam_mappings(
+    academic_year_id: Optional[int] = Query(None, description="Filter by academic year"),
+    exam_type_id: Optional[int] = Query(None, description="Filter by exam type"),
+    class_name: Optional[str] = Query(None, description="Filter by class name"),
+    section_name: Optional[str] = Query(None, description="Filter by section name"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Get list of exam mappings that have marks entered.
+    Used for Results page filtering.
+    """
+    # Get distinct combinations of exam_type, class_section, academic_year that have marks
+    marks_query = db.query(
+        StudentExamMark.exam_type_id,
+        StudentExamMark.class_section_id,
+        StudentExamMark.academic_year_id,
+        func.count(StudentExamMark.id).label('marks_count'),
+        func.count(func.distinct(StudentExamMark.student_id)).label('students_count')
+    ).group_by(
+        StudentExamMark.exam_type_id,
+        StudentExamMark.class_section_id,
+        StudentExamMark.academic_year_id
+    )
+    
+    if academic_year_id:
+        marks_query = marks_query.filter(StudentExamMark.academic_year_id == academic_year_id)
+    if exam_type_id:
+        marks_query = marks_query.filter(StudentExamMark.exam_type_id == exam_type_id)
+    
+    marks_data = marks_query.all()
+    
+    results = []
+    for mark_info in marks_data:
+        # Get exam type info
+        exam_type = db.query(ExamType).filter(ExamType.id == mark_info.exam_type_id).first()
+        if not exam_type:
+            continue
+        
+        # Get class section info
+        class_section = db.query(ClassSection).options(
+            joinedload(ClassSection.class_name),
+            joinedload(ClassSection.section)
+        ).filter(ClassSection.id == mark_info.class_section_id).first()
+        
+        if not class_section:
+            continue
+        
+        cs_class_name = class_section.class_name.name if class_section.class_name else ""
+        cs_section_name = class_section.section.name if class_section.section else ""
+        
+        # Apply class/section filters
+        if class_name and cs_class_name != class_name:
+            continue
+        if section_name and cs_section_name != section_name:
+            continue
+        
+        # Get academic year info
+        academic_year = None
+        academic_year_name = None
+        if mark_info.academic_year_id:
+            academic_year = db.query(AcademicYear).filter(AcademicYear.id == mark_info.academic_year_id).first()
+            if academic_year:
+                academic_year_name = academic_year.name
+        
+        # Check if all students have marks (Complete status)
+        # Get total students in class
+        total_students = db.query(func.count(Student.id)).join(Class).filter(
+            Class.class_name == cs_class_name,
+            Class.section_name == cs_section_name,
+            Student.is_active == True
+        ).scalar()
+        
+        # Get subjects mapped to class section
+        subjects_count = db.query(func.count(SubjectClassSection.id)).filter(
+            SubjectClassSection.class_section_id == mark_info.class_section_id,
+            SubjectClassSection.is_active == True
+        ).scalar()
+        
+        expected_marks = total_students * subjects_count if total_students and subjects_count else 0
+        actual_marks = mark_info.marks_count
+        
+        status = "Complete" if actual_marks >= expected_marks and expected_marks > 0 else "Incomplete"
+        
+        results.append({
+            "id": f"{mark_info.exam_type_id}_{mark_info.class_section_id}_{mark_info.academic_year_id or 0}",
+            "exam_type_id": mark_info.exam_type_id,
+            "exam_type_name": exam_type.name,
+            "academic_year_id": mark_info.academic_year_id,
+            "academic_year_name": academic_year_name,
+            "class_section_id": mark_info.class_section_id,
+            "class_name": cs_class_name,
+            "section_name": cs_section_name,
+            "grade_type": "100 percentage",
+            "status": status,
+            "students_count": mark_info.students_count,
+            "marks_count": mark_info.marks_count,
+            "created_at": exam_type.created_at.isoformat() if exam_type.created_at else None
+        })
+    
+    # Sort by created_at descending
+    results.sort(key=lambda x: x.get('created_at') or '', reverse=True)
+    
+    return results
+
+
+@router.get("/report-cards/{exam_type_id}/{class_section_id}", summary="Get Report Cards")
+async def get_report_cards(
+    exam_type_id: int,
+    class_section_id: int,
+    academic_year_id: Optional[int] = Query(None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Get report card data for all students in a class/section for a specific exam.
+    """
+    # Get exam type
+    exam_type = db.query(ExamType).filter(ExamType.id == exam_type_id).first()
+    if not exam_type:
+        raise HTTPException(status_code=404, detail="Exam type not found")
+    
+    # Get class section
+    class_section = db.query(ClassSection).options(
+        joinedload(ClassSection.class_name),
+        joinedload(ClassSection.section)
+    ).filter(ClassSection.id == class_section_id).first()
+    
+    if not class_section:
+        raise HTTPException(status_code=404, detail="Class section not found")
+    
+    cs_class_name = class_section.class_name.name if class_section.class_name else ""
+    cs_section_name = class_section.section.name if class_section.section else ""
+    
+    # Get academic year info
+    academic_year_name = None
+    if academic_year_id:
+        academic_year = db.query(AcademicYear).filter(AcademicYear.id == academic_year_id).first()
+        if academic_year:
+            academic_year_name = academic_year.name
+    
+    # Get subjects mapped to this class section
+    subject_mappings = db.query(SubjectClassSection).options(
+        joinedload(SubjectClassSection.subject)
+    ).filter(
+        SubjectClassSection.class_section_id == class_section_id,
+        SubjectClassSection.is_active == True
+    ).order_by(SubjectClassSection.id).all()
+    
+    subjects = []
+    subject_ids = []
+    for mapping in subject_mappings:
+        if mapping.subject and mapping.subject.is_active:
+            subjects.append({
+                "id": mapping.subject.id,
+                "name": mapping.subject.name
+            })
+            subject_ids.append(mapping.subject.id)
+    
+    # Get students in this class
+    students = db.query(Student).join(Class).filter(
+        Class.class_name == cs_class_name,
+        Class.section_name == cs_section_name,
+        Student.is_active == True
+    ).order_by(Student.first_name).all()
+    
+    student_ids = [s.id for s in students]
+    
+    # Get all marks for these students
+    marks_query = db.query(StudentExamMark).filter(
+        StudentExamMark.student_id.in_(student_ids),
+        StudentExamMark.subject_id.in_(subject_ids),
+        StudentExamMark.exam_type_id == exam_type_id,
+        StudentExamMark.class_section_id == class_section_id
+    )
+    if academic_year_id:
+        marks_query = marks_query.filter(StudentExamMark.academic_year_id == academic_year_id)
+    
+    all_marks = marks_query.all()
+    
+    # Build marks dictionary: (student_id, subject_id) -> mark
+    marks_dict = {}
+    for mark in all_marks:
+        marks_dict[(mark.student_id, mark.subject_id)] = mark
+    
+    # Get grade criteria for grade calculation
+    grade_criteria = db.query(GradeCriteria).filter(
+        GradeCriteria.is_active == True
+    ).order_by(GradeCriteria.display_order).all()
+    
+    # Calculate class topper and class average for each subject
+    subject_stats = {}
+    for subj in subjects:
+        subj_marks = [m.marks_obtained for m in all_marks 
+                      if m.subject_id == subj["id"] and m.marks_obtained is not None and not m.is_absent]
+        if subj_marks:
+            max_marks_val = next((m.max_marks for m in all_marks if m.subject_id == subj["id"]), 50)
+            subject_stats[subj["id"]] = {
+                "topper": max(subj_marks),
+                "average": round(sum(subj_marks) / len(subj_marks), 1),
+                "max_marks": max_marks_val
+            }
+        else:
+            subject_stats[subj["id"]] = {"topper": 0, "average": 0, "max_marks": 50}
+    
+    # Build report cards for each student
+    report_cards = []
+    student_totals = []  # For calculating class rank
+    
+    for student in students:
+        student_name = f"{student.first_name} {student.surname or ''}".strip()
+        
+        # Get subject-wise marks
+        subject_marks = []
+        total_marks = 0
+        total_max_marks = 0
+        total_points = 0
+        
+        for subj in subjects:
+            mark = marks_dict.get((student.id, subj["id"]))
+            stats = subject_stats.get(subj["id"], {"topper": 0, "average": 0, "max_marks": 50})
+            
+            if mark and not mark.is_absent and mark.marks_obtained is not None:
+                marks_obtained = mark.marks_obtained
+                max_marks = mark.max_marks or 50
+                percentage = (marks_obtained / max_marks * 100) if max_marks > 0 else 0
+                grade_info = get_grade_for_percentage(db, percentage)
+                
+                total_marks += marks_obtained
+                total_max_marks += max_marks
+                total_points += grade_info["grade_point"]
+                
+                subject_marks.append({
+                    "subject_id": subj["id"],
+                    "subject_name": subj["name"],
+                    "marks_obtained": marks_obtained,
+                    "max_marks": max_marks,
+                    "grade": grade_info["grade"],
+                    "grade_point": grade_info["grade_point"],
+                    "teacher_remarks": grade_info["teacher_remarks"],
+                    "is_absent": False,
+                    "class_topper": stats["topper"],
+                    "class_average": stats["average"]
+                })
+            elif mark and mark.is_absent:
+                max_marks = mark.max_marks or 50
+                total_max_marks += max_marks
+                
+                subject_marks.append({
+                    "subject_id": subj["id"],
+                    "subject_name": subj["name"],
+                    "marks_obtained": None,
+                    "max_marks": max_marks,
+                    "grade": "FAIL",
+                    "grade_point": 0,
+                    "teacher_remarks": "",
+                    "is_absent": True,
+                    "class_topper": stats["topper"],
+                    "class_average": stats["average"]
+                })
+            else:
+                # No mark record
+                max_marks = 50
+                total_max_marks += max_marks
+                
+                subject_marks.append({
+                    "subject_id": subj["id"],
+                    "subject_name": subj["name"],
+                    "marks_obtained": None,
+                    "max_marks": max_marks,
+                    "grade": "-",
+                    "grade_point": 0,
+                    "teacher_remarks": "",
+                    "is_absent": False,
+                    "class_topper": stats["topper"],
+                    "class_average": stats["average"]
+                })
+        
+        # Calculate overall percentage and grade
+        overall_percentage = (total_marks / total_max_marks * 100) if total_max_marks > 0 else 0
+        overall_grade_info = get_grade_for_percentage(db, overall_percentage)
+        
+        # Calculate GPA (average of grade points)
+        subject_count = len([sm for sm in subject_marks if sm["marks_obtained"] is not None])
+        gpa = round(total_points / subject_count, 1) if subject_count > 0 else 0
+        
+        student_totals.append({
+            "student_id": student.id,
+            "total_marks": total_marks,
+            "percentage": overall_percentage
+        })
+        
+        report_cards.append({
+            "student_id": student.id,
+            "student_name": student_name,
+            "admission_number": student.admission_number or "",
+            "father_name": student.father_guardian_name or "",
+            "photo_thumbnail": student.photo_thumbnail,
+            "photo_data": student.photo_data,
+            "class_name": cs_class_name,
+            "section_name": cs_section_name,
+            "subject_marks": subject_marks,
+            "total_marks": total_marks,
+            "total_max_marks": total_max_marks,
+            "percentage": round(overall_percentage, 2),
+            "grade": overall_grade_info["grade"],
+            "gpa": gpa,
+            "total_gpa": 10,
+            "general_remarks": overall_grade_info["teacher_remarks"],
+            "class_rank": 0  # Will be calculated below
+        })
+    
+    # Calculate class ranks
+    sorted_totals = sorted(student_totals, key=lambda x: x["percentage"], reverse=True)
+    rank_map = {}
+    current_rank = 1
+    prev_percentage = None
+    for i, st in enumerate(sorted_totals):
+        if prev_percentage is not None and st["percentage"] < prev_percentage:
+            current_rank = i + 1
+        rank_map[st["student_id"]] = current_rank
+        prev_percentage = st["percentage"]
+    
+    # Update report cards with ranks
+    for rc in report_cards:
+        rc["class_rank"] = rank_map.get(rc["student_id"], 0)
+        rc["total_students"] = len(students)
+    
+    return {
+        "exam_name": exam_type.name,
+        "academic_year": academic_year_name,
+        "class_name": cs_class_name,
+        "section_name": cs_section_name,
+        "subjects": subjects,
+        "grade_scale": [
+            {"grade": g.grade, "range": f"{g.min_percentage} - {g.max_percentage}", 
+             "points": g.grade_point, "min_pct": g.min_percentage, "max_pct": g.max_percentage} 
+            for g in grade_criteria
+        ],
+        "report_cards": report_cards,
+        "generated_at": datetime.utcnow().isoformat()
+    }

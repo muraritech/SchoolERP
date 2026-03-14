@@ -1,0 +1,756 @@
+import { useState, useEffect } from 'react';
+import attendanceService, {
+  StudentAttendanceSummary,
+  WeeklyAttendanceSummary,
+  MonthlyAttendanceSummary,
+  YearlyAttendanceSummary,
+  OverallAttendanceSummary,
+  StudentAttendanceHistory,
+  DailyAttendanceRecord
+} from '../../services/attendanceService';
+import classSectionService from '../../services/classSectionService';
+
+interface ClassOption {
+  class_name: string;
+  section_name: string;
+}
+
+type ViewType = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'overall';
+
+const AttendanceSummary = () => {
+  const [viewType, setViewType] = useState<ViewType>('daily');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  // Pagination states
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalRecords, setTotalRecords] = useState(0);
+  const pageSize = 10;
+
+  // Filter states
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
+  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
+  const [selectedWeekStart, setSelectedWeekStart] = useState(() => {
+    const today = new Date();
+    const day = today.getDay();
+    const diff = today.getDate() - day + (day === 0 ? -6 : 1);
+    return new Date(today.setDate(diff)).toISOString().split('T')[0];
+  });
+  const [selectedClass, setSelectedClass] = useState('');
+  const [selectedSection, setSelectedSection] = useState('');
+  const [classes, setClasses] = useState<ClassOption[]>([]);
+  const [uniqueClasses, setUniqueClasses] = useState<string[]>([]);
+  const [filteredSections, setFilteredSections] = useState<string[]>([]);
+
+  // Data states
+  const [dailyData, setDailyData] = useState<DailyAttendanceRecord[]>([]);
+  const [weeklyData, setWeeklyData] = useState<WeeklyAttendanceSummary[]>([]);
+  const [monthlyData, setMonthlyData] = useState<MonthlyAttendanceSummary[]>([]);
+  const [yearlyData, setYearlyData] = useState<YearlyAttendanceSummary[]>([]);
+  const [overallData, setOverallData] = useState<OverallAttendanceSummary[]>([]);
+  const [summaryStats, setSummaryStats] = useState<{
+    present: number; absent: number; late: number;
+    not_marked?: number; percentage: number;
+    total_students?: number; working_days?: number;
+  } | null>(null);
+  
+  // Student detail modal
+  const [selectedStudent, setSelectedStudent] = useState<number | null>(null);
+  const [studentHistory, setStudentHistory] = useState<StudentAttendanceHistory | null>(null);
+  const [showStudentModal, setShowStudentModal] = useState(false);
+
+  const years = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i);
+  const months = [
+    { value: 1, name: 'January' }, { value: 2, name: 'February' }, { value: 3, name: 'March' },
+    { value: 4, name: 'April' }, { value: 5, name: 'May' }, { value: 6, name: 'June' },
+    { value: 7, name: 'July' }, { value: 8, name: 'August' }, { value: 9, name: 'September' },
+    { value: 10, name: 'October' }, { value: 11, name: 'November' }, { value: 12, name: 'December' }
+  ];
+
+  // Load classes on mount
+  useEffect(() => {
+    loadClasses();
+  }, []);
+
+  // Update filtered sections when class changes
+  useEffect(() => {
+    if (selectedClass) {
+      const sections = classes
+        .filter(c => c.class_name === selectedClass)
+        .map(c => c.section_name)
+        .filter((v, i, a) => a.indexOf(v) === i);
+      setFilteredSections(sections);
+      setSelectedSection('');
+    } else {
+      setFilteredSections([]);
+      setSelectedSection('');
+    }
+  }, [selectedClass, classes]);
+
+  // Reset page when view or filters change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection]);
+
+  // Load data when view, filters, or page change
+  useEffect(() => {
+    loadData();
+  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection, currentPage]);
+
+  const loadClasses = async () => {
+    try {
+      const data = await classSectionService.listClassSections();
+      const classOptions = data.map(cs => ({ class_name: cs.class_name, section_name: cs.section_name }));
+      setClasses(classOptions);
+      const unique = [...new Set(classOptions.map(c => c.class_name))];
+      setUniqueClasses(unique);
+    } catch (err) {
+      console.error('Error loading classes:', err);
+    }
+  };
+
+  const loadData = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      switch (viewType) {
+        case 'daily':
+          const daily = await attendanceService.getDailyAttendance({
+            attendance_date: selectedDate,
+            class_name: selectedClass || undefined,
+            section_name: selectedSection || undefined,
+            page: currentPage,
+            page_size: pageSize
+          });
+          setDailyData(daily.data);
+          setTotalPages(daily.total_pages);
+          setTotalRecords(daily.total);
+          if (daily.summary) setSummaryStats(daily.summary);
+          break;
+        case 'weekly':
+          const weekly = await attendanceService.getWeeklyAttendance(
+            selectedWeekStart,
+            selectedClass || undefined,
+            selectedSection || undefined,
+            currentPage,
+            pageSize
+          );
+          setWeeklyData(weekly.data);
+          setTotalPages(weekly.total_pages);
+          setTotalRecords(weekly.total);
+          if (weekly.summary) setSummaryStats(weekly.summary);
+          break;
+        case 'monthly':
+          const monthly = await attendanceService.getMonthlyAttendance(
+            selectedYear,
+            selectedMonth,
+            selectedClass || undefined,
+            selectedSection || undefined,
+            currentPage,
+            pageSize
+          );
+          setMonthlyData(monthly.data);
+          setTotalPages(monthly.total_pages);
+          setTotalRecords(monthly.total);
+          if (monthly.summary) setSummaryStats(monthly.summary);
+          break;
+        case 'yearly':
+          const yearly = await attendanceService.getYearlyAttendance(
+            selectedYear,
+            selectedClass || undefined,
+            selectedSection || undefined,
+            currentPage,
+            pageSize
+          );
+          setYearlyData(yearly.data);
+          setTotalPages(yearly.total_pages);
+          setTotalRecords(yearly.total);
+          if (yearly.summary) setSummaryStats(yearly.summary);
+          break;
+        case 'overall':
+          const overall = await attendanceService.getOverallAttendance(
+            selectedClass || undefined,
+            selectedSection || undefined,
+            currentPage,
+            pageSize
+          );
+          setOverallData(overall.data);
+          setTotalPages(overall.total_pages);
+          setTotalRecords(overall.total);
+          if (overall.summary) setSummaryStats(overall.summary);
+          break;
+      }
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to load attendance data');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const viewStudentHistory = async (studentId: number) => {
+    setSelectedStudent(studentId);
+    setLoading(true);
+    try {
+      const history = await attendanceService.getStudentHistory(
+        studentId,
+        selectedYear,
+        viewType === 'monthly' ? selectedMonth : undefined
+      );
+      setStudentHistory(history);
+      setShowStudentModal(true);
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to load student history');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const getStatusColor = (status: string) => {
+    switch (status?.toLowerCase()) {
+      case 'present': return 'bg-green-100 text-green-800';
+      case 'absent': return 'bg-red-100 text-red-800';
+      case 'late': return 'bg-yellow-100 text-yellow-800';
+      default: return 'bg-gray-100 text-gray-800';
+    }
+  };
+
+  const getPercentageColor = (percentage: number) => {
+    if (percentage >= 90) return 'text-green-600';
+    if (percentage >= 75) return 'text-blue-600';
+    if (percentage >= 60) return 'text-yellow-600';
+    return 'text-red-600';
+  };
+
+  const getPercentageBgColor = (percentage: number) => {
+    if (percentage >= 90) return 'bg-green-500';
+    if (percentage >= 75) return 'bg-blue-500';
+    if (percentage >= 60) return 'bg-yellow-500';
+    return 'bg-red-500';
+  };
+
+  // Calculate stats from backend summary
+  const calculateStats = () => {
+    if (summaryStats) {
+      return {
+        total: totalRecords,
+        present: summaryStats.present,
+        absent: summaryStats.absent,
+        late: summaryStats.late,
+        percentage: Math.round(summaryStats.percentage)
+      };
+    }
+    return { total: totalRecords, present: 0, absent: 0, late: 0, percentage: 0 };
+  };
+
+  const stats = calculateStats();
+
+  return (
+    <div className="p-6 bg-gray-50 min-h-screen">
+      {/* Header */}
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold text-gray-900">Attendance Summary</h1>
+        <p className="text-gray-600 mt-1">View and analyze attendance across different time periods</p>
+      </div>
+
+      {error && (
+        <div className="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg flex justify-between items-center">
+          <span>{error}</span>
+          <button onClick={() => setError('')} className="text-red-700 hover:text-red-900 text-xl">&times;</button>
+        </div>
+      )}
+
+      {/* View Type Selector & Filters */}
+      <div className="bg-white rounded-xl shadow-sm p-5 mb-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4">
+          {/* View Type Dropdown */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Attendance Type</label>
+            <select
+              value={viewType}
+              onChange={(e) => setViewType(e.target.value as ViewType)}
+              className="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white shadow-sm"
+            >
+              <option value="daily">Daily Attendance</option>
+              <option value="weekly">Weekly Attendance</option>
+              <option value="monthly">Monthly Attendance</option>
+              <option value="yearly">Yearly Attendance</option>
+              <option value="overall">Overall Attendance</option>
+            </select>
+          </div>
+
+          {/* Conditional Date/Period Filters */}
+          {viewType === 'daily' && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Date</label>
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 shadow-sm"
+              />
+            </div>
+          )}
+
+          {viewType === 'weekly' && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Week Starting</label>
+              <input
+                type="date"
+                value={selectedWeekStart}
+                onChange={(e) => setSelectedWeekStart(e.target.value)}
+                className="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 shadow-sm"
+              />
+            </div>
+          )}
+
+          {(viewType === 'monthly' || viewType === 'yearly') && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Year</label>
+              <select
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(parseInt(e.target.value))}
+                className="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white shadow-sm"
+              >
+                {years.map(y => <option key={y} value={y}>{y}</option>)}
+              </select>
+            </div>
+          )}
+
+          {viewType === 'monthly' && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Month</label>
+              <select
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(parseInt(e.target.value))}
+                className="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white shadow-sm"
+              >
+                {months.map(m => <option key={m.value} value={m.value}>{m.name}</option>)}
+              </select>
+            </div>
+          )}
+
+          {/* Class Filter */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Class</label>
+            <select
+              value={selectedClass}
+              onChange={(e) => setSelectedClass(e.target.value)}
+              className="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white shadow-sm"
+            >
+              <option value="">All Classes</option>
+              {uniqueClasses.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+
+          {/* Section Filter */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Section</label>
+            <select
+              value={selectedSection}
+              onChange={(e) => setSelectedSection(e.target.value)}
+              disabled={!selectedClass}
+              className="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white shadow-sm disabled:bg-gray-100 disabled:cursor-not-allowed"
+            >
+              <option value="">All Sections</option>
+              {filteredSections.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
+
+          {/* Refresh Button */}
+          <div className="flex items-end">
+            <button
+              onClick={loadData}
+              disabled={loading}
+              className="w-full px-4 py-2.5 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm"
+            >
+              {loading ? (
+                <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white" />
+              ) : (
+                <>
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                  </svg>
+                  Refresh
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Statistics Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+        <div className="bg-white rounded-xl shadow-sm p-5 border-l-4 border-indigo-500">
+          <div className="text-3xl font-bold text-indigo-600">{stats.total}</div>
+          <div className="text-sm text-gray-500 mt-1">Total Students</div>
+        </div>
+        <div className="bg-white rounded-xl shadow-sm p-5 border-l-4 border-green-500">
+          <div className="text-3xl font-bold text-green-600">{stats.present}</div>
+          <div className="text-sm text-gray-500 mt-1">Present</div>
+        </div>
+        <div className="bg-white rounded-xl shadow-sm p-5 border-l-4 border-red-500">
+          <div className="text-3xl font-bold text-red-600">{stats.absent}</div>
+          <div className="text-sm text-gray-500 mt-1">Absent</div>
+        </div>
+        <div className="bg-white rounded-xl shadow-sm p-5 border-l-4 border-yellow-500">
+          <div className="text-3xl font-bold text-yellow-600">{stats.late}</div>
+          <div className="text-sm text-gray-500 mt-1">Late</div>
+        </div>
+        <div className="bg-white rounded-xl shadow-sm p-5 border-l-4 border-blue-500">
+          <div className="text-3xl font-bold text-blue-600">{stats.percentage}%</div>
+          <div className="text-sm text-gray-500 mt-1">Attendance Rate</div>
+        </div>
+      </div>
+
+      {/* Data Table */}
+      <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+        {loading ? (
+          <div className="flex items-center justify-center py-16">
+            <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-indigo-600" />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            {viewType === 'daily' && (
+              <table className="min-w-full divide-y divide-gray-200">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Student</th>
+                    <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Admission No</th>
+                    <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Class</th>
+                    <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Check In</th>
+                    <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Check Out</th>
+                    <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
+                    <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="bg-white divide-y divide-gray-200">
+                  {dailyData.length === 0 ? (
+                    <tr><td colSpan={7} className="px-6 py-12 text-center text-gray-500">No attendance records found</td></tr>
+                  ) : (
+                    dailyData.map((record) => (
+                      <tr key={record.student_id} className="hover:bg-gray-50 transition-colors">
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="flex items-center">
+                            <div className="h-10 w-10 flex-shrink-0 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-medium">
+                              {record.student_name.charAt(0)}
+                            </div>
+                            <div className="ml-4">
+                              <div className="text-sm font-medium text-gray-900">{record.student_name}</div>
+                              {record.rfid_id && <div className="text-xs text-gray-500">RFID: {record.rfid_id}</div>}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{record.admission_number}</td>
+                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{record.class_name} - {record.section_name}</td>
+                        <td className="px-6 py-4 whitespace-nowrap text-center text-sm text-gray-500">
+                          {record.check_in_time ? new Date(record.check_in_time).toLocaleTimeString() : '-'}
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-center text-sm text-gray-500">
+                          {record.check_out_time ? new Date(record.check_out_time).toLocaleTimeString() : '-'}
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-center">
+                          <span className={`px-3 py-1 rounded-full text-xs font-medium ${getStatusColor(record.status)}`}>
+                            {record.status.charAt(0).toUpperCase() + record.status.slice(1)}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-center">
+                          <button
+                            onClick={() => viewStudentHistory(record.student_id)}
+                            className="text-indigo-600 hover:text-indigo-900 text-sm font-medium"
+                          >
+                            View History
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+
+            {(viewType === 'weekly' || viewType === 'monthly' || viewType === 'yearly' || viewType === 'overall') && (
+              <table className="min-w-full divide-y divide-gray-200">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Student</th>
+                    <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Admission No</th>
+                    <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Class</th>
+                    <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Total Days</th>
+                    <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Present</th>
+                    <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Absent</th>
+                    <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Late</th>
+                    <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Attendance %</th>
+                    <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="bg-white divide-y divide-gray-200">
+                  {(() => {
+                    let data: StudentAttendanceSummary[] = [];
+                    switch (viewType) {
+                      case 'weekly': data = weeklyData; break;
+                      case 'monthly': data = monthlyData; break;
+                      case 'yearly': data = yearlyData; break;
+                      case 'overall': data = overallData; break;
+                    }
+                    if (data.length === 0) {
+                      return <tr><td colSpan={9} className="px-6 py-12 text-center text-gray-500">No attendance records found</td></tr>;
+                    }
+                    return data.map((record) => (
+                      <tr key={record.student_id} className="hover:bg-gray-50 transition-colors">
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="flex items-center">
+                            <div className="h-10 w-10 flex-shrink-0 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-full flex items-center justify-center text-white font-medium">
+                              {record.student_name.charAt(0)}
+                            </div>
+                            <div className="ml-4">
+                              <div className="text-sm font-medium text-gray-900">{record.student_name}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{record.admission_number}</td>
+                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{record.class_name} - {record.section_name}</td>
+                        <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium text-gray-900">{record.total_days}</td>
+                        <td className="px-6 py-4 whitespace-nowrap text-center">
+                          <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">{record.present_days}</span>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-center">
+                          <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800">{record.absent_days}</span>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-center">
+                          <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">{record.late_days}</span>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-center">
+                          <div className="flex items-center justify-center gap-2">
+                            <div className="w-20 bg-gray-200 rounded-full h-2.5">
+                              <div className={`h-2.5 rounded-full ${getPercentageBgColor(record.attendance_percentage)}`} style={{ width: `${record.attendance_percentage}%` }}></div>
+                            </div>
+                            <span className={`text-sm font-semibold ${getPercentageColor(record.attendance_percentage)}`}>
+                              {record.attendance_percentage}%
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-center">
+                          <button
+                            onClick={() => viewStudentHistory(record.student_id)}
+                            className="text-indigo-600 hover:text-indigo-900 text-sm font-medium"
+                          >
+                            View History
+                          </button>
+                        </td>
+                      </tr>
+                    ));
+                  })()}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+
+        {/* Pagination */}
+        {totalPages > 1 && !loading && (
+          <div className="px-6 py-4 bg-gray-50 border-t flex items-center justify-between">
+            <div className="text-sm text-gray-600">
+              Showing {((currentPage - 1) * pageSize) + 1} to {Math.min(currentPage * pageSize, totalRecords)} of {totalRecords} students
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setCurrentPage(1)}
+                disabled={currentPage === 1}
+                className="px-3 py-1.5 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                First
+              </button>
+              <button
+                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="px-3 py-1.5 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Previous
+              </button>
+              <div className="flex items-center gap-1">
+                {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                  let pageNum: number;
+                  if (totalPages <= 5) {
+                    pageNum = i + 1;
+                  } else if (currentPage <= 3) {
+                    pageNum = i + 1;
+                  } else if (currentPage >= totalPages - 2) {
+                    pageNum = totalPages - 4 + i;
+                  } else {
+                    pageNum = currentPage - 2 + i;
+                  }
+                  return (
+                    <button
+                      key={pageNum}
+                      onClick={() => setCurrentPage(pageNum)}
+                      className={`px-3 py-1.5 rounded-lg text-sm font-medium ${
+                        currentPage === pageNum
+                          ? 'bg-indigo-600 text-white'
+                          : 'border border-gray-300 text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      {pageNum}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="px-3 py-1.5 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Next
+              </button>
+              <button
+                onClick={() => setCurrentPage(totalPages)}
+                disabled={currentPage === totalPages}
+                className="px-3 py-1.5 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Last
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Student History Modal */}
+      {showStudentModal && studentHistory && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden">
+            {/* Modal Header */}
+            <div className="bg-gradient-to-r from-indigo-600 to-purple-600 px-6 py-4 text-white">
+              <div className="flex justify-between items-center">
+                <div className="flex items-center gap-4">
+                  <div className="h-14 w-14 bg-white/20 rounded-full flex items-center justify-center text-xl font-bold">
+                    {studentHistory.student.name.charAt(0)}
+                  </div>
+                  <div>
+                    <h2 className="text-xl font-bold">{studentHistory.student.name}</h2>
+                    <p className="text-white/80 text-sm">
+                      {studentHistory.student.admission_number} • {studentHistory.student.class_name} - {studentHistory.student.section_name}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowStudentModal(false)}
+                  className="text-white/80 hover:text-white transition-colors"
+                >
+                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 overflow-y-auto max-h-[calc(90vh-200px)]">
+              {/* Summary Cards */}
+              <div className="grid grid-cols-5 gap-4 mb-6">
+                <div className="bg-indigo-50 rounded-xl p-4 text-center">
+                  <div className="text-2xl font-bold text-indigo-600">{studentHistory.summary.total_days}</div>
+                  <div className="text-xs text-indigo-500 mt-1">Total Days</div>
+                </div>
+                <div className="bg-green-50 rounded-xl p-4 text-center">
+                  <div className="text-2xl font-bold text-green-600">{studentHistory.summary.present_days}</div>
+                  <div className="text-xs text-green-500 mt-1">Present</div>
+                </div>
+                <div className="bg-red-50 rounded-xl p-4 text-center">
+                  <div className="text-2xl font-bold text-red-600">{studentHistory.summary.absent_days}</div>
+                  <div className="text-xs text-red-500 mt-1">Absent</div>
+                </div>
+                <div className="bg-yellow-50 rounded-xl p-4 text-center">
+                  <div className="text-2xl font-bold text-yellow-600">{studentHistory.summary.late_days}</div>
+                  <div className="text-xs text-yellow-500 mt-1">Late</div>
+                </div>
+                <div className="bg-blue-50 rounded-xl p-4 text-center">
+                  <div className={`text-2xl font-bold ${getPercentageColor(studentHistory.summary.attendance_percentage)}`}>
+                    {studentHistory.summary.attendance_percentage}%
+                  </div>
+                  <div className="text-xs text-blue-500 mt-1">Attendance</div>
+                </div>
+              </div>
+
+              {/* Attendance Progress Bar */}
+              <div className="mb-6">
+                <div className="flex justify-between text-sm mb-2">
+                  <span className="text-gray-600">Attendance Progress</span>
+                  <span className={`font-medium ${getPercentageColor(studentHistory.summary.attendance_percentage)}`}>
+                    {studentHistory.summary.attendance_percentage}%
+                  </span>
+                </div>
+                <div className="w-full bg-gray-200 rounded-full h-3">
+                  <div
+                    className={`h-3 rounded-full transition-all duration-500 ${getPercentageBgColor(studentHistory.summary.attendance_percentage)}`}
+                    style={{ width: `${studentHistory.summary.attendance_percentage}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Attendance History Table */}
+              <div className="bg-gray-50 rounded-xl overflow-hidden">
+                <div className="px-4 py-3 bg-gray-100 border-b">
+                  <h3 className="font-semibold text-gray-700">Attendance History</h3>
+                </div>
+                <div className="overflow-x-auto max-h-64">
+                  <table className="min-w-full divide-y divide-gray-200">
+                    <thead className="bg-gray-50 sticky top-0">
+                      <tr>
+                        <th className="px-4 py-2 text-left text-xs font-semibold text-gray-500 uppercase">Date</th>
+                        <th className="px-4 py-2 text-center text-xs font-semibold text-gray-500 uppercase">Status</th>
+                        <th className="px-4 py-2 text-center text-xs font-semibold text-gray-500 uppercase">Check In</th>
+                        <th className="px-4 py-2 text-center text-xs font-semibold text-gray-500 uppercase">Check Out</th>
+                        <th className="px-4 py-2 text-left text-xs font-semibold text-gray-500 uppercase">Remarks</th>
+                      </tr>
+                    </thead>
+                    <tbody className="bg-white divide-y divide-gray-200">
+                      {studentHistory.history.length === 0 ? (
+                        <tr><td colSpan={5} className="px-4 py-8 text-center text-gray-500">No records found</td></tr>
+                      ) : (
+                        studentHistory.history.map((record, idx) => (
+                          <tr key={idx} className="hover:bg-gray-50">
+                            <td className="px-4 py-2 text-sm text-gray-900">
+                              {new Date(record.date).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}
+                            </td>
+                            <td className="px-4 py-2 text-center">
+                              <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusColor(record.status)}`}>
+                                {record.status.charAt(0).toUpperCase() + record.status.slice(1)}
+                              </span>
+                            </td>
+                            <td className="px-4 py-2 text-center text-sm text-gray-500">
+                              {record.check_in_time ? new Date(record.check_in_time).toLocaleTimeString() : '-'}
+                            </td>
+                            <td className="px-4 py-2 text-center text-sm text-gray-500">
+                              {record.check_out_time ? new Date(record.check_out_time).toLocaleTimeString() : '-'}
+                            </td>
+                            <td className="px-4 py-2 text-sm text-gray-500">
+                              {record.remarks || '-'}
+                              {record.is_manual && <span className="ml-1 text-xs text-blue-500">(Manual)</span>}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-4 bg-gray-50 border-t flex justify-end">
+              <button
+                onClick={() => setShowStudentModal(false)}
+                className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default AttendanceSummary;

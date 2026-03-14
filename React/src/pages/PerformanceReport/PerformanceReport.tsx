@@ -119,49 +119,69 @@ const PerformanceReport: React.FC = () => {
           {/* Student Details */}
           <div className="mb-6">
             <h3 className="text-lg font-semibold text-indigo-800 border-b border-indigo-200 pb-1 mb-3">Student Information</h3>
-            <div className="grid grid-cols-2 gap-4 text-sm">
-              <div className="flex">
-                <span className="font-medium w-40">Name:</span>
-                <span>{reportData.student.full_name}</span>
+            <div className="flex gap-6">
+              {/* Photo */}
+              <div className="flex-shrink-0">
+                {(reportData.student.photo_data || reportData.student.photo_thumbnail) ? (
+                  <img
+                    src={reportData.student.photo_data || reportData.student.photo_thumbnail}
+                    alt={reportData.student.full_name}
+                    className="h-24 w-20 object-cover rounded-lg border-2 border-indigo-200 shadow-sm"
+                  />
+                ) : (
+                  <div className="h-24 w-20 bg-gradient-to-br from-indigo-100 to-purple-100 rounded-lg border-2 border-indigo-200 flex items-center justify-center">
+                    <span className="text-2xl font-bold text-indigo-400">
+                      {reportData.student.full_name.charAt(0)}
+                    </span>
+                  </div>
+                )}
               </div>
-              <div className="flex">
-                <span className="font-medium w-40">Admission No:</span>
-                <span>{reportData.student.admission_number}</span>
-              </div>
-              <div className="flex">
-                <span className="font-medium w-40">Class:</span>
-                <span>{reportData.student.class_name} - {reportData.student.section_name}</span>
-              </div>
-              <div className="flex">
-                <span className="font-medium w-40">Date of Birth:</span>
-                <span>{reportData.student.date_of_birth || 'N/A'}</span>
-              </div>
-              <div className="flex">
-                <span className="font-medium w-40">Father/Guardian:</span>
-                <span>{reportData.student.father_guardian_name || 'N/A'}</span>
-              </div>
-              <div className="flex">
-                <span className="font-medium w-40">Mother:</span>
-                <span>{reportData.student.mother_name || 'N/A'}</span>
-              </div>
-              <div className="flex">
-                <span className="font-medium w-40">Contact:</span>
-                <span>{reportData.student.mobile_number || 'N/A'}</span>
-              </div>
-              <div className="flex">
-                <span className="font-medium w-40">Admission Date:</span>
-                <span>{reportData.student.admission_date || 'N/A'}</span>
+              {/* Details */}
+              <div className="flex-1 grid grid-cols-2 gap-4 text-sm">
+                <div className="flex">
+                  <span className="font-medium w-40">Name:</span>
+                  <span>{reportData.student.full_name}</span>
+                </div>
+                <div className="flex">
+                  <span className="font-medium w-40">Admission No:</span>
+                  <span>{reportData.student.admission_number}</span>
+                </div>
+                <div className="flex">
+                  <span className="font-medium w-40">Class:</span>
+                  <span>{reportData.student.class_name} - {reportData.student.section_name}</span>
+                </div>
+                <div className="flex">
+                  <span className="font-medium w-40">Date of Birth:</span>
+                  <span>{reportData.student.date_of_birth || 'N/A'}</span>
+                </div>
+                <div className="flex">
+                  <span className="font-medium w-40">Father/Guardian:</span>
+                  <span>{reportData.student.father_guardian_name || 'N/A'}</span>
+                </div>
+                <div className="flex">
+                  <span className="font-medium w-40">Mother:</span>
+                  <span>{reportData.student.mother_name || 'N/A'}</span>
+                </div>
+                <div className="flex">
+                  <span className="font-medium w-40">Contact:</span>
+                  <span>{reportData.student.mobile_number || 'N/A'}</span>
+                </div>
+                <div className="flex">
+                  <span className="font-medium w-40">Admission Date:</span>
+                  <span>{reportData.student.admission_date || 'N/A'}</span>
+                </div>
               </div>
             </div>
           </div>
 
           {/* Attendance Information */}
+          {reportData.attendance && reportData.attendance.total_working_days > 0 && (
           <div className="mb-6">
             <h3 className="text-lg font-semibold text-indigo-800 border-b border-indigo-200 pb-1 mb-3">Attendance Information</h3>
             <p className="text-sm text-gray-600 mb-2">
               Period: {reportData.attendance.from_date} to {reportData.attendance.to_date}
             </p>
-            <div className="grid grid-cols-4 gap-4 text-center">
+            <div className="grid grid-cols-5 gap-4 text-center">
               <div className="bg-gray-100 p-3 rounded">
                 <div className="text-2xl font-bold text-gray-700">{reportData.attendance.total_working_days}</div>
                 <div className="text-sm text-gray-500">Total Days</div>
@@ -174,14 +194,20 @@ const PerformanceReport: React.FC = () => {
                 <div className="text-2xl font-bold text-red-700">{reportData.attendance.days_absent}</div>
                 <div className="text-sm text-red-600">Absent</div>
               </div>
+              <div className="bg-yellow-100 p-3 rounded">
+                <div className="text-2xl font-bold text-yellow-700">{reportData.attendance.days_late || 0}</div>
+                <div className="text-sm text-yellow-600">Late</div>
+              </div>
               <div className="bg-blue-100 p-3 rounded">
                 <div className="text-2xl font-bold text-blue-700">{reportData.attendance.attendance_percentage}%</div>
                 <div className="text-sm text-blue-600">Attendance</div>
               </div>
             </div>
           </div>
+          )}
 
           {/* Fee Information */}
+          {reportData.fees && reportData.fees.total_fee_amount > 0 && (
           <div className="mb-6">
             <h3 className="text-lg font-semibold text-indigo-800 border-b border-indigo-200 pb-1 mb-3">Fee Information</h3>
             <div className="grid grid-cols-3 gap-4 text-center">
@@ -199,11 +225,12 @@ const PerformanceReport: React.FC = () => {
               </div>
             </div>
           </div>
+          )}
 
           {/* Examination Results */}
           <div className="mb-6">
             <h3 className="text-lg font-semibold text-indigo-800 border-b border-indigo-200 pb-1 mb-3">Examination Results</h3>
-            {reportData.exams.length === 0 ? (
+            {(!reportData.exams || reportData.exams.length === 0) ? (
               <p className="text-gray-500 text-center py-4">No examination records found</p>
             ) : (
               reportData.exams.map((exam, index) => (
@@ -218,7 +245,7 @@ const PerformanceReport: React.FC = () => {
                         <th className="text-left px-4 py-2 font-medium">Subject</th>
                         <th className="text-center px-4 py-2 font-medium">Marks</th>
                         <th className="text-center px-4 py-2 font-medium">Out of</th>
-                        <th className="text-center px-4 py-2 font-medium">%</th>
+                        <th className="text-center px-4 py-2 font-medium">GPA</th>
                         <th className="text-center px-4 py-2 font-medium">Grade</th>
                       </tr>
                     </thead>
@@ -228,7 +255,7 @@ const PerformanceReport: React.FC = () => {
                           <td className="px-4 py-2">{subject.subject_name}</td>
                           <td className="text-center px-4 py-2">{subject.marks_obtained}</td>
                           <td className="text-center px-4 py-2">{subject.total_marks}</td>
-                          <td className="text-center px-4 py-2">{subject.percentage}%</td>
+                          <td className="text-center px-4 py-2">{subject.grade_point}</td>
                           <td className="text-center px-4 py-2">
                             <span className={`px-2 py-0.5 rounded text-xs ${getGradeColor(subject.grade || 'N/A')}`}>
                               {subject.grade || 'N/A'}
@@ -242,7 +269,7 @@ const PerformanceReport: React.FC = () => {
                         <td className="px-4 py-2">Total / Overall</td>
                         <td className="text-center px-4 py-2">{exam.total_marks_obtained}</td>
                         <td className="text-center px-4 py-2">{exam.total_max_marks}</td>
-                        <td className="text-center px-4 py-2">{exam.overall_percentage}%</td>
+                        <td className="text-center px-4 py-2">{exam.average_gpa}</td>
                         <td className="text-center px-4 py-2">
                           <span className={`px-2 py-0.5 rounded text-xs ${getGradeColor(exam.overall_grade)}`}>
                             {exam.overall_grade}

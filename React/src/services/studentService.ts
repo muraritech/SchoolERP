@@ -11,7 +11,9 @@ export interface Student {
   blood_group?: string;
   caste?: string;
   aadhaar_number?: string;
-  photo_url?: string;
+  pen?: string;
+  photo_data?: string;
+  photo_thumbnail?: string;
   mobile_number?: string;
   phone_number?: string;
   email?: string;
@@ -42,7 +44,9 @@ export interface StudentCreate {
   blood_group?: string;
   caste?: string;
   aadhaar_number?: string;
-  photo_url?: string;
+  pen?: string;
+  photo_data?: string;
+  photo_thumbnail?: string;
   mobile_number?: string;
   phone_number?: string;
   email?: string;
@@ -64,7 +68,9 @@ export interface StudentUpdate {
   blood_group?: string;
   caste?: string;
   aadhaar_number?: string;
-  photo_url?: string;
+  pen?: string;
+  photo_data?: string;
+  photo_thumbnail?: string;
   mobile_number?: string;
   phone_number?: string;
   email?: string;
@@ -228,18 +234,19 @@ export interface PerformanceReport {
     mobile_number?: string;
     address?: string;
     admission_date?: string;
-    photo_url?: string;
+    photo_thumbnail?: string;
+    photo_data?: string;
   };
-  attendance: {
+  attendance?: {
     from_date: string;
     to_date: string;
     total_working_days: number;
     days_present: number;
     days_absent: number;
-    days_leave: number;
+    days_late?: number;
     attendance_percentage: number;
   };
-  fees: {
+  fees?: {
     total_fee_amount: number;
     total_paid: number;
     total_pending: number;
@@ -252,19 +259,20 @@ export interface PerformanceReport {
       payment_date?: string;
     }[];
   };
-  exams: {
+  exams?: {
     exam_name: string;
     exam_date?: string;
     subjects: {
       subject_name: string;
-      marks_obtained: number;
+      marks_obtained: number | string;
       total_marks: number;
       grade?: string;
-      percentage: number;
+      grade_point: number;
+      is_absent?: boolean;
     }[];
     total_marks_obtained: number;
     total_max_marks: number;
-    overall_percentage: number;
+    average_gpa: number;
     overall_grade: string;
   }[];
   grade_scale: Record<string, string>;
