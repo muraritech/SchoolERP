@@ -156,6 +156,7 @@ const PerformanceReport: React.FC = () => {
           </div>
 
           {/* Attendance Information */}
+          {reportData.attendance && reportData.attendance.total_working_days > 0 && (
           <div className="mb-6">
             <h3 className="text-lg font-semibold text-indigo-800 border-b border-indigo-200 pb-1 mb-3">Attendance Information</h3>
             <p className="text-sm text-gray-600 mb-2">
@@ -180,8 +181,10 @@ const PerformanceReport: React.FC = () => {
               </div>
             </div>
           </div>
+          )}
 
           {/* Fee Information */}
+          {reportData.fees && reportData.fees.total_fee_amount > 0 && (
           <div className="mb-6">
             <h3 className="text-lg font-semibold text-indigo-800 border-b border-indigo-200 pb-1 mb-3">Fee Information</h3>
             <div className="grid grid-cols-3 gap-4 text-center">
@@ -199,11 +202,12 @@ const PerformanceReport: React.FC = () => {
               </div>
             </div>
           </div>
+          )}
 
           {/* Examination Results */}
           <div className="mb-6">
             <h3 className="text-lg font-semibold text-indigo-800 border-b border-indigo-200 pb-1 mb-3">Examination Results</h3>
-            {reportData.exams.length === 0 ? (
+            {(!reportData.exams || reportData.exams.length === 0) ? (
               <p className="text-gray-500 text-center py-4">No examination records found</p>
             ) : (
               reportData.exams.map((exam, index) => (

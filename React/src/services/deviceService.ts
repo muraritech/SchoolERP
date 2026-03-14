@@ -1,0 +1,114 @@
+import api from './api';
+
+export interface AttendanceDevice {
+  id: number;
+  device_name: string;
+  device_model?: string;
+  serial_number?: string;
+  ip_address: string;
+  port: number;
+  connection_type: string;
+  location?: string;
+  status: string;
+  last_connected_at?: string;
+  last_heartbeat_at?: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DeviceCreate {
+  device_name: string;
+  device_model?: string;
+  serial_number?: string;
+  ip_address: string;
+  port?: number;
+  connection_type?: string;
+  location?: string;
+}
+
+export interface DeviceUpdate {
+  device_name?: string;
+  device_model?: string;
+  serial_number?: string;
+  ip_address?: string;
+  port?: number;
+  connection_type?: string;
+  location?: string;
+  is_active?: boolean;
+}
+
+export interface DeviceConnectionResponse {
+  device_id: number;
+  status: string;
+  message: string;
+  connected_at?: string;
+}
+
+export interface DeviceStatus {
+  id: number;
+  device_name: string;
+  ip_address: string;
+  port: number;
+  location?: string;
+  status: string;
+  last_heartbeat_at?: string;
+}
+
+const deviceService = {
+  // Get all devices
+  getDevices: async (isActive?: boolean): Promise<AttendanceDevice[]> => {
+    const params = isActive !== undefined ? { is_active: isActive } : {};
+    const response = await api.get('/devices', { params });
+    return response.data;
+  },
+
+  // Get single device
+  getDevice: async (id: number): Promise<AttendanceDevice> => {
+    const response = await api.get(`/devices/${id}`);
+    return response.data;
+  },
+
+  // Create device
+  createDevice: async (data: DeviceCreate): Promise<AttendanceDevice> => {
+    const response = await api.post('/devices', data);
+    return response.data;
+  },
+
+  // Update device
+  updateDevice: async (id: number, data: DeviceUpdate): Promise<AttendanceDevice> => {
+    const response = await api.put(`/devices/${id}`, data);
+    return response.data;
+  },
+
+  // Delete device
+  deleteDevice: async (id: number): Promise<void> => {
+    await api.delete(`/devices/${id}`);
+  },
+
+  // Connect to device
+  connectDevice: async (id: number): Promise<DeviceConnectionResponse> => {
+    const response = await api.post(`/devices/${id}/connect`, { action: 'connect' });
+    return response.data;
+  },
+
+  // Disconnect device
+  disconnectDevice: async (id: number): Promise<DeviceConnectionResponse> => {
+    const response = await api.post(`/devices/${id}/connect`, { action: 'disconnect' });
+    return response.data;
+  },
+
+  // Send heartbeat to device
+  heartbeat: async (id: number): Promise<DeviceConnectionResponse> => {
+    const response = await api.post(`/devices/${id}/heartbeat`);
+    return response.data;
+  },
+
+  // Get status of all devices
+  getAllDeviceStatus: async (): Promise<DeviceStatus[]> => {
+    const response = await api.get('/devices/status/all');
+    return response.data;
+  },
+};
+
+export default deviceService;

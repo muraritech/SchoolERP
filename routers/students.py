@@ -636,5 +636,22 @@ async def get_student_performance_report(
             "admission_date": str(student.admission_date) if student.admission_date else None,
             "photo_url": student.photo_url
         },
+        "attendance": {
+            "from_date": None,
+            "to_date": None,
+            "total_working_days": 0,
+            "days_present": 0,
+            "days_absent": 0,
+            "days_leave": 0,
+            "attendance_percentage": 0
+        },
+        "fees": {
+            "total_fee_amount": 0,
+            "total_paid": 0,
+            "total_pending": 0,
+            "total_partial": 0,
+            "fee_records": []
+        },
+        "exams": [],
         "grade_scale": grade_scale
     }

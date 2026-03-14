@@ -764,3 +764,280 @@ class MarksEntryGridResponse(BaseModel):
     section_name: str
     subjects: List[SubjectColumnInfo]
     students: List[StudentWithMarks]
+
+
+# ==================== ATTENDANCE DEVICE SCHEMAS ====================
+class AttendanceDeviceBase(BaseModel):
+    """Base attendance device schema."""
+    device_name: str
+    device_model: Optional[str] = None
+    serial_number: Optional[str] = None
+    ip_address: str
+    port: int = 6321
+    connection_type: str = "TCP/IP"
+    location: Optional[str] = None
+
+
+class AttendanceDeviceCreate(AttendanceDeviceBase):
+    """Attendance device creation schema."""
+    pass
+
+
+class AttendanceDeviceUpdate(BaseModel):
+    """Attendance device update schema."""
+    device_name: Optional[str] = None
+    device_model: Optional[str] = None
+    serial_number: Optional[str] = None
+    ip_address: Optional[str] = None
+    port: Optional[int] = None
+    connection_type: Optional[str] = None
+    location: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class AttendanceDeviceResponse(AttendanceDeviceBase):
+    """Attendance device response schema."""
+    id: int
+    status: str
+    last_connected_at: Optional[datetime] = None
+    last_heartbeat_at: Optional[datetime] = None
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+class DeviceConnectionRequest(BaseModel):
+    """Request to connect/disconnect a device."""
+    action: str  # "connect" or "disconnect"
+
+
+class DeviceConnectionResponse(BaseModel):
+    """Response for device connection action."""
+    device_id: int
+    status: str
+    message: str
+    connected_at: Optional[datetime] = None
+
+
+# ==================== ATTENDANCE LOG SCHEMAS ====================
+class AttendanceLogBase(BaseModel):
+    """Base attendance log schema."""
+    student_id: int
+    attendance_date: date
+    status: str = "present"
+    remarks: Optional[str] = None
+
+
+class AttendanceLogCreate(AttendanceLogBase):
+    """Attendance log creation schema."""
+    device_id: Optional[int] = None
+    rfid_scanned: Optional[str] = None
+    check_in_time: Optional[datetime] = None
+    is_manual_entry: bool = False
+
+
+class AttendanceLogUpdate(BaseModel):
+    """Attendance log update schema."""
+    status: Optional[str] = None
+    check_in_time: Optional[datetime] = None
+    check_out_time: Optional[datetime] = None
+    remarks: Optional[str] = None
+
+
+class AttendanceLogResponse(BaseModel):
+    """Attendance log response schema."""
+    id: int
+    student_id: int
+    student_name: Optional[str] = None
+    admission_number: Optional[str] = None
+    class_name: Optional[str] = None
+    section_name: Optional[str] = None
+    device_id: Optional[int] = None
+    device_name: Optional[str] = None
+    rfid_scanned: Optional[str] = None
+    attendance_date: date
+    check_in_time: Optional[datetime] = None
+    check_out_time: Optional[datetime] = None
+    status: str
+    is_manual_entry: bool
+    remarks: Optional[str] = None
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+class RFIDScanRequest(BaseModel):
+    """Request schema for RFID scan event."""
+    device_id: int
+    rfid_id: str
+    scan_time: Optional[datetime] = None
+
+
+class RFIDScanResponse(BaseModel):
+    """Response schema for RFID scan event."""
+    success: bool
+    message: str
+    student_id: Optional[int] = None
+    student_name: Optional[str] = None
+    attendance_id: Optional[int] = None
+    status: Optional[str] = None
+
+
+class AttendanceReportFilters(BaseModel):
+    """Filters for attendance report."""
+    from_date: date
+    to_date: date
+    class_id: Optional[int] = None
+    class_name: Optional[str] = None
+    section_name: Optional[str] = None
+
+
+class StudentAttendanceSummary(BaseModel):
+    """Summary of a student's attendance."""
+    student_id: int
+    student_name: str
+    admission_number: str
+    class_name: Optional[str] = None
+    section_name: Optional[str] = None
+    total_days: int
+    present_days: int
+    absent_days: int
+    late_days: int
+    attendance_percentage: float
+
+
+class DailyAttendanceReport(BaseModel):
+    """Daily attendance report for a class."""
+    date: date
+    total_students: int
+    present_count: int
+    absent_count: int
+    late_count: int
+    students: List[AttendanceLogResponse]
+
+
+# ==================== SMS CONFIG SCHEMAS ====================
+class SMSConfigBase(BaseModel):
+    """Base SMS config schema."""
+    provider_name: str
+    api_key: str
+    api_secret: Optional[str] = None
+    sender_id: Optional[str] = None
+    base_url: Optional[str] = None
+
+
+class SMSConfigCreate(SMSConfigBase):
+    """SMS config creation schema."""
+    is_default: bool = False
+
+
+class SMSConfigUpdate(BaseModel):
+    """SMS config update schema."""
+    provider_name: Optional[str] = None
+    api_key: Optional[str] = None
+    api_secret: Optional[str] = None
+    sender_id: Optional[str] = None
+    base_url: Optional[str] = None
+    is_active: Optional[bool] = None
+    is_default: Optional[bool] = None
+
+
+class SMSConfigResponse(BaseModel):
+    """SMS config response schema (masks sensitive data)."""
+    id: int
+    provider_name: str
+    api_key_masked: str  # Only show last 4 characters
+    sender_id: Optional[str] = None
+    base_url: Optional[str] = None
+    is_active: bool
+    is_default: bool
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+# ==================== SMS TEMPLATE SCHEMAS ====================
+class SMSTemplateBase(BaseModel):
+    """Base SMS template schema."""
+    name: str
+    template_type: str
+    message_template: str
+
+
+class SMSTemplateCreate(SMSTemplateBase):
+    """SMS template creation schema."""
+    is_default: bool = False
+
+
+class SMSTemplateUpdate(BaseModel):
+    """SMS template update schema."""
+    name: Optional[str] = None
+    template_type: Optional[str] = None
+    message_template: Optional[str] = None
+    is_active: Optional[bool] = None
+    is_default: Optional[bool] = None
+
+
+class SMSTemplateResponse(SMSTemplateBase):
+    """SMS template response schema."""
+    id: int
+    is_active: bool
+    is_default: bool
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+# ==================== SMS LOG SCHEMAS ====================
+class SMSLogResponse(BaseModel):
+    """SMS log response schema."""
+    id: int
+    config_id: Optional[int] = None
+    provider_name: Optional[str] = None
+    student_id: Optional[int] = None
+    student_name: Optional[str] = None
+    phone_number: str
+    message: str
+    message_type: Optional[str] = None
+    status: str
+    sent_at: Optional[datetime] = None
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+
+class SendSMSRequest(BaseModel):
+    """Request to send SMS."""
+    phone_number: str
+    message: str
+    student_id: Optional[int] = None
+    message_type: Optional[str] = None
+
+
+class SendBulkSMSRequest(BaseModel):
+    """Request to send bulk SMS for absent students."""
+    attendance_date: date
+    class_id: Optional[int] = None
+    template_type: str = "attendance_absent"
+
+
+class SMSSendResponse(BaseModel):
+    """Response for SMS send action."""
+    success: bool
+    message: str
+    sms_log_id: Optional[int] = None
+
+
+class SMSTestRequest(BaseModel):
+    """Request to test SMS configuration."""
+    config_id: int
+    phone_number: str

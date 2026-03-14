@@ -20,7 +20,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [expandedMenus, setExpandedMenus] = useState<string[]>(['students', 'settings', 'examination']); // Expanded by default
+  const [expandedMenus, setExpandedMenus] = useState<string[]>(['students', 'settings', 'examination', 'attendance']); // Expanded by default
 
   const handleLogout = () => {
     logout();
@@ -57,6 +57,17 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       subItems: [
         { path: '/students', label: 'Student List', icon: '📋', roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/students/performance-report', label: 'Performance Report', icon: '📄', roles: ['super_admin', 'admin', 'teacher'] },
+      ]
+    },
+    { 
+      path: '', 
+      label: 'Attendance', 
+      icon: '✅', 
+      roles: ['super_admin', 'admin', 'teacher'],
+      subItems: [
+        { path: '/attendance/daily', label: 'Daily Attendance', icon: '📅', roles: ['super_admin', 'admin', 'teacher'] },
+        { path: '/attendance/devices', label: 'Devices', icon: '📱', roles: ['super_admin', 'admin'] },
+        { path: '/attendance/sms', label: 'SMS Settings', icon: '💬', roles: ['super_admin', 'admin'] },
       ]
     },
     { 

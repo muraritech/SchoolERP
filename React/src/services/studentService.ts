@@ -230,7 +230,7 @@ export interface PerformanceReport {
     admission_date?: string;
     photo_url?: string;
   };
-  attendance: {
+  attendance?: {
     from_date: string;
     to_date: string;
     total_working_days: number;
@@ -239,7 +239,7 @@ export interface PerformanceReport {
     days_leave: number;
     attendance_percentage: number;
   };
-  fees: {
+  fees?: {
     total_fee_amount: number;
     total_paid: number;
     total_pending: number;
@@ -252,7 +252,7 @@ export interface PerformanceReport {
       payment_date?: string;
     }[];
   };
-  exams: {
+  exams?: {
     exam_name: string;
     exam_date?: string;
     subjects: {

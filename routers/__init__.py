@@ -10,7 +10,10 @@ from routers import (
     academic_years,
     exam_types,
     examination_schedules,
-    marks_entry
+    marks_entry,
+    devices,
+    attendance,
+    sms
 )
 
 __all__ = [
@@ -24,5 +27,8 @@ __all__ = [
     'academic_years',
     'exam_types',
     'examination_schedules',
-    'marks_entry'
+    'marks_entry',
+    'devices',
+    'attendance',
+    'sms'
 ]

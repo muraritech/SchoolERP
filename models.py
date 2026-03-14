@@ -349,3 +349,114 @@ class StudentExamMark(Base):
     exam_type = relationship("ExamType")
     academic_year = relationship("AcademicYear")
     class_section = relationship("ClassSection")
+
+
+# ==================== ATTENDANCE DEVICE ====================
+class AttendanceDevice(Base):
+    """RFID/Face Recognition device model for attendance tracking."""
+    __tablename__ = "attendance_devices"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    device_name = Column(String(100), nullable=False)  # User-friendly device name
+    device_model = Column(String(50), nullable=True)  # e.g., "SA-AI06"
+    serial_number = Column(String(100), unique=True, nullable=True)  # e.g., "AY SF05 070038"
+    ip_address = Column(String(45), nullable=False)  # Device IP address
+    port = Column(Integer, default=6321)  # TCP/IP port (from device specs)
+    connection_type = Column(String(20), default="TCP/IP")  # TCP/IP, RS485, Wiegand
+    location = Column(String(200), nullable=True)  # Physical location (e.g., "Main Gate")
+    status = Column(String(20), default="disconnected")  # connected, disconnected, error
+    last_connected_at = Column(DateTime, nullable=True)
+    last_heartbeat_at = Column(DateTime, nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relationships
+    attendance_logs = relationship("AttendanceLog", back_populates="device", cascade="all, delete-orphan")
+
+
+# ==================== ATTENDANCE LOG ====================
+class AttendanceStatusEnum(str, enum.Enum):
+    """Attendance status enumeration."""
+    PRESENT = "present"
+    ABSENT = "absent"
+    LATE = "late"
+    HALF_DAY = "half_day"
+
+
+class AttendanceLog(Base):
+    """Daily attendance log for students."""
+    __tablename__ = "attendance_logs"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
+    device_id = Column(Integer, ForeignKey("attendance_devices.id"), nullable=True)
+    rfid_scanned = Column(String(50), nullable=True)  # RFID that was scanned
+    attendance_date = Column(Date, nullable=False, index=True)
+    check_in_time = Column(DateTime, nullable=True)
+    check_out_time = Column(DateTime, nullable=True)
+    status = Column(String(20), default="present")  # present, absent, late, half_day
+    is_manual_entry = Column(Boolean, default=False)  # If manually marked
+    remarks = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relationships
+    student = relationship("Student")
+    device = relationship("AttendanceDevice", back_populates="attendance_logs")
+
+
+# ==================== SMS CONFIGURATION ====================
+class SMSConfig(Base):
+    """SMS API configuration for sending notifications."""
+    __tablename__ = "sms_configurations"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    provider_name = Column(String(50), nullable=False)  # e.g., "Twilio", "MSG91", "Fast2SMS"
+    api_key = Column(String(255), nullable=False)
+    api_secret = Column(String(255), nullable=True)
+    sender_id = Column(String(50), nullable=True)  # Sender ID/Name
+    base_url = Column(String(255), nullable=True)  # API base URL
+    is_active = Column(Boolean, default=True)
+    is_default = Column(Boolean, default=False)  # Default SMS provider
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relationships
+    sms_logs = relationship("SMSLog", back_populates="config", cascade="all, delete-orphan")
+
+
+# ==================== SMS LOG ====================
+class SMSLog(Base):
+    """Log of sent SMS messages."""
+    __tablename__ = "sms_logs"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    config_id = Column(Integer, ForeignKey("sms_configurations.id"), nullable=True)
+    student_id = Column(Integer, ForeignKey("students.id"), nullable=True)
+    phone_number = Column(String(20), nullable=False)
+    message = Column(Text, nullable=False)
+    message_type = Column(String(50), nullable=True)  # attendance_absent, attendance_late, general
+    status = Column(String(20), default="pending")  # pending, sent, failed, delivered
+    provider_response = Column(Text, nullable=True)  # API response
+    sent_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    
+    # Relationships
+    config = relationship("SMSConfig", back_populates="sms_logs")
+    student = relationship("Student")
+
+
+# ==================== SMS TEMPLATE ====================
+class SMSTemplate(Base):
+    """SMS templates for different notification types."""
+    __tablename__ = "sms_templates"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False)  # Template name
+    template_type = Column(String(50), nullable=False)  # attendance_absent, attendance_late, etc.
+    message_template = Column(Text, nullable=False)  # Template with placeholders like {student_name}
+    is_active = Column(Boolean, default=True)
+    is_default = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

@@ -16,6 +16,9 @@ import AcademicYearPage from './pages/AcademicYear/AcademicYear';
 import ManageExams from './pages/ManageExams/ManageExams';
 import MapExams from './pages/MapExams/MapExams';
 import MarksEntry from './pages/MarksEntry/MarksEntry';
+import Devices from './pages/Devices/Devices';
+import DailyAttendance from './pages/DailyAttendance/DailyAttendance';
+import SMSSettings from './pages/SMSSettings/SMSSettings';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated, isLoading } = useAuth();
@@ -189,6 +192,30 @@ const AppRoutes = () => {
         element={
           <ProtectedRoute>
             <MarksEntry />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/attendance/daily"
+        element={
+          <ProtectedRoute>
+            <DailyAttendance />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/attendance/devices"
+        element={
+          <ProtectedRoute>
+            <Devices />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/attendance/sms"
+        element={
+          <ProtectedRoute>
+            <SMSSettings />
           </ProtectedRoute>
         }
       />
