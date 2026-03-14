@@ -82,11 +82,6 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         { path: '/settings/grades', label: 'Grades', icon: '🎯', roles: ['super_admin', 'admin'] },
       ]
     },
-    { path: '/fees', label: 'Fee Management', icon: '💰', roles: ['super_admin', 'admin', 'student', 'parent'] },
-    { path: '/exams', label: 'Marks & Grades', icon: '📝', roles: ['super_admin', 'admin', 'teacher', 'student', 'parent'] },
-    { path: '/teachers', label: 'Teachers', icon: '👨‍🏫', roles: ['super_admin', 'admin'] },
-    { path: '/attendance', label: 'Attendance', icon: '📋', roles: ['super_admin', 'admin', 'teacher', 'student', 'parent'] },
-    { path: '/users', label: 'User Management', icon: '👥', roles: ['super_admin'] },
   ];
 
   const userRole = (user as any)?.role || '';

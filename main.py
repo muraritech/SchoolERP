@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from database import engine, Base
-from routers import auth, subjects, teachers, fees, attendance, exams, students, class_names, sections, class_sections, grades, academic_years, exam_types, examination_schedules, marks_entry
+from routers import auth, subjects, students, class_names, sections, class_sections, grades, academic_years, exam_types, examination_schedules, marks_entry
 from config import settings
 
 # Create database tables on startup (with error handling)
@@ -41,11 +41,7 @@ app.add_middleware(
 # Include routers
 app.include_router(auth.router)
 app.include_router(subjects.router)
-app.include_router(teachers.router)
 app.include_router(students.router)
-app.include_router(fees.router)
-app.include_router(attendance.router)
-app.include_router(exams.router)
 app.include_router(class_names.router)
 app.include_router(sections.router)
 app.include_router(class_sections.router)

@@ -13,12 +13,6 @@ class RoleEnum(str, enum.Enum):
     STUDENT = "student"
     PARENT = "parent"
 
-class AttendanceStatusEnum(str, enum.Enum):
-    """Attendance status enumeration."""
-    PRESENT = "present"
-    ABSENT = "absent"
-    LEAVE = "leave"
-
 class GradeEnum(str, enum.Enum):
     """Grade enumeration as per CBSE/ICSE standards."""
     A_PLUS = "A+"
@@ -30,12 +24,6 @@ class GradeEnum(str, enum.Enum):
     D = "D"
     E = "E"
     F = "F"
-
-class FeeStatusEnum(str, enum.Enum):
-    """Fee payment status."""
-    PAID = "paid"
-    PENDING = "pending"
-    PARTIALLY_PAID = "partially_paid"
 
 class GenderEnum(str, enum.Enum):
     """Gender enumeration."""
@@ -84,7 +72,6 @@ class User(Base):
     
     # Relationships
     role = relationship("Role", back_populates="users")
-    teacher = relationship("Teacher", back_populates="user", uselist=False)
     student = relationship("Student", back_populates="user", uselist=False)
     parent = relationship("Parent", back_populates="user", uselist=False)
 
@@ -147,8 +134,6 @@ class Subject(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     # Relationships
-    teacher_subjects = relationship("TeacherSubject", back_populates="subject", cascade="all, delete-orphan")
-    exams = relationship("Exam", back_populates="subject", cascade="all, delete-orphan")
     class_section_subjects = relationship("SubjectClassSection", back_populates="subject", cascade="all, delete-orphan")
 
 
@@ -166,38 +151,6 @@ class SubjectClassSection(Base):
     subject = relationship("Subject", back_populates="class_section_subjects")
     class_section = relationship("ClassSection")
 
-class Teacher(Base):
-    """Teacher model with subject mapping."""
-    __tablename__ = "teachers"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), unique=True, nullable=False)
-    employee_id = Column(String(20), unique=True, nullable=False, index=True)
-    qualification = Column(String(100), nullable=False)
-    experience_years = Column(Integer, default=0)
-    specialization = Column(String(100), nullable=True)
-    is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
-    # Relationships
-    user = relationship("User", back_populates="teacher")
-    subjects = relationship("TeacherSubject", back_populates="teacher", cascade="all, delete-orphan")
-    classes = relationship("Class", back_populates="teacher")
-
-class TeacherSubject(Base):
-    """Association table for Teacher-Subject many-to-many relationship."""
-    __tablename__ = "teacher_subjects"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    teacher_id = Column(Integer, ForeignKey("teachers.id"), nullable=False)
-    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False)
-    assigned_at = Column(DateTime, default=datetime.utcnow)
-    
-    # Relationships
-    teacher = relationship("Teacher", back_populates="subjects")
-    subject = relationship("Subject", back_populates="teacher_subjects")
-
 class Class(Base):
     """Class model for organizing students."""
     __tablename__ = "classes"
@@ -206,13 +159,11 @@ class Class(Base):
     name = Column(String(100), nullable=False)  # Combined name e.g., "1 CLASS - A"
     class_name = Column(String(50), nullable=False, index=True)  # e.g., "1 CLASS", "2 CLASS"
     section_name = Column(String(20), nullable=False, index=True)  # e.g., "A", "B", "BB"
-    teacher_id = Column(Integer, ForeignKey("teachers.id"), nullable=True)
     capacity = Column(Integer, default=50)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     
     # Relationships
-    teacher = relationship("Teacher", back_populates="classes")
     students = relationship("Student", back_populates="class_info")
 
 # ==================== STUDENT & PARENT ====================
@@ -283,68 +234,6 @@ class Student(Base):
     user = relationship("User", back_populates="student")
     class_info = relationship("Class", back_populates="students")
     parent = relationship("Parent", back_populates="students")
-    fees = relationship("Fees", back_populates="student", cascade="all, delete-orphan")
-    attendance = relationship("Attendance", back_populates="student", cascade="all, delete-orphan")
-    exams = relationship("Exam", back_populates="student", cascade="all, delete-orphan")
-
-# ==================== FEES MANAGEMENT ====================
-class Fees(Base):
-    """Fees model for fee tracking."""
-    __tablename__ = "fees"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
-    amount = Column(Float, nullable=False)
-    status = Column(Enum(FeeStatusEnum), default=FeeStatusEnum.PENDING)
-    month = Column(String(20), nullable=False)  # e.g., "January-2024"
-    due_date = Column(Date, nullable=False)
-    payment_date = Column(Date, nullable=True)
-    notes = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
-    # Relationships
-    student = relationship("Student", back_populates="fees")
-
-# ==================== ATTENDANCE MANAGEMENT ====================
-class Attendance(Base):
-    """Attendance model for daily tracking."""
-    __tablename__ = "attendance"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
-    class_id = Column(Integer, ForeignKey("classes.id"), nullable=False)
-    attendance_date = Column(Date, nullable=False, index=True)
-    status = Column(Enum(AttendanceStatusEnum), nullable=False)
-    remarks = Column(String(255), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
-    # Relationships
-    student = relationship("Student", back_populates="attendance")
-    class_info = relationship("Class")
-
-# ==================== EXAM & MARKS ====================
-class Exam(Base):
-    """Exam model for exam records."""
-    __tablename__ = "exams"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
-    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False)
-    exam_name = Column(String(100), nullable=False)  # e.g., "Mid Term", "Final Term"
-    exam_date = Column(Date, nullable=False)
-    marks_obtained = Column(Float, nullable=False)
-    total_marks = Column(Float, default=100)
-    grade = Column(Enum(GradeEnum), nullable=True)
-    comments = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
-    # Relationships
-    student = relationship("Student", back_populates="exams")
-    subject = relationship("Subject", back_populates="exams")
-
 
 # ==================== GRADE CRITERIA ====================
 class GradeCriteria(Base):

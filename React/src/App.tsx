@@ -4,12 +4,7 @@ import Layout from './components/Layout';
 import Login from './pages/Login/Login';
 import Dashboard from './pages/Dashboard/Dashboard';
 import Students from './pages/Students/Students';
-import Fees from './pages/Fees/Fees';
-import Exams from './pages/Exams/Exams';
 import Subjects from './pages/Subjects/Subjects';
-import Teachers from './pages/Teachers/Teachers';
-import AttendancePage from './pages/Attendance/Attendance';
-import Users from './pages/Users/Users';
 import Unauthorized from './pages/Unauthorized/Unauthorized';
 import Classes from './pages/Classes/Classes';
 import ClassNames from './pages/ClassNames/ClassNames';
@@ -86,50 +81,10 @@ const AppRoutes = () => {
         }
       />
       <Route
-        path="/fees"
-        element={
-          <ProtectedRoute>
-            <Fees />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/exams"
-        element={
-          <ProtectedRoute>
-            <Exams />
-          </ProtectedRoute>
-        }
-      />
-      <Route
         path="/subjects"
         element={
           <ProtectedRoute>
             <Subjects />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/teachers"
-        element={
-          <ProtectedRoute>
-            <Teachers />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/attendance"
-        element={
-          <ProtectedRoute>
-            <AttendancePage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/users"
-        element={
-          <ProtectedRoute>
-            <Users />
           </ProtectedRoute>
         }
       />
