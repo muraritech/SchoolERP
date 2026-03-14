@@ -13,6 +13,8 @@ import {
   FaCommentDots, FaBookOpen, FaCalendarAlt, FaClipboardCheck,
   FaMapMarkerAlt, FaPencilAlt, FaPoll, FaSchool, FaBullseye,
   FaTachometerAlt, FaUserShield, FaSignOutAlt, FaCog,
+  FaMoneyBillWave, FaFileInvoiceDollar, FaReceipt, FaHandHoldingUsd,
+  FaCreditCard,
 } from 'react-icons/fa';
 import { IconType } from 'react-icons';
 
@@ -142,11 +144,22 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       ]
     },
     {
+      path: '', label: 'Fee Management', icon: FaMoneyBillWave,
+      roles: ['super_admin', 'admin'],
+      subItems: [
+        { path: '/fees/structure', label: 'Fee Structure', icon: FaFileInvoiceDollar, roles: ['super_admin', 'admin'] },
+        { path: '/fees/payment', label: 'Fee Payment', icon: FaHandHoldingUsd, roles: ['super_admin', 'admin'] },
+        { path: '/fees/summary', label: 'Fee Summary', icon: FaReceipt, roles: ['super_admin', 'admin'] },
+      ]
+    },
+    {
       path: '', label: 'Settings', icon: FaCog,
       roles: ['super_admin', 'admin'],
       subItems: [
         { path: '/settings/classes', label: 'Classes & Sections', icon: FaSchool, roles: ['super_admin', 'admin'] },
         { path: '/settings/grades', label: 'Grades', icon: FaBullseye, roles: ['super_admin', 'admin'] },
+        { path: '/settings/role-access', label: 'Role Access', icon: FaUserShield, roles: ['super_admin', 'admin'] },
+        { path: '/settings/payment-gateway', label: 'Payment Gateway', icon: FaCreditCard, roles: ['super_admin', 'admin'] },
       ]
     },
   ];

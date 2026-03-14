@@ -235,6 +235,7 @@ export interface PerformanceReport {
     address?: string;
     admission_date?: string;
     photo_thumbnail?: string;
+    photo_data?: string;
   };
   attendance?: {
     from_date: string;

@@ -462,3 +462,84 @@ class SMSTemplate(Base):
     is_default = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+# ==================== USER MENU ACCESS ====================
+class UserMenuAccess(Base):
+    """Per-user menu access control. If no records exist for a user, role-based defaults apply."""
+    __tablename__ = "user_menu_access"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    menu_path = Column(String(200), nullable=False)  # e.g. "/dashboard", "/students", "/examination/results"
+    is_allowed = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relationships
+    user = relationship("User")
+
+
+# ==================== FEE MANAGEMENT ====================
+class FeeStructure(Base):
+    """Fee structure defining fee components for each class per academic year."""
+    __tablename__ = "fee_structures"
+
+    id = Column(Integer, primary_key=True, index=True)
+    academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=False)
+    class_name_id = Column(Integer, ForeignKey("class_names.id"), nullable=False)
+    fee_type = Column(String(100), nullable=False)  # e.g., "Tuition Fee", "Lab Fee", "Transport Fee"
+    amount = Column(Float, nullable=False)
+    frequency = Column(String(30), default="yearly")  # yearly, half_yearly, quarterly, monthly, one_time
+    description = Column(String(255), nullable=True)
+    is_mandatory = Column(Boolean, default=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # Relationships
+    academic_year = relationship("AcademicYear")
+    class_name = relationship("ClassName")
+
+
+class FeePayment(Base):
+    """Records of fee payments made by students."""
+    __tablename__ = "fee_payments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
+    academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=False)
+    fee_structure_id = Column(Integer, ForeignKey("fee_structures.id"), nullable=True)
+    amount_paid = Column(Float, nullable=False)
+    payment_date = Column(DateTime, default=datetime.utcnow)
+    payment_method = Column(String(50), nullable=False)  # cash, razorpay, bank_transfer, cheque
+    transaction_id = Column(String(255), nullable=True, index=True)  # Razorpay payment_id or cheque no.
+    razorpay_order_id = Column(String(255), nullable=True, index=True)
+    razorpay_signature = Column(String(512), nullable=True)
+    receipt_number = Column(String(50), nullable=True, index=True)
+    status = Column(String(30), default="completed")  # completed, pending, failed, refunded
+    remarks = Column(String(255), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # Relationships
+    student = relationship("Student")
+    academic_year = relationship("AcademicYear")
+    fee_structure = relationship("FeeStructure")
+    created_by_user = relationship("User", foreign_keys=[created_by])
+
+
+class PaymentGatewayConfig(Base):
+    """Payment gateway configuration (Razorpay etc.)."""
+    __tablename__ = "payment_gateway_configs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    provider = Column(String(50), nullable=False, default="razorpay")  # razorpay, paytm, etc.
+    key_id = Column(String(255), nullable=False)
+    key_secret = Column(String(255), nullable=False)
+    webhook_secret = Column(String(255), nullable=True)
+    is_test_mode = Column(Boolean, default=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

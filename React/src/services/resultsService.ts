@@ -35,6 +35,7 @@ export interface ReportCard {
   admission_number: string;
   father_name: string;
   photo_thumbnail: string | null;
+  photo_data: string | null;
   class_name: string;
   section_name: string;
   subject_marks: SubjectMark[];

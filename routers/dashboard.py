@@ -6,7 +6,8 @@ from datetime import date, datetime, timedelta
 from database import get_db
 from models import (
     Student, Class, User, Role, AcademicYear, ClassSection, ClassName, Section,
-    AttendanceLog, Subject, ExamType, StudentExamMark, SubjectClassSection
+    AttendanceLog, Subject, ExamType, StudentExamMark, SubjectClassSection,
+    FeePayment, FeeStructure
 )
 from auth import get_current_user
 
@@ -166,6 +167,45 @@ async def get_dashboard_stats(
         for s in recent_students
     ]
 
+    # ==================== FEE STATS ====================
+    fee_collected_today = 0
+    fee_collected_year = 0
+    fee_total_expected = 0
+    try:
+        # Collected today
+        fee_collected_today = db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0)).filter(
+            FeePayment.status == "completed",
+            FeePayment.payment_date >= datetime.combine(today, datetime.min.time()),
+            FeePayment.payment_date < datetime.combine(today + timedelta(days=1), datetime.min.time()),
+        ).scalar() or 0
+
+        # Collected this academic year
+        if current_academic_year:
+            fee_collected_year = db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0)).filter(
+                FeePayment.status == "completed",
+                FeePayment.academic_year_id == current_academic_year.id,
+            ).scalar() or 0
+
+            # Total expected
+            structures = db.query(FeeStructure).filter(
+                FeeStructure.academic_year_id == current_academic_year.id,
+                FeeStructure.is_active == True,
+            ).all()
+            for s in structures:
+                cn = db.query(ClassName.name).filter(ClassName.id == s.class_name_id).scalar()
+                if cn:
+                    sc = db.query(func.count(Student.id)).join(
+                        Class, Student.class_id == Class.id
+                    ).filter(
+                        Student.is_active == True,
+                        Class.class_name.ilike(f"%{cn}%")
+                    ).scalar() or 0
+                    fee_total_expected += s.amount * sc
+    except Exception:
+        pass  # Fail silently for dashboard
+
+    fee_pending = max(0, fee_total_expected - fee_collected_year)
+
     return {
         "students": {
             "total": total_students,
@@ -197,10 +237,10 @@ async def get_dashboard_stats(
             "trend": attendance_trend
         },
         "fees": {
-            "collected_today": 0,
-            "collected_this_year": 0,
-            "pending_this_year": 0,
-            "total_expected": 0
+            "collected_today": float(fee_collected_today),
+            "collected_this_year": float(fee_collected_year),
+            "pending_this_year": float(fee_pending),
+            "total_expected": float(fee_total_expected)
         },
         "charts": {
             "class_wise_students": class_wise_students,

@@ -119,38 +119,57 @@ const PerformanceReport: React.FC = () => {
           {/* Student Details */}
           <div className="mb-6">
             <h3 className="text-lg font-semibold text-indigo-800 border-b border-indigo-200 pb-1 mb-3">Student Information</h3>
-            <div className="grid grid-cols-2 gap-4 text-sm">
-              <div className="flex">
-                <span className="font-medium w-40">Name:</span>
-                <span>{reportData.student.full_name}</span>
+            <div className="flex gap-6">
+              {/* Photo */}
+              <div className="flex-shrink-0">
+                {(reportData.student.photo_data || reportData.student.photo_thumbnail) ? (
+                  <img
+                    src={reportData.student.photo_data || reportData.student.photo_thumbnail}
+                    alt={reportData.student.full_name}
+                    className="h-24 w-20 object-cover rounded-lg border-2 border-indigo-200 shadow-sm"
+                  />
+                ) : (
+                  <div className="h-24 w-20 bg-gradient-to-br from-indigo-100 to-purple-100 rounded-lg border-2 border-indigo-200 flex items-center justify-center">
+                    <span className="text-2xl font-bold text-indigo-400">
+                      {reportData.student.full_name.charAt(0)}
+                    </span>
+                  </div>
+                )}
               </div>
-              <div className="flex">
-                <span className="font-medium w-40">Admission No:</span>
-                <span>{reportData.student.admission_number}</span>
-              </div>
-              <div className="flex">
-                <span className="font-medium w-40">Class:</span>
-                <span>{reportData.student.class_name} - {reportData.student.section_name}</span>
-              </div>
-              <div className="flex">
-                <span className="font-medium w-40">Date of Birth:</span>
-                <span>{reportData.student.date_of_birth || 'N/A'}</span>
-              </div>
-              <div className="flex">
-                <span className="font-medium w-40">Father/Guardian:</span>
-                <span>{reportData.student.father_guardian_name || 'N/A'}</span>
-              </div>
-              <div className="flex">
-                <span className="font-medium w-40">Mother:</span>
-                <span>{reportData.student.mother_name || 'N/A'}</span>
-              </div>
-              <div className="flex">
-                <span className="font-medium w-40">Contact:</span>
-                <span>{reportData.student.mobile_number || 'N/A'}</span>
-              </div>
-              <div className="flex">
-                <span className="font-medium w-40">Admission Date:</span>
-                <span>{reportData.student.admission_date || 'N/A'}</span>
+              {/* Details */}
+              <div className="flex-1 grid grid-cols-2 gap-4 text-sm">
+                <div className="flex">
+                  <span className="font-medium w-40">Name:</span>
+                  <span>{reportData.student.full_name}</span>
+                </div>
+                <div className="flex">
+                  <span className="font-medium w-40">Admission No:</span>
+                  <span>{reportData.student.admission_number}</span>
+                </div>
+                <div className="flex">
+                  <span className="font-medium w-40">Class:</span>
+                  <span>{reportData.student.class_name} - {reportData.student.section_name}</span>
+                </div>
+                <div className="flex">
+                  <span className="font-medium w-40">Date of Birth:</span>
+                  <span>{reportData.student.date_of_birth || 'N/A'}</span>
+                </div>
+                <div className="flex">
+                  <span className="font-medium w-40">Father/Guardian:</span>
+                  <span>{reportData.student.father_guardian_name || 'N/A'}</span>
+                </div>
+                <div className="flex">
+                  <span className="font-medium w-40">Mother:</span>
+                  <span>{reportData.student.mother_name || 'N/A'}</span>
+                </div>
+                <div className="flex">
+                  <span className="font-medium w-40">Contact:</span>
+                  <span>{reportData.student.mobile_number || 'N/A'}</span>
+                </div>
+                <div className="flex">
+                  <span className="font-medium w-40">Admission Date:</span>
+                  <span>{reportData.student.admission_date || 'N/A'}</span>
+                </div>
               </div>
             </div>
           </div>

@@ -20,6 +20,11 @@ import Devices from './pages/Devices/Devices';
 import AttendanceSummary from './pages/AttendanceSummary/AttendanceSummary';
 import SMSSettings from './pages/SMSSettings/SMSSettings';
 import Results from './pages/Results/Results';
+import RoleAccess from './pages/Settings/RoleAccess';
+import FeeStructurePage from './pages/FeeManagement/FeeStructure';
+import FeePaymentPage from './pages/FeeManagement/FeePayment';
+import FeeSummaryPage from './pages/FeeManagement/FeeSummary';
+import PaymentGatewaySettings from './pages/Settings/PaymentGateway';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated, isLoading } = useAuth();
@@ -225,6 +230,46 @@ const AppRoutes = () => {
         element={
           <ProtectedRoute>
             <SMSSettings />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/role-access"
+        element={
+          <ProtectedRoute>
+            <RoleAccess />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/fees/structure"
+        element={
+          <ProtectedRoute>
+            <FeeStructurePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/fees/payment"
+        element={
+          <ProtectedRoute>
+            <FeePaymentPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/fees/summary"
+        element={
+          <ProtectedRoute>
+            <FeeSummaryPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/payment-gateway"
+        element={
+          <ProtectedRoute>
+            <PaymentGatewaySettings />
           </ProtectedRoute>
         }
       />

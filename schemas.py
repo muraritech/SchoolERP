@@ -1044,3 +1044,167 @@ class SMSTestRequest(BaseModel):
     """Request to test SMS configuration."""
     config_id: int
     phone_number: str
+
+
+# ==================== FEE STRUCTURE SCHEMAS ====================
+class FeeStructureBase(BaseModel):
+    """Base fee structure schema."""
+    academic_year_id: int
+    class_name_id: int
+    fee_type: str
+    amount: float
+    frequency: str = "yearly"
+    description: Optional[str] = None
+    is_mandatory: bool = True
+
+
+class FeeStructureCreate(FeeStructureBase):
+    """Fee structure creation schema."""
+    pass
+
+
+class FeeStructureUpdate(BaseModel):
+    """Fee structure update schema."""
+    fee_type: Optional[str] = None
+    amount: Optional[float] = None
+    frequency: Optional[str] = None
+    description: Optional[str] = None
+    is_mandatory: Optional[bool] = None
+    is_active: Optional[bool] = None
+
+
+class FeeStructureResponse(FeeStructureBase):
+    """Fee structure response schema."""
+    id: int
+    is_active: bool
+    academic_year_name: Optional[str] = None
+    class_name: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class FeeStructureBulkCreate(BaseModel):
+    """Create fee structures for a class in bulk."""
+    academic_year_id: int
+    class_name_id: int
+    items: List[dict]  # [{"fee_type": "Tuition", "amount": 5000, "frequency": "monthly", ...}]
+
+
+# ==================== FEE PAYMENT SCHEMAS ====================
+class FeePaymentCreate(BaseModel):
+    """Fee payment creation (manual/cash)."""
+    student_id: int
+    academic_year_id: int
+    fee_structure_id: Optional[int] = None
+    amount_paid: float
+    payment_method: str = "cash"
+    transaction_id: Optional[str] = None
+    receipt_number: Optional[str] = None
+    remarks: Optional[str] = None
+
+
+class FeePaymentResponse(BaseModel):
+    """Fee payment response schema."""
+    id: int
+    student_id: int
+    student_name: Optional[str] = None
+    admission_number: Optional[str] = None
+    academic_year_id: int
+    academic_year_name: Optional[str] = None
+    fee_structure_id: Optional[int] = None
+    fee_type: Optional[str] = None
+    amount_paid: float
+    payment_date: datetime
+    payment_method: str
+    transaction_id: Optional[str] = None
+    razorpay_order_id: Optional[str] = None
+    receipt_number: Optional[str] = None
+    status: str
+    remarks: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class StudentFeeSummary(BaseModel):
+    """Fee summary for a single student."""
+    student_id: int
+    student_name: str
+    admission_number: str
+    class_name: Optional[str] = None
+    total_fee: float
+    total_paid: float
+    total_due: float
+    last_payment_date: Optional[datetime] = None
+    fee_breakdown: List[dict] = []  # [{fee_type, amount, paid, due}]
+
+
+class RazorpayOrderCreate(BaseModel):
+    """Create a Razorpay order."""
+    student_id: int
+    academic_year_id: int
+    amount: float
+    fee_structure_id: Optional[int] = None
+    remarks: Optional[str] = None
+
+
+class RazorpayOrderResponse(BaseModel):
+    """Razorpay order creation response."""
+    order_id: str
+    amount: int  # in paise
+    currency: str
+    key_id: str
+    student_name: str
+    student_email: Optional[str] = None
+    student_phone: Optional[str] = None
+    receipt: str
+
+
+class RazorpayVerifyPayment(BaseModel):
+    """Verify a Razorpay payment."""
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
+    student_id: int
+    academic_year_id: int
+    amount: float
+    fee_structure_id: Optional[int] = None
+    remarks: Optional[str] = None
+
+
+# ==================== PAYMENT GATEWAY CONFIG SCHEMAS ====================
+class PaymentGatewayConfigCreate(BaseModel):
+    """Payment gateway config creation."""
+    provider: str = "razorpay"
+    key_id: str
+    key_secret: str
+    webhook_secret: Optional[str] = None
+    is_test_mode: bool = True
+
+
+class PaymentGatewayConfigUpdate(BaseModel):
+    """Payment gateway config update."""
+    provider: Optional[str] = None
+    key_id: Optional[str] = None
+    key_secret: Optional[str] = None
+    webhook_secret: Optional[str] = None
+    is_test_mode: Optional[bool] = None
+    is_active: Optional[bool] = None
+
+
+class PaymentGatewayConfigResponse(BaseModel):
+    """Payment gateway config response (masks secrets)."""
+    id: int
+    provider: str
+    key_id_masked: str
+    is_test_mode: bool
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True

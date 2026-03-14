@@ -351,41 +351,85 @@ const MarksEntry: React.FC = () => {
 
       {/* Marks Entry Grid */}
       {gridData && (
-        <div className="bg-white rounded-lg shadow">
+        <div className="bg-white rounded-lg shadow relative">
           {/* Teal top bar */}
           <div className="h-1 bg-teal-500 rounded-t-lg"></div>
-          
-          {/* Title Bar */}
-          <div className="bg-gray-100 px-4 py-3 border-b border-gray-200 flex justify-between items-center">
-            <h2 className="text-lg font-normal text-gray-600 tracking-wide">
-              LIST OF MARKS ENTRY
-            </h2>
-            <button
-              onClick={handleUpdateMarks}
-              disabled={saving}
-              className="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded text-sm font-medium disabled:opacity-50"
-            >
-              {saving ? 'Updating...' : 'Update Marks'}
+          {/* Quick Fill Actions */}
+          <div className="flex gap-2 px-4 py-2 border-b border-gray-200 bg-gray-50 sticky top-0 z-10">
+            <button className="bg-green-500 hover:bg-green-600 text-white px-3 py-1 rounded text-xs font-medium" onClick={() => {
+              // Fill all as present (empty)
+              const updated = { ...marksInput };
+              gridData.students.forEach(student => {
+                gridData.subjects.forEach(subject => {
+                  const key = `${student.student_id}_${subject.subject_id}`;
+                  if (updated[key] === 'AB') updated[key] = '';
+                });
+              });
+              setMarksInput(updated);
+            }}>Fill All Present</button>
+            <button className="bg-red-500 hover:bg-red-600 text-white px-3 py-1 rounded text-xs font-medium" onClick={() => {
+              // Fill all as absent
+              const updated = { ...marksInput };
+              gridData.students.forEach(student => {
+                gridData.subjects.forEach(subject => {
+                  const key = `${student.student_id}_${subject.subject_id}`;
+                  updated[key] = 'AB';
+                });
+              });
+              setMarksInput(updated);
+            }}>Fill All Absent</button>
+            <button className="bg-gray-400 hover:bg-gray-500 text-white px-3 py-1 rounded text-xs font-medium" onClick={() => {
+              // Clear all
+              const updated = { ...marksInput };
+              gridData.students.forEach(student => {
+                gridData.subjects.forEach(subject => {
+                  const key = `${student.student_id}_${subject.subject_id}`;
+                  updated[key] = '';
+                });
+              });
+              setMarksInput(updated);
+            }}>Clear All</button>
+            <button className="bg-orange-600 hover:bg-orange-700 text-white px-3 py-1 rounded text-xs font-medium" onClick={handleUpdateMarks} disabled={saving}>
+              {saving ? 'Updating All...' : 'Update All Marks'}
             </button>
           </div>
-
+          {/* Summary Feedback */}
+          <div className="px-4 py-2 border-b border-gray-200 bg-gray-50">
+            <span className="text-xs text-gray-600">Missing marks: {
+              gridData.students.reduce((count, student) => {
+                return count + gridData.subjects.filter(subject => {
+                  const key = `${student.student_id}_${subject.subject_id}`;
+                  return !marksInput[key] || marksInput[key] === '';
+                }).length;
+              }, 0)
+            } | Invalid marks: {
+              gridData.students.reduce((count, student) => {
+                return count + gridData.subjects.filter(subject => {
+                  const key = `${student.student_id}_${subject.subject_id}`;
+                  const value = marksInput[key] || '';
+                  return value !== '' && value !== 'AB' && (parseFloat(value) < subject.min_marks || parseFloat(value) > subject.max_marks);
+                }).length;
+              }, 0)
+            }</span>
+          </div>
           {/* Table */}
           <div className="overflow-x-auto">
             <table className="min-w-full">
-              <thead>
-                {/* Subject Headers with Min/Max */}
+              <thead className="sticky top-[56px] z-10 bg-gray-50">
                 <tr className="bg-gray-50">
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-700 border-b" rowSpan={2}>
-                    Student Name
-                  </th>
+                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-700 border-b sticky left-0 bg-gray-50">Student Name</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-700 border-b sticky left-32 bg-gray-50">Admission No</th>
                   {gridData.subjects.map(subject => (
                     <th key={subject.subject_id} className="px-4 py-1 text-center text-xs text-gray-500 border-b">
                       <div>Min : {subject.min_marks}</div>
                       <div>and Max: {subject.max_marks}</div>
                     </th>
                   ))}
+                  <th className="px-4 py-2 text-center text-sm font-medium text-gray-700 border-b" rowSpan={2}>Action</th>
                 </tr>
                 <tr className="border-b border-gray-200">
+                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-700 border-b sticky left-0 bg-gray-50"></th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-700 border-b sticky left-32 bg-gray-50"></th>
                   {gridData.subjects.map(subject => (
                     <th key={`name-${subject.subject_id}`} className="px-4 py-2 text-center text-sm font-medium text-gray-700">
                       {subject.subject_name}
@@ -396,36 +440,109 @@ const MarksEntry: React.FC = () => {
               <tbody>
                 {gridData.students.length === 0 ? (
                   <tr>
-                    <td colSpan={gridData.subjects.length + 1} className="px-4 py-8 text-center text-gray-500">
+                    <td colSpan={gridData.subjects.length + 3} className="px-4 py-8 text-center text-gray-500">
                       No students found in this class section.
                     </td>
                   </tr>
                 ) : (
                   gridData.students.map((student, index) => (
                     <tr key={student.student_id} className={index % 2 === 1 ? 'bg-gray-50' : 'bg-white'}>
-                      <td className="px-4 py-3 text-sm text-indigo-600">
+                      <td className="px-4 py-3 text-sm text-indigo-600 sticky left-0 bg-white">
                         {student.student_name}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-gray-500 sticky left-32 bg-white">
+                        {student.admission_number}
                       </td>
                       {gridData.subjects.map(subject => {
                         const key = `${student.student_id}_${subject.subject_id}`;
                         const value = marksInput[key] || '';
                         const isInvalid = value !== '' && value !== 'AB' && 
                           (parseFloat(value) < subject.min_marks || parseFloat(value) > subject.max_marks);
-                        
                         return (
                           <td key={subject.subject_id} className="px-4 py-2 text-center">
                             <input
                               type="text"
                               value={value}
                               onChange={(e) => handleMarkChange(student.student_id, subject.subject_id, e.target.value)}
-                              className={`w-16 px-2 py-1 border rounded text-center text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 ${
+                              className={`w-20 px-2 py-1 border rounded text-center text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
                                 isInvalid ? 'border-red-500 bg-red-50' : 'border-gray-300'
                               } ${value === 'AB' ? 'text-red-500' : ''}`}
                               placeholder=""
+                              tabIndex={index * gridData.subjects.length}
                             />
                           </td>
                         );
                       })}
+                      <td className="px-4 py-2 text-center">
+                        <button
+                          className="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded text-sm font-medium disabled:opacity-50"
+                          disabled={saving}
+                          onClick={async () => {
+                            // Only update this student's marks
+                            if (!gridData) return;
+                            try {
+                              setSaving(true);
+                              setError('');
+                              setSuccess('');
+                              const subjects = gridData.subjects.map(subject => {
+                                const key = `${student.student_id}_${subject.subject_id}`;
+                                const value = marksInput[key] || '';
+                                if (value === 'AB') {
+                                  return {
+                                    subject_id: subject.subject_id,
+                                    subject_name: subject.subject_name,
+                                    max_marks: subject.max_marks,
+                                    min_marks: subject.min_marks,
+                                    marks: [{
+                                      student_id: student.student_id,
+                                      marks_obtained: null,
+                                      is_absent: true
+                                    }]
+                                  };
+                                } else if (value !== '') {
+                                  return {
+                                    subject_id: subject.subject_id,
+                                    subject_name: subject.subject_name,
+                                    max_marks: subject.max_marks,
+                                    min_marks: subject.min_marks,
+                                    marks: [{
+                                      student_id: student.student_id,
+                                      marks_obtained: parseFloat(value),
+                                      is_absent: false
+                                    }]
+                                  };
+                                } else {
+                                  return {
+                                    subject_id: subject.subject_id,
+                                    subject_name: subject.subject_name,
+                                    max_marks: subject.max_marks,
+                                    min_marks: subject.min_marks,
+                                    marks: [{
+                                      student_id: student.student_id,
+                                      marks_obtained: null,
+                                      is_absent: false
+                                    }]
+                                  };
+                                }
+                              });
+                              const request = {
+                                exam_type_id: gridData.exam_type_id,
+                                academic_year_id: gridData.academic_year_id,
+                                class_section_id: gridData.class_section_id,
+                                subjects
+                              };
+                              const result = await marksEntryService.updateMarks(request);
+                              setSuccess(`Marks updated for ${student.student_name}! (${result.created} created, ${result.updated} updated)`);
+                            } catch (err: any) {
+                              setError(err.response?.data?.detail || 'Failed to update marks');
+                            } finally {
+                              setSaving(false);
+                            }
+                          }}
+                        >
+                          {saving ? 'Updating...' : 'Update Marks'}
+                        </button>
+                      </td>
                     </tr>
                   ))
                 )}

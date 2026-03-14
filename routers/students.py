@@ -776,7 +776,8 @@ async def get_student_performance_report(
             "mobile_number": student.mobile_number,
             "address": student.address,
             "admission_date": str(student.admission_date) if student.admission_date else None,
-            "photo_thumbnail": student.photo_thumbnail
+            "photo_thumbnail": student.photo_thumbnail,
+            "photo_data": student.photo_data
         },
         "attendance": {
             "from_date": str(year_start),

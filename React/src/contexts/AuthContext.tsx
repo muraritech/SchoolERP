@@ -1,13 +1,16 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import authService, { User } from '../services/authService';
+import roleAccessService from '../services/roleAccessService';
 
 interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  menuAccess: string[] | null; // null = no restrictions (role defaults), array = allowed paths
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
   register: (data: any) => Promise<void>;
+  refreshMenuAccess: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -27,12 +30,35 @@ interface AuthProviderProps {
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [menuAccess, setMenuAccess] = useState<string[] | null>(null);
+
+  const fetchMenuAccess = async () => {
+    try {
+      const token = localStorage.getItem('access_token');
+      if (!token) return;
+      const data = await roleAccessService.getMyAccess();
+      setMenuAccess(data.allowed_paths);
+      localStorage.setItem('menu_access', JSON.stringify(data.allowed_paths));
+    } catch {
+      // If fetch fails, use no restrictions
+      setMenuAccess(null);
+    }
+  };
 
   useEffect(() => {
     // Check if user is already logged in
     const storedUser = localStorage.getItem('user');
     if (storedUser) {
       setUser(JSON.parse(storedUser));
+      // Restore cached menu access
+      const cachedAccess = localStorage.getItem('menu_access');
+      if (cachedAccess) {
+        try {
+          setMenuAccess(JSON.parse(cachedAccess));
+        } catch { /* ignore */ }
+      }
+      // Refresh from server in background
+      fetchMenuAccess();
     }
     setIsLoading(false);
   }, []);
@@ -65,11 +91,16 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     
     localStorage.setItem('user', JSON.stringify(userData));
     setUser(userData);
+
+    // Fetch menu access after login
+    await fetchMenuAccess();
   };
 
   const logout = () => {
     authService.logout();
+    localStorage.removeItem('menu_access');
     setUser(null);
+    setMenuAccess(null);
   };
 
   const register = async (data: any) => {
