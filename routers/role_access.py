@@ -55,6 +55,7 @@ ALL_MENU_PATHS = [
     {"path": "/settings/role-access", "label": "Role Access", "parent": "Settings"},
     {"path": "/settings/payment-gateway", "label": "Payment Gateway", "parent": "Settings"},
     {"path": "/settings/sms", "label": "SMS Settings", "parent": "Settings"},
+    {"path": "/settings/whatsapp", "label": "WhatsApp Settings", "parent": "Settings"},
     {"path": "/settings/users", "label": "User Management", "parent": "Settings"},
 ]
 

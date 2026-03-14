@@ -26,6 +26,7 @@ import FeePaymentPage from './pages/FeeManagement/FeePayment';
 import FeeSummaryPage from './pages/FeeManagement/FeeSummary';
 import PaymentGatewaySettings from './pages/Settings/PaymentGateway';
 import UserManagement from './pages/Settings/UserManagement';
+import WhatsAppSettings from './pages/WhatsAppSettings/WhatsAppSettings';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated, isLoading } = useAuth();
@@ -279,6 +280,14 @@ const AppRoutes = () => {
         element={
           <ProtectedRoute>
             <UserManagement />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/whatsapp"
+        element={
+          <ProtectedRoute>
+            <WhatsAppSettings />
           </ProtectedRoute>
         }
       />

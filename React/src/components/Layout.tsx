@@ -160,6 +160,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         { path: '/settings/role-access', label: 'Role Access', icon: FaUserShield, roles: ['super_admin', 'admin'] },
         { path: '/settings/payment-gateway', label: 'Payment Gateway', icon: FaCreditCard, roles: ['super_admin', 'admin'] },
         { path: '/settings/sms', label: 'SMS Settings', icon: FaCommentDots, roles: ['super_admin', 'admin'] },
+        { path: '/settings/whatsapp', label: 'WhatsApp Settings', icon: FaCommentDots, roles: ['super_admin', 'admin'] },
         { path: '/settings/users', label: 'User Management', icon: FaUsers, roles: ['super_admin'] },
       ]
     },
