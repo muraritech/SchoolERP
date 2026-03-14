@@ -25,6 +25,7 @@ import FeeStructurePage from './pages/FeeManagement/FeeStructure';
 import FeePaymentPage from './pages/FeeManagement/FeePayment';
 import FeeSummaryPage from './pages/FeeManagement/FeeSummary';
 import PaymentGatewaySettings from './pages/Settings/PaymentGateway';
+import UserManagement from './pages/Settings/UserManagement';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated, isLoading } = useAuth();
@@ -226,7 +227,7 @@ const AppRoutes = () => {
         }
       />
       <Route
-        path="/attendance/sms"
+        path="/settings/sms"
         element={
           <ProtectedRoute>
             <SMSSettings />
@@ -270,6 +271,14 @@ const AppRoutes = () => {
         element={
           <ProtectedRoute>
             <PaymentGatewaySettings />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/users"
+        element={
+          <ProtectedRoute>
+            <UserManagement />
           </ProtectedRoute>
         }
       />

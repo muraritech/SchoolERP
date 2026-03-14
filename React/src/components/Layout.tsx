@@ -12,7 +12,7 @@ import {
   FaGraduationCap, FaClipboardList, FaChartBar, FaMobileAlt,
   FaCommentDots, FaBookOpen, FaCalendarAlt, FaClipboardCheck,
   FaMapMarkerAlt, FaPencilAlt, FaPoll, FaSchool, FaBullseye,
-  FaTachometerAlt, FaUserShield, FaSignOutAlt, FaCog,
+  FaTachometerAlt, FaUserShield, FaSignOutAlt, FaCog, FaUsers,
   FaMoneyBillWave, FaFileInvoiceDollar, FaReceipt, FaHandHoldingUsd,
   FaCreditCard,
 } from 'react-icons/fa';
@@ -128,7 +128,6 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       subItems: [
         { path: '/attendance/summary', label: 'Attendance Summary', icon: FaPoll, roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/attendance/devices', label: 'Devices', icon: FaMobileAlt, roles: ['super_admin', 'admin'] },
-        { path: '/attendance/sms', label: 'SMS Settings', icon: FaCommentDots, roles: ['super_admin', 'admin'] },
       ]
     },
     {
@@ -160,6 +159,8 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         { path: '/settings/grades', label: 'Grades', icon: FaBullseye, roles: ['super_admin', 'admin'] },
         { path: '/settings/role-access', label: 'Role Access', icon: FaUserShield, roles: ['super_admin', 'admin'] },
         { path: '/settings/payment-gateway', label: 'Payment Gateway', icon: FaCreditCard, roles: ['super_admin', 'admin'] },
+        { path: '/settings/sms', label: 'SMS Settings', icon: FaCommentDots, roles: ['super_admin', 'admin'] },
+        { path: '/settings/users', label: 'User Management', icon: FaUsers, roles: ['super_admin'] },
       ]
     },
   ];

@@ -55,6 +55,17 @@ export interface StudentFeeSummary {
   }[];
 }
 
+export interface PaginatedFeeSummaryResponse {
+  items: StudentFeeSummary[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  total_fee: number;
+  total_paid: number;
+  total_due: number;
+}
+
 export interface RazorpayOrderResponse {
   order_id: string;
   amount: number;
@@ -138,11 +149,20 @@ const feeService = {
   },
 
   // Fee Summary
-  getFeeSummary: async (academicYearId?: number, classNameId?: number): Promise<StudentFeeSummary[]> => {
+  getFeeSummary: async (
+    academicYearId?: number,
+    classNameId?: number,
+    page: number = 1,
+    pageSize: number = 10,
+    search?: string,
+  ): Promise<PaginatedFeeSummaryResponse> => {
     const params = new URLSearchParams();
     if (academicYearId) params.append('academic_year_id', String(academicYearId));
     if (classNameId) params.append('class_name_id', String(classNameId));
-    const res = await api.get<StudentFeeSummary[]>(`/fees/summary?${params}`);
+    params.append('page', String(page));
+    params.append('page_size', String(pageSize));
+    if (search) params.append('search', search);
+    const res = await api.get<PaginatedFeeSummaryResponse>(`/fees/summary?${params}`);
     return res.data;
   },
 

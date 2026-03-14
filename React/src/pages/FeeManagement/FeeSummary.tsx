@@ -15,6 +15,17 @@ const FeeSummaryPage: React.FC = () => {
   const [selectedClassId, setSelectedClassId] = useState<number | null>(null);
   const [searchText, setSearchText] = useState('');
 
+  // Pagination
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalRecords, setTotalRecords] = useState(0);
+  const PAGE_SIZE = 10;
+
+  // Aggregate totals (across ALL records, not just current page)
+  const [totalFee, setTotalFee] = useState(0);
+  const [totalPaid, setTotalPaid] = useState(0);
+  const [totalDue, setTotalDue] = useState(0);
+
   // Detail modal
   const [selectedStudent, setSelectedStudent] = useState<StudentFeeSummary | null>(null);
   const [paymentHistory, setPaymentHistory] = useState<FeePayment[]>([]);
@@ -26,7 +37,18 @@ const FeeSummaryPage: React.FC = () => {
 
   useEffect(() => {
     if (selectedAYId) loadSummaries();
-  }, [selectedAYId, selectedClassId]);
+  }, [selectedAYId, selectedClassId, currentPage]);
+
+  // Debounced search: reset to page 1 and reload when search text changes
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (selectedAYId) {
+        setCurrentPage(1);
+        loadSummaries(1);
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [searchText]);
 
   const loadInitialData = async () => {
     try {
@@ -45,11 +67,24 @@ const FeeSummaryPage: React.FC = () => {
     }
   };
 
-  const loadSummaries = async () => {
+  const loadSummaries = async (pageOverride?: number) => {
     setLoading(true);
     try {
-      const data = await feeService.getFeeSummary(selectedAYId || undefined, selectedClassId || undefined);
-      setSummaries(data);
+      const pg = pageOverride ?? currentPage;
+      const data = await feeService.getFeeSummary(
+        selectedAYId || undefined,
+        selectedClassId || undefined,
+        pg,
+        PAGE_SIZE,
+        searchText || undefined,
+      );
+      setSummaries(data.items);
+      setTotalPages(data.total_pages);
+      setTotalRecords(data.total);
+      setTotalFee(data.total_fee);
+      setTotalPaid(data.total_paid);
+      setTotalDue(data.total_due);
+      if (pageOverride) setCurrentPage(pageOverride);
     } catch {
       setError('Failed to load fee summaries');
     } finally {
@@ -80,16 +115,27 @@ const FeeSummaryPage: React.FC = () => {
 
   const formatDate = (d: string | null) => d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
 
-  // Summary totals
-  const totalFee = summaries.reduce((s, r) => s + r.total_fee, 0);
-  const totalPaid = summaries.reduce((s, r) => s + r.total_paid, 0);
-  const totalDue = summaries.reduce((s, r) => s + r.total_due, 0);
+  // Reset to page 1 when filters change
+  const handleClassChange = (val: string) => {
+    setSelectedClassId(val ? parseInt(val) : null);
+    setCurrentPage(1);
+  };
 
-  // Filter by search
-  const filteredSummaries = summaries.filter(s =>
-    !searchText || s.student_name.toLowerCase().includes(searchText.toLowerCase()) ||
-    s.admission_number.toLowerCase().includes(searchText.toLowerCase())
-  );
+  const handleAYChange = (val: string) => {
+    setSelectedAYId(val ? parseInt(val) : null);
+    setCurrentPage(1);
+  };
+
+  // Pagination helpers
+  const getPageNumbers = () => {
+    const pages: number[] = [];
+    const maxVisible = 5;
+    let start = Math.max(1, currentPage - Math.floor(maxVisible / 2));
+    let end = Math.min(totalPages, start + maxVisible - 1);
+    if (end - start + 1 < maxVisible) start = Math.max(1, end - maxVisible + 1);
+    for (let i = start; i <= end; i++) pages.push(i);
+    return pages;
+  };
 
   if (loading && summaries.length === 0) {
     return (
@@ -112,7 +158,7 @@ const FeeSummaryPage: React.FC = () => {
             <label className="block text-sm text-gray-600 mb-1">Academic Year</label>
             <select
               value={selectedAYId || ''}
-              onChange={e => setSelectedAYId(e.target.value ? parseInt(e.target.value) : null)}
+              onChange={e => handleAYChange(e.target.value)}
               className="px-3 py-2 border border-gray-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
             >
               {academicYears.map(y => <option key={y.id} value={y.id}>{y.name}</option>)}
@@ -122,7 +168,7 @@ const FeeSummaryPage: React.FC = () => {
             <label className="block text-sm text-gray-600 mb-1">Class</label>
             <select
               value={selectedClassId || ''}
-              onChange={e => setSelectedClassId(e.target.value ? parseInt(e.target.value) : null)}
+              onChange={e => handleClassChange(e.target.value)}
               className="px-3 py-2 border border-gray-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
             >
               <option value="">All Classes</option>
@@ -183,12 +229,12 @@ const FeeSummaryPage: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {filteredSummaries.length === 0 ? (
+              {summaries.length === 0 ? (
                 <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-500">No data found</td></tr>
               ) : (
-                filteredSummaries.map((s, i) => (
+                summaries.map((s, i) => (
                   <tr key={s.student_id} className={i % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
-                    <td className="px-4 py-3 text-sm text-gray-400">{i + 1}</td>
+                    <td className="px-4 py-3 text-sm text-gray-400">{(currentPage - 1) * PAGE_SIZE + i + 1}</td>
                     <td className="px-4 py-3 text-sm font-medium text-gray-900">{s.student_name}</td>
                     <td className="px-4 py-3 text-sm text-gray-500">{s.admission_number}</td>
                     <td className="px-4 py-3 text-sm text-gray-600">{s.class_name || '-'}</td>
@@ -214,6 +260,58 @@ const FeeSummaryPage: React.FC = () => {
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Controls */}
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200 bg-gray-50 rounded-b-lg">
+            <div className="text-sm text-gray-600">
+              Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, totalRecords)} of {totalRecords} students
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setCurrentPage(1)}
+                disabled={currentPage === 1}
+                className="px-2 py-1 text-sm rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                « First
+              </button>
+              <button
+                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="px-2 py-1 text-sm rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                ‹ Prev
+              </button>
+              {getPageNumbers().map(pg => (
+                <button
+                  key={pg}
+                  onClick={() => setCurrentPage(pg)}
+                  className={`px-3 py-1 text-sm rounded border ${
+                    pg === currentPage
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'border-gray-300 bg-white hover:bg-gray-100 text-gray-700'
+                  }`}
+                >
+                  {pg}
+                </button>
+              ))}
+              <button
+                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="px-2 py-1 text-sm rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Next ›
+              </button>
+              <button
+                onClick={() => setCurrentPage(totalPages)}
+                disabled={currentPage === totalPages}
+                className="px-2 py-1 text-sm rounded border border-gray-300 bg-white hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Last »
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Student Detail Modal */}

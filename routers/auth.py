@@ -2,10 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
 from database import get_db
-from schemas import LoginRequest, TokenResponse, UserCreate, UserResponse
+from schemas import LoginRequest, TokenResponse, UserCreate, UserResponse, UserUpdate
 from auth import AuthService, require_role, get_current_user
 from services.auth_service import UserAuthService
-from models import User
+from models import User, Role
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -45,7 +45,10 @@ async def register(
     Register new user (Super Admin only).
     """
     user = UserAuthService.create_user(user_data, db)
-    return UserResponse.from_orm(user)
+    role_name = user.role.name if user.role else None
+    resp = UserResponse.from_orm(user)
+    resp.role_name = role_name
+    return resp
 
 @router.get("/users", response_model=List[UserResponse], summary="List All Users")
 async def list_users(
@@ -54,8 +57,95 @@ async def list_users(
 ):
     """
     Get list of all users in the system (Super Admin only).
-    
-    Returns a list of all users with their details.
     """
     users = db.query(User).all()
-    return [UserResponse.from_orm(user) for user in users]
+    result = []
+    for user in users:
+        resp = UserResponse.from_orm(user)
+        resp.role_name = user.role.name if user.role else None
+        result.append(resp)
+    return result
+
+
+@router.get("/roles", summary="List All Roles")
+async def list_roles(
+    current_user: User = Depends(require_role("super_admin")),
+    db: Session = Depends(get_db)
+):
+    """Get all available roles."""
+    roles = db.query(Role).all()
+    return [{"id": r.id, "name": r.name, "description": r.description} for r in roles]
+
+
+@router.get("/users/{user_id}", response_model=UserResponse, summary="Get User by ID")
+async def get_user(
+    user_id: int,
+    current_user: User = Depends(require_role("super_admin")),
+    db: Session = Depends(get_db)
+):
+    """Get a single user by ID."""
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    resp = UserResponse.from_orm(user)
+    resp.role_name = user.role.name if user.role else None
+    return resp
+
+
+@router.put("/users/{user_id}", response_model=UserResponse, summary="Update User")
+async def update_user(
+    user_id: int,
+    data: UserUpdate,
+    current_user: User = Depends(require_role("super_admin")),
+    db: Session = Depends(get_db)
+):
+    """Update user details (Super Admin only)."""
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if data.full_name is not None:
+        user.full_name = data.full_name
+    if data.phone is not None:
+        user.phone = data.phone
+    if data.is_active is not None:
+        user.is_active = data.is_active
+    if data.role_id is not None:
+        role = db.query(Role).filter(Role.id == data.role_id).first()
+        if not role:
+            raise HTTPException(status_code=400, detail="Invalid role")
+        user.role_id = data.role_id
+    if data.email is not None:
+        existing = db.query(User).filter(User.email == data.email, User.id != user_id).first()
+        if existing:
+            raise HTTPException(status_code=400, detail="Email already in use")
+        user.email = data.email
+    if data.password is not None and data.password.strip():
+        if len(data.password) < 8:
+            raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+        user.hashed_password = AuthService.hash_password(data.password)
+
+    db.commit()
+    db.refresh(user)
+    resp = UserResponse.from_orm(user)
+    resp.role_name = user.role.name if user.role else None
+    return resp
+
+
+@router.delete("/users/{user_id}", summary="Delete User")
+async def delete_user(
+    user_id: int,
+    current_user: User = Depends(require_role("super_admin")),
+    db: Session = Depends(get_db)
+):
+    """Delete a user (Super Admin only). Cannot delete yourself."""
+    if current_user.id == user_id:
+        raise HTTPException(status_code=400, detail="Cannot delete your own account")
+
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    db.delete(user)
+    db.commit()
+    return {"message": f"User '{user.username}' deleted successfully"}

@@ -23,7 +23,8 @@ from database import get_db
 from auth import get_current_user
 from models import (
     User, Student, Class, AttendanceLog, StudentExamMark,
-    ExamType, Subject, AcademicYear, GradeCriteria
+    ExamType, Subject, AcademicYear, GradeCriteria,
+    FeeStructure, FeePayment, ClassName
 )
 
 router = APIRouter(prefix="/api/chat", tags=["Chat Assistant"])
@@ -56,6 +57,37 @@ def detect_intent(message: str) -> ToolCall:
     and extracted parameters.
     """
     msg = message.strip().lower()
+
+    # --- Greetings / Small Talk ---
+    greeting_patterns = [
+        r'^(hi|hello|hey|hola|howdy|good\s*(morning|afternoon|evening|night)|what\'?s\s*up|sup|yo)\b',
+        r'^(how\s+are\s+you|how\s+do\s+you\s+do|nice\s+to\s+meet)',
+        r'^(thanks?|thank\s*you|thx|ty)\b',
+        r'^(bye|goodbye|see\s+you|later|good\s*bye|cya)\b',
+        r'^(ok|okay|cool|great|awesome|nice|👍|😊)$',
+    ]
+    for pattern in greeting_patterns:
+        if re.search(pattern, msg):
+            greeting_type = 'farewell' if re.search(r'^(bye|goodbye|see\s+you|later|good\s*bye|cya)', msg) else \
+                            'thanks' if re.search(r'^(thanks?|thank\s*you|thx|ty)', msg) else 'greeting'
+            return ToolCall(tool="small_talk", params={"type": greeting_type, "original": message.strip()})
+
+    # --- Fee Details ---
+    fee_patterns = [
+        r'(?:fee|fees|payment|due|paid)\s+(?:of|for|details?\s+(?:of|for)?|summary\s+(?:of|for)?|status\s+(?:of|for)?)\s+(.+)',
+        r'(?:show|get|fetch|find|check)\s+(?:fee|fees|payment|due)\s+(?:of|for)\s+(.+)',
+        r'(.+?)\s+(?:fee|fees|fee\s*details|fee\s*summary|fee\s*status|payment\s*(?:details|history|status))',
+        r'(?:how\s+much)\s+(?:fee|does)\s+(.+?)\s+(?:owe|due|paid|pay)',
+        r'(?:fee|payment)\s+(?:history|details|summary|status)\s+(.+)',
+        r'(?:pending|due|outstanding)\s+(?:fee|fees|amount)\s+(?:of|for)\s+(.+)',
+    ]
+    for pattern in fee_patterns:
+        m = re.search(pattern, msg)
+        if m and any(kw in msg for kw in ['fee', 'payment', 'due', 'paid', 'pending', 'outstanding']):
+            identifier = m.group(1).strip().strip('"\'\n')
+            identifier = re.sub(r'^(of|for|student)\s+', '', identifier).strip()
+            if identifier:
+                return ToolCall(tool="fee_details", params={"identifier": identifier})
 
     # --- Attendance History ---
     # Patterns: "attendance of 1234", "attendance for john", "attendance history 30 days"
@@ -484,6 +516,185 @@ def tool_marks_details(db: Session, identifier: str) -> ChatResponse:
     )
 
 
+def tool_fee_details(db: Session, identifier: str) -> ChatResponse:
+    """Tool: Get fee summary and payment history for a student."""
+    student = find_student(db, identifier)
+    if not student:
+        return ChatResponse(
+            reply=f"❌ No student found matching **\"{identifier}\"**. Please check and try again.",
+            tool_used="fee_details",
+            suggestions=["Try: fee details of <admission_number>", "Try: fees of <student name>"]
+        )
+
+    name = f"{student.first_name} {student.surname or ''}".strip()
+    cls = f"{student.class_info.class_name} - {student.class_info.section_name}" if student.class_info else "N/A"
+
+    # Get current academic year (fallback to latest active if none marked current)
+    current_ay = db.query(AcademicYear).filter(AcademicYear.is_current == True).first()
+    if not current_ay:
+        current_ay = db.query(AcademicYear).filter(
+            AcademicYear.is_active == True
+        ).order_by(AcademicYear.id.desc()).first()
+    if not current_ay:
+        return ChatResponse(
+            reply=f"⚠️ No current academic year is set. Please configure an academic year first.",
+            tool_used="fee_details",
+            suggestions=["student details of " + student.admission_number]
+        )
+
+    # Bridge: Student -> Class -> ClassName to get the correct class_name_id
+    class_name_id = None
+    if student.class_info:
+        # Class model has class_name (string like "1 CLASS"), match it to ClassName.name
+        cn = db.query(ClassName).filter(
+            func.lower(ClassName.name) == func.lower(student.class_info.class_name)
+        ).first()
+        if cn:
+            class_name_id = cn.id
+
+    fee_structures = db.query(FeeStructure).filter(
+        FeeStructure.academic_year_id == current_ay.id,
+        FeeStructure.is_active == True
+    ).all()
+
+    # Filter to student's class if we resolved the class_name_id
+    if class_name_id:
+        class_fees = [f for f in fee_structures if f.class_name_id == class_name_id]
+        if class_fees:
+            fee_structures = class_fees
+
+    # Get all payments for this student in current AY
+    payments = db.query(FeePayment).filter(
+        FeePayment.student_id == student.id,
+        FeePayment.academic_year_id == current_ay.id,
+        FeePayment.status == "completed"
+    ).order_by(FeePayment.payment_date.desc()).all()
+
+    total_fee = sum(f.amount for f in fee_structures)
+    total_paid = sum(p.amount_paid for p in payments)
+    total_due = max(0, total_fee - total_paid)
+
+    # Build fee breakdown
+    fee_breakdown = []
+    for fs in fee_structures:
+        paid_for_type = sum(p.amount_paid for p in payments if p.fee_structure_id == fs.id)
+        due_for_type = max(0, fs.amount - paid_for_type)
+        fee_breakdown.append({
+            "fee_type": fs.fee_type,
+            "amount": fs.amount,
+            "paid": paid_for_type,
+            "due": due_for_type,
+            "frequency": fs.frequency,
+            "mandatory": fs.is_mandatory,
+        })
+
+    # Build response — using card_type for adaptive card rendering
+    card_data = {
+        "card_type": "fee_summary",
+        "student_id": student.id,
+        "student_name": name,
+        "admission_number": student.admission_number,
+        "class": cls,
+        "academic_year": current_ay.name if hasattr(current_ay, 'name') else str(current_ay.id),
+        "total_fee": float(total_fee),
+        "total_paid": float(total_paid),
+        "total_due": float(total_due),
+        "payment_percentage": round(total_paid / total_fee * 100, 1) if total_fee > 0 else 0,
+        "fee_breakdown": fee_breakdown,
+        "recent_payments": [
+            {
+                "date": p.payment_date.strftime("%Y-%m-%d") if p.payment_date else "N/A",
+                "amount": float(p.amount_paid),
+                "method": p.payment_method,
+                "receipt": p.receipt_number or "N/A",
+                "status": p.status,
+            }
+            for p in payments[:10]
+        ],
+    }
+
+    # Text reply (also rendered, but adaptive card takes priority)
+    reply_lines = [
+        f"## 💰 Fee Summary: {name}",
+        f"**Class:** {cls} | **Adm No:** {student.admission_number} | **AY:** {card_data['academic_year']}",
+        "",
+        f"| | Amount |",
+        f"|---|---|",
+        f"| **Total Fee** | ₹{total_fee:,.2f} |",
+        f"| **Total Paid** | ₹{total_paid:,.2f} |",
+        f"| **Balance Due** | ₹{total_due:,.2f} |",
+        "",
+    ]
+
+    if fee_breakdown:
+        reply_lines.append("### Fee Breakdown")
+        reply_lines.append("| Fee Type | Amount | Paid | Due |")
+        reply_lines.append("|----------|--------|------|-----|")
+        for fb in fee_breakdown:
+            reply_lines.append(f"| {fb['fee_type']} | ₹{fb['amount']:,.2f} | ₹{fb['paid']:,.2f} | ₹{fb['due']:,.2f} |")
+        reply_lines.append("")
+
+    if payments:
+        reply_lines.append("### Recent Payments")
+        reply_lines.append("| Date | Amount | Method | Receipt |")
+        reply_lines.append("|------|--------|--------|---------|")
+        for p in payments[:5]:
+            dt = p.payment_date.strftime("%d %b %Y") if p.payment_date else "N/A"
+            reply_lines.append(f"| {dt} | ₹{p.amount_paid:,.2f} | {p.payment_method.title()} | {p.receipt_number or 'N/A'} |")
+    else:
+        reply_lines.append("_No payments recorded yet for this academic year._")
+
+    return ChatResponse(
+        reply="\n".join(reply_lines),
+        tool_used="fee_details",
+        data=card_data,
+        suggestions=[
+            f"student details of {student.admission_number}",
+            f"attendance of {student.admission_number} last 30 days",
+            f"marks of {student.admission_number}",
+        ]
+    )
+
+
+def tool_small_talk(talk_type: str, original: str) -> ChatResponse:
+    """Tool: Handle greetings, thanks, and farewells."""
+    import random
+
+    if talk_type == 'thanks':
+        replies = [
+            "You're welcome! 😊 Let me know if you need anything else.",
+            "Happy to help! Feel free to ask more questions.",
+            "Anytime! I'm here whenever you need me. 🤖",
+            "Glad I could help! What else would you like to know?",
+        ]
+    elif talk_type == 'farewell':
+        replies = [
+            "Goodbye! Have a great day! 👋",
+            "See you later! Don't hesitate to come back anytime. 😊",
+            "Bye! Take care! 🌟",
+            "See you! I'll be here whenever you need help. 👋",
+        ]
+    else:
+        replies = [
+            f"Hello! 👋 I'm your School ERP Assistant. How can I help you today?",
+            f"Hi there! 😊 I can help you with student details, attendance, marks, and fee information. What would you like to know?",
+            f"Hey! 🤖 Welcome! Ask me about any student's details, attendance, marks or fee status.",
+            f"Hello! Great to see you! I'm ready to help with student info, fees, attendance, or exam results.",
+        ]
+
+    return ChatResponse(
+        reply=random.choice(replies),
+        tool_used=None,
+        data={"card_type": "text"},
+        suggestions=[
+            "student details of <admission_no>",
+            "fees of <student>",
+            "attendance of <student> last 30 days",
+            "marks of <student>",
+        ]
+    )
+
+
 def tool_help() -> ChatResponse:
     """Tool: Show help / available commands."""
     return ChatResponse(
@@ -505,14 +716,23 @@ def tool_help() -> ChatResponse:
             "- `marks of 1234`\n"
             "- `results for John`\n"
             "- `assessment details of 1234`\n\n"
+            "### 4️⃣ Fee Details\n"
+            "Check fee status, payments, and dues for a student.\n"
+            "- `fee details of 1234`\n"
+            "- `fees of John`\n"
+            "- `payment history of 1234`\n"
+            "- `pending fees of <student>`\n\n"
             "---\n"
-            "💡 **Tip:** You can use admission numbers or student names in any query!"
+            "💡 **Tip:** You can use admission numbers or student names in any query!\n"
+            "💬 **Tip:** You can also just say hi for a quick chat!"
         ),
         tool_used="help",
+        data={"card_type": "text"},
         suggestions=[
             "student details of <admission_no>",
             "attendance of <student> last 30 days",
             "marks of <student>",
+            "fees of <student>",
         ]
     )
 
@@ -541,5 +761,9 @@ async def chat_message(
         return tool_attendance_history(db, intent.params["identifier"], intent.params.get("days", 30))
     elif intent.tool == "marks_details":
         return tool_marks_details(db, intent.params["identifier"])
+    elif intent.tool == "fee_details":
+        return tool_fee_details(db, intent.params["identifier"])
+    elif intent.tool == "small_talk":
+        return tool_small_talk(intent.params.get("type", "greeting"), intent.params.get("original", ""))
     else:
         return tool_help()

@@ -12,9 +12,11 @@ from models import (
 from schemas import (
     FeeStructureCreate, FeeStructureUpdate, FeeStructureResponse,
     FeeStructureBulkCreate, FeePaymentCreate, FeePaymentResponse,
-    StudentFeeSummary, RazorpayOrderCreate, RazorpayOrderResponse,
+    StudentFeeSummary, PaginatedFeeSummaryResponse,
+    RazorpayOrderCreate, RazorpayOrderResponse,
     RazorpayVerifyPayment
 )
+import math
 from auth import get_current_user
 import hashlib
 import hmac
@@ -282,15 +284,19 @@ async def get_student_payment_history(
 
 # ==================== FEE SUMMARY ENDPOINTS ====================
 
-@router.get("/summary", response_model=List[StudentFeeSummary], summary="Fee Summary for All Students")
+@router.get("/summary", response_model=PaginatedFeeSummaryResponse, summary="Fee Summary for All Students")
 async def get_fee_summary(
     academic_year_id: Optional[int] = None,
     class_name_id: Optional[int] = None,
+    search: Optional[str] = None,
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(10, ge=1, le=100, description="Rows per page"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """
     Get fee paid/due summary for all students in a class or all classes.
+    Returns paginated results with 10 rows per page.
     """
     # Determine academic year
     if not academic_year_id:
@@ -305,14 +311,42 @@ async def get_fee_summary(
         student_query = student_query.join(Class, Student.class_id == Class.id).filter(
             Class.class_name.ilike(f"%{db.query(ClassName.name).filter(ClassName.id == class_name_id).scalar() or ''}%")
         )
-    students = student_query.all()
+    if search:
+        student_query = student_query.filter(
+            (Student.first_name + ' ' + Student.last_name).ilike(f"%{search}%") |
+            Student.admission_number.ilike(f"%{search}%")
+        )
+
+    # Total count for pagination
+    total_students = student_query.count()
+    total_pages = math.ceil(total_students / page_size) if total_students > 0 else 1
+
+    # Get ALL students for aggregate totals (before pagination)
+    all_students = student_query.all()
+    all_summaries = [_compute_student_fee_summary(db, s, academic_year_id) for s in all_students]
+    agg_total_fee = sum(s.total_fee for s in all_summaries)
+    agg_total_paid = sum(s.total_paid for s in all_summaries)
+    agg_total_due = sum(s.total_due for s in all_summaries)
+
+    # Apply pagination
+    skip = (page - 1) * page_size
+    paginated_students = student_query.offset(skip).limit(page_size).all()
 
     result = []
-    for student in students:
+    for student in paginated_students:
         summary = _compute_student_fee_summary(db, student, academic_year_id)
         result.append(summary)
 
-    return result
+    return PaginatedFeeSummaryResponse(
+        items=result,
+        total=total_students,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
+        total_fee=agg_total_fee,
+        total_paid=agg_total_paid,
+        total_due=agg_total_due,
+    )
 
 
 @router.get("/summary/{student_id}", response_model=StudentFeeSummary, summary="Fee Summary for One Student")

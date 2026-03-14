@@ -3,7 +3,7 @@ import {
   FiMessageSquare, FiX, FiSend, FiMinimize2, FiMaximize2,
   FiUser, FiCpu, FiChevronDown,
 } from 'react-icons/fi';
-import { FaRobot } from 'react-icons/fa';
+import { FaRobot, FaUserGraduate, FaMoneyBillWave, FaClipboardList, FaCalendarCheck } from 'react-icons/fa';
 import chatService, { ChatResponse } from '../services/chatService';
 
 interface Message {
@@ -17,13 +17,12 @@ interface Message {
   loading?: boolean;
 }
 
-const WELCOME_MSG = `## 🤖 School Assistant
-
-Hello! I'm your School ERP assistant. I can help you with:
+const WELCOME_MSG = `Hello! I'm your School ERP assistant. I can help you with:
 
 **1.** 🎓 **Student Details** — Search by name or admission number
 **2.** 📋 **Attendance History** — Check attendance for any period
 **3.** 📝 **Marks & Assessment** — View exam results and grades
+**4.** 💰 **Fee Details** — Check fee status, payments & dues
 
 Just type your query below or try one of the suggestions!`;
 
@@ -36,10 +35,12 @@ const ChatWidget: React.FC = () => {
       role: 'assistant',
       content: WELCOME_MSG,
       timestamp: new Date(),
+      data: { card_type: 'welcome' },
       suggestions: [
         'student details of <admission_no>',
         'attendance of <student> last 30 days',
         'marks of <student>',
+        'fees of <student>',
       ],
     },
   ]);
@@ -131,37 +132,302 @@ const ChatWidget: React.FC = () => {
     handleSend(suggestion);
   };
 
-  // Simple markdown-to-HTML renderer for chat messages
-  const renderMarkdown = (text: string) => {
-    let html = text
-      // Headers
-      .replace(/^### (.+)$/gm, '<h4 class="text-sm font-bold mt-3 mb-1 text-indigo-300">$1</h4>')
-      .replace(/^## (.+)$/gm, '<h3 class="text-base font-bold mt-2 mb-2 text-white">$1</h3>')
-      // Bold
-      .replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold text-white">$1</strong>')
-      // Inline code
-      .replace(/`([^`]+)`/g, '<code class="bg-white/10 px-1.5 py-0.5 rounded text-xs font-mono text-indigo-300">$1</code>')
-      // Tables
-      .replace(/^\|(.+)\|$/gm, (match) => {
-        const cells = match.split('|').filter(c => c.trim());
-        if (cells.every(c => /^[\s\-:]+$/.test(c))) return ''; // separator row
-        const isHeader = cells.some(c => c.includes('---'));
-        if (isHeader) return '';
-        const tag = 'td';
-        const cellsHtml = cells.map(c => `<${tag} class="px-2 py-1 text-xs border-b border-white/5">${c.trim()}</${tag}>`).join('');
-        return `<tr class="hover:bg-white/5">${cellsHtml}</tr>`;
-      })
-      // Wrap table rows
-      .replace(/((?:<tr[^>]*>.*?<\/tr>\s*)+)/gs, '<table class="w-full mt-1 mb-2">$1</table>')
-      // Horizontal rule
-      .replace(/^---$/gm, '<hr class="border-white/10 my-2" />')
-      // List items
-      .replace(/^- (.+)$/gm, '<li class="ml-3 text-xs list-disc list-inside">$1</li>')
-      // Line breaks
-      .replace(/\n\n/g, '<br/>')
-      .replace(/\n/g, '<br/>');
+  // ==================== ADAPTIVE CARD RENDERERS ====================
 
-    return html;
+  /** Render a plain text message (greetings, errors, simple replies) */
+  const renderTextCard = (content: string) => {
+    // Lightweight inline formatting only
+    const html = content
+      .replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold text-white">$1</strong>')
+      .replace(/`([^`]+)`/g, '<code class="bg-white/10 px-1 py-0.5 rounded text-[11px] font-mono text-indigo-300">$1</code>')
+      .replace(/_([^_]+)_/g, '<em class="italic text-gray-400">$1</em>')
+      .replace(/\n/g, '<br/>');
+    return <div className="text-[13px] leading-relaxed" dangerouslySetInnerHTML={{ __html: html }} />;
+  };
+
+  /** Welcome card */
+  const renderWelcomeCard = (content: string) => {
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 mb-2">
+          <FaRobot className="text-indigo-400" />
+          <span className="font-bold text-white text-sm">School Assistant</span>
+        </div>
+        {renderTextCard(content)}
+      </div>
+    );
+  };
+
+  /** Student profile adaptive card */
+  const renderStudentCard = (data: any) => {
+    if (!data || !data.name) return null;
+    const fields = [
+      { label: 'Admission No', value: data.admission_number },
+      { label: 'Class', value: data.class },
+      { label: 'Gender', value: data.gender },
+      { label: 'Date of Birth', value: data.date_of_birth },
+      { label: 'Father/Guardian', value: data.father_guardian },
+      { label: 'Mother', value: data.mother },
+      { label: 'Mobile', value: data.mobile },
+      { label: 'Email', value: data.email },
+      { label: 'Blood Group', value: data.blood_group },
+      { label: 'RFID', value: data.rfid },
+    ].filter(f => f.value && f.value !== 'None' && f.value !== 'N/A');
+
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 bg-gradient-to-r from-indigo-500/20 to-purple-500/20 rounded-lg px-3 py-2">
+          <FaUserGraduate className="text-indigo-400 text-base" />
+          <div>
+            <div className="font-bold text-white text-sm">{data.name}</div>
+            <div className="text-[10px] text-gray-400">{data.class} • {data.admission_number}</div>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+          {fields.map((f, i) => (
+            <div key={i} className="text-[11px]">
+              <span className="text-gray-500">{f.label}:</span>{' '}
+              <span className="text-gray-200">{f.value}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  /** Student list card (multiple matches) */
+  const renderStudentListCard = (data: any[], content: string) => {
+    if (!data || !Array.isArray(data)) return renderTextCard(content);
+    return (
+      <div className="space-y-2">
+        <div className="text-xs text-gray-400">🔍 Found <strong className="text-white">{data.length}</strong> students:</div>
+        <div className="space-y-1">
+          {data.map((s: any, i: number) => (
+            <div key={i} className="flex items-center gap-2 bg-white/5 rounded-lg px-2.5 py-1.5 text-[11px] border border-white/5">
+              <FaUserGraduate className="text-indigo-400 text-xs flex-shrink-0" />
+              <div className="flex-1 min-w-0">
+                <span className="text-white font-medium">{s.name}</span>
+                <span className="text-gray-500 ml-2">Adm: {s.admission_number}</span>
+                {s.class && <span className="text-gray-500 ml-2">• {s.class}</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="text-[10px] text-gray-500 italic">💡 Specify an exact admission number for detailed info.</div>
+      </div>
+    );
+  };
+
+  /** Attendance adaptive card */
+  const renderAttendanceCard = (data: any, content: string) => {
+    if (!data || !data.student_name) return renderTextCard(content);
+    const pctColor = data.percentage >= 75 ? 'text-green-400' : data.percentage >= 50 ? 'text-yellow-400' : 'text-red-400';
+    const pctBg = data.percentage >= 75 ? 'bg-green-500' : data.percentage >= 50 ? 'bg-yellow-500' : 'bg-red-500';
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 bg-gradient-to-r from-emerald-500/20 to-teal-500/20 rounded-lg px-3 py-2">
+          <FaCalendarCheck className="text-emerald-400 text-base" />
+          <div>
+            <div className="font-bold text-white text-sm">{data.student_name}</div>
+            <div className="text-[10px] text-gray-400">{data.class} • Last {data.period_days} days</div>
+          </div>
+        </div>
+        {/* Progress bar */}
+        <div className="px-1">
+          <div className="flex justify-between text-[10px] mb-1">
+            <span className="text-gray-400">Attendance</span>
+            <span className={`font-bold ${pctColor}`}>{data.percentage}%</span>
+          </div>
+          <div className="w-full bg-white/10 rounded-full h-2">
+            <div className={`${pctBg} h-2 rounded-full transition-all`} style={{ width: `${Math.min(data.percentage, 100)}%` }} />
+          </div>
+        </div>
+        {/* Stats row */}
+        <div className="grid grid-cols-4 gap-1">
+          {[
+            { label: 'Working', value: data.working_days, color: 'text-blue-400' },
+            { label: 'Present', value: data.present, color: 'text-green-400' },
+            { label: 'Absent', value: data.absent, color: 'text-red-400' },
+            { label: 'Late', value: data.late, color: 'text-yellow-400' },
+          ].map((s, i) => (
+            <div key={i} className="bg-white/5 rounded-lg px-2 py-1.5 text-center">
+              <div className={`text-sm font-bold ${s.color}`}>{s.value}</div>
+              <div className="text-[9px] text-gray-500">{s.label}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  /** Fee summary adaptive card */
+  const renderFeeCard = (data: any, content: string) => {
+    if (!data || data.card_type !== 'fee_summary') return renderTextCard(content);
+    const pctPaid = data.payment_percentage || 0;
+    const pctColor = pctPaid >= 75 ? 'text-green-400' : pctPaid >= 50 ? 'text-yellow-400' : 'text-red-400';
+    const pctBg = pctPaid >= 75 ? 'bg-green-500' : pctPaid >= 50 ? 'bg-yellow-500' : 'bg-red-500';
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 bg-gradient-to-r from-amber-500/20 to-orange-500/20 rounded-lg px-3 py-2">
+          <FaMoneyBillWave className="text-amber-400 text-base" />
+          <div>
+            <div className="font-bold text-white text-sm">{data.student_name}</div>
+            <div className="text-[10px] text-gray-400">{data.class} • {data.academic_year}</div>
+          </div>
+        </div>
+        {/* Fee totals */}
+        <div className="grid grid-cols-3 gap-1">
+          <div className="bg-white/5 rounded-lg px-2 py-2 text-center">
+            <div className="text-xs font-bold text-blue-400">₹{data.total_fee?.toLocaleString()}</div>
+            <div className="text-[9px] text-gray-500">Total Fee</div>
+          </div>
+          <div className="bg-white/5 rounded-lg px-2 py-2 text-center">
+            <div className="text-xs font-bold text-green-400">₹{data.total_paid?.toLocaleString()}</div>
+            <div className="text-[9px] text-gray-500">Paid</div>
+          </div>
+          <div className="bg-white/5 rounded-lg px-2 py-2 text-center">
+            <div className="text-xs font-bold text-red-400">₹{data.total_due?.toLocaleString()}</div>
+            <div className="text-[9px] text-gray-500">Due</div>
+          </div>
+        </div>
+        {/* Progress bar */}
+        <div className="px-1">
+          <div className="flex justify-between text-[10px] mb-1">
+            <span className="text-gray-400">Payment Progress</span>
+            <span className={`font-bold ${pctColor}`}>{pctPaid}%</span>
+          </div>
+          <div className="w-full bg-white/10 rounded-full h-2">
+            <div className={`${pctBg} h-2 rounded-full transition-all`} style={{ width: `${Math.min(pctPaid, 100)}%` }} />
+          </div>
+        </div>
+        {/* Fee breakdown */}
+        {data.fee_breakdown && data.fee_breakdown.length > 0 && (
+          <div>
+            <div className="text-[10px] text-gray-400 font-medium mb-1 px-1">Fee Breakdown</div>
+            <div className="space-y-0.5">
+              {data.fee_breakdown.map((fb: any, i: number) => (
+                <div key={i} className="flex items-center justify-between bg-white/5 rounded px-2 py-1 text-[11px]">
+                  <span className="text-gray-300">{fb.fee_type}</span>
+                  <div className="flex gap-3">
+                    <span className="text-gray-500">₹{fb.amount?.toLocaleString()}</span>
+                    {fb.due > 0 ? (
+                      <span className="text-red-400 font-medium">Due: ₹{fb.due?.toLocaleString()}</span>
+                    ) : (
+                      <span className="text-green-400 font-medium">Paid ✓</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {/* Recent payments */}
+        {data.recent_payments && data.recent_payments.length > 0 && (
+          <div>
+            <div className="text-[10px] text-gray-400 font-medium mb-1 px-1">Recent Payments</div>
+            <div className="space-y-0.5">
+              {data.recent_payments.slice(0, 4).map((p: any, i: number) => (
+                <div key={i} className="flex items-center justify-between bg-white/5 rounded px-2 py-1 text-[11px]">
+                  <span className="text-gray-400">{p.date}</span>
+                  <span className="text-white font-medium">₹{p.amount?.toLocaleString()}</span>
+                  <span className={`px-1.5 py-0.5 rounded text-[9px] font-medium ${
+                    p.method === 'razorpay' ? 'bg-blue-500/20 text-blue-300' :
+                    p.method === 'cash' ? 'bg-green-500/20 text-green-300' :
+                    'bg-gray-500/20 text-gray-300'
+                  }`}>{p.method}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  /** Marks / assessment adaptive card */
+  const renderMarksCard = (data: any, content: string) => {
+    if (!data || !data.exams) return renderTextCard(content);
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 bg-gradient-to-r from-violet-500/20 to-pink-500/20 rounded-lg px-3 py-2">
+          <FaClipboardList className="text-violet-400 text-base" />
+          <div>
+            <div className="font-bold text-white text-sm">{data.student_name}</div>
+            <div className="text-[10px] text-gray-400">{data.class}</div>
+          </div>
+        </div>
+        {data.exams.map((exam: any, ei: number) => (
+          <div key={ei} className="space-y-1">
+            <div className="text-[11px] font-semibold text-indigo-300 px-1">📄 {exam.exam}</div>
+            <div className="space-y-0.5">
+              {exam.subjects?.map((sub: any, si: number) => {
+                const passed = sub.status === 'Pass';
+                return (
+                  <div key={si} className="flex items-center justify-between bg-white/5 rounded px-2 py-1 text-[11px]">
+                    <span className="text-gray-300 flex-1">{sub.subject}</span>
+                    <span className="text-white font-medium w-12 text-right">{sub.marks}/{sub.max}</span>
+                    <span className={`w-10 text-right text-[10px] font-medium ${passed ? 'text-green-400' : 'text-red-400'}`}>
+                      {sub.grade || (sub.percentage != null ? `${sub.percentage}%` : 'AB')}
+                    </span>
+                    <span className={`w-4 text-right text-[10px] ${passed ? 'text-green-400' : 'text-red-400'}`}>
+                      {sub.status === 'Pass' ? '✓' : sub.status === 'Fail' ? '✗' : '—'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            {exam.overall_percentage != null && (
+              <div className="flex items-center justify-between bg-indigo-500/10 rounded px-2 py-1.5 text-[11px] border border-indigo-500/20">
+                <span className="text-white font-semibold">Overall</span>
+                <div className="flex items-center gap-3">
+                  <span className="text-white font-bold">{exam.total_obtained}/{exam.total_max}</span>
+                  <span className="text-indigo-300 font-bold">{exam.overall_percentage}%</span>
+                  <span className="bg-indigo-500/30 px-1.5 py-0.5 rounded text-[10px] text-indigo-200 font-bold">{exam.overall_grade}</span>
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  /** Main adaptive card renderer — picks the right card based on data.card_type or tool_used */
+  const renderAdaptiveCard = (msg: Message) => {
+    const { data, content, tool_used } = msg;
+    const cardType = data?.card_type;
+
+    // Welcome card
+    if (cardType === 'welcome') return renderWelcomeCard(content);
+
+    // Fee summary card
+    if (cardType === 'fee_summary') return renderFeeCard(data, content);
+
+    // Simple text card (greetings etc.)
+    if (cardType === 'text') return renderTextCard(content);
+
+    // Student details card (single)
+    if (tool_used === 'student_details' && data && !Array.isArray(data) && data.name) {
+      return renderStudentCard(data);
+    }
+
+    // Student list card (multiple)
+    if (tool_used === 'student_details' && data && Array.isArray(data)) {
+      return renderStudentListCard(data, content);
+    }
+
+    // Attendance card
+    if (tool_used === 'attendance_history' && data && data.student_name) {
+      return renderAttendanceCard(data, content);
+    }
+
+    // Marks card
+    if (tool_used === 'marks_details' && data && data.exams) {
+      return renderMarksCard(data, content);
+    }
+
+    // Default: text card
+    return renderTextCard(content);
   };
 
   const chatWidgetSize = isMaximized
@@ -251,11 +517,10 @@ const ChatWidget: React.FC = () => {
                         </div>
                         <span className="text-xs text-gray-500">Querying tools...</span>
                       </div>
+                    ) : msg.role === 'user' ? (
+                      <span>{msg.content}</span>
                     ) : (
-                      <div
-                        className="chat-markdown overflow-x-auto"
-                        dangerouslySetInnerHTML={{ __html: renderMarkdown(msg.content) }}
-                      />
+                      renderAdaptiveCard(msg)
                     )}
                   </div>
 
@@ -301,7 +566,7 @@ const ChatWidget: React.FC = () => {
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder="Ask about a student, attendance, or marks..."
+                  placeholder="Ask about students, attendance, marks, fees..."
                   disabled={isLoading}
                   className="w-full bg-white/5 text-sm text-white placeholder-gray-500 rounded-xl pl-4 pr-10 py-2.5 border border-white/10 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/30 outline-none transition-all disabled:opacity-50"
                 />
@@ -335,12 +600,6 @@ const ChatWidget: React.FC = () => {
         }
         .chat-messages-scroll::-webkit-scrollbar-thumb:hover {
           background: rgba(255,255,255,0.2);
-        }
-        .chat-markdown table {
-          border-collapse: collapse;
-        }
-        .chat-markdown h3, .chat-markdown h4 {
-          color: #e2e8f0;
         }
       `}</style>
     </>

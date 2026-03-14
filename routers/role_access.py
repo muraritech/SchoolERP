@@ -41,16 +41,21 @@ ALL_MENU_PATHS = [
     {"path": "/students/performance-report", "label": "Performance Report", "parent": "Students"},
     {"path": "/attendance/summary", "label": "Attendance Summary", "parent": "Attendance"},
     {"path": "/attendance/devices", "label": "Devices", "parent": "Attendance"},
-    {"path": "/attendance/sms", "label": "SMS Settings", "parent": "Attendance"},
     {"path": "/examination/subjects", "label": "Subjects", "parent": "Examination"},
     {"path": "/examination/academic-year", "label": "Academic Year", "parent": "Examination"},
     {"path": "/examination/manage-exams", "label": "Manage Exams", "parent": "Examination"},
     {"path": "/examination/map-exams", "label": "Map Exams", "parent": "Examination"},
     {"path": "/examination/marks-entry", "label": "Marks Entry", "parent": "Examination"},
     {"path": "/examination/results", "label": "Results", "parent": "Examination"},
+    {"path": "/fees/structure", "label": "Fee Structure", "parent": "Fee Management"},
+    {"path": "/fees/payment", "label": "Fee Payment", "parent": "Fee Management"},
+    {"path": "/fees/summary", "label": "Fee Summary", "parent": "Fee Management"},
     {"path": "/settings/classes", "label": "Classes & Sections", "parent": "Settings"},
     {"path": "/settings/grades", "label": "Grades", "parent": "Settings"},
     {"path": "/settings/role-access", "label": "Role Access", "parent": "Settings"},
+    {"path": "/settings/payment-gateway", "label": "Payment Gateway", "parent": "Settings"},
+    {"path": "/settings/sms", "label": "SMS Settings", "parent": "Settings"},
+    {"path": "/settings/users", "label": "User Management", "parent": "Settings"},
 ]
 
 

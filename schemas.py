@@ -65,11 +65,15 @@ class UserUpdate(BaseModel):
     full_name: Optional[str] = None
     phone: Optional[str] = None
     is_active: Optional[bool] = None
+    role_id: Optional[int] = None
+    email: Optional[str] = None
+    password: Optional[str] = None
 
 class UserResponse(UserBase):
     """User response schema."""
     id: int
     is_active: bool
+    role_name: Optional[str] = None
     created_at: datetime
     updated_at: datetime
     
@@ -1141,6 +1145,18 @@ class StudentFeeSummary(BaseModel):
     total_due: float
     last_payment_date: Optional[datetime] = None
     fee_breakdown: List[dict] = []  # [{fee_type, amount, paid, due}]
+
+
+class PaginatedFeeSummaryResponse(BaseModel):
+    """Paginated fee summary response with aggregate totals."""
+    items: List[StudentFeeSummary]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    total_fee: float
+    total_paid: float
+    total_due: float
 
 
 class RazorpayOrderCreate(BaseModel):
