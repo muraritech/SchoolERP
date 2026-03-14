@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from database import engine, Base
-from routers import auth, subjects, students, class_names, sections, class_sections, grades, academic_years, exam_types, examination_schedules, marks_entry, devices, attendance, sms, results, dashboard
+from routers import auth, subjects, students, class_names, sections, class_sections, grades, academic_years, exam_types, examination_schedules, marks_entry, devices, attendance, sms, results, dashboard, chat
 from config import settings
 
 # Create database tables on startup (with error handling)
@@ -55,6 +55,7 @@ app.include_router(attendance.router)
 app.include_router(sms.router)
 app.include_router(results.router)
 app.include_router(dashboard.router)
+app.include_router(chat.router)
 
 @app.get("/", tags=["Health"])
 async def root():

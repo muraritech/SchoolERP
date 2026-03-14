@@ -1,0 +1,545 @@
+"""
+Chat Assistant Router - MCP-inspired tool-based chat interface.
+
+Provides a natural language interface to query:
+1. Student details (by admission number or name)
+2. Attendance history for a student
+3. Assessment/marks details for a student
+
+Uses a tool-calling pattern inspired by the Model Context Protocol (MCP),
+where user messages are parsed for intent, matched to internal tools,
+and executed against the database.
+"""
+
+import re
+from datetime import date, timedelta
+from typing import Optional, List, Dict, Any
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
+from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import func, case, or_
+
+from database import get_db
+from auth import get_current_user
+from models import (
+    User, Student, Class, AttendanceLog, StudentExamMark,
+    ExamType, Subject, AcademicYear, GradeCriteria
+)
+
+router = APIRouter(prefix="/api/chat", tags=["Chat Assistant"])
+
+
+# ==================== SCHEMAS ====================
+
+class ChatMessage(BaseModel):
+    message: str
+
+
+class ToolCall(BaseModel):
+    tool: str
+    params: Dict[str, Any]
+
+
+class ChatResponse(BaseModel):
+    reply: str
+    tool_used: Optional[str] = None
+    data: Optional[Any] = None
+    suggestions: Optional[List[str]] = None
+
+
+# ==================== INTENT DETECTION ====================
+
+def detect_intent(message: str) -> ToolCall:
+    """
+    Parse the user's natural language message and determine which
+    internal tool to call. Returns a ToolCall with the tool name
+    and extracted parameters.
+    """
+    msg = message.strip().lower()
+
+    # --- Attendance History ---
+    # Patterns: "attendance of 1234", "attendance for john", "attendance history 30 days"
+    attendance_patterns = [
+        r'attendance\s+(?:of|for|history\s+(?:of|for)?)\s+(.+?)(?:\s+(?:for|last|past)\s+(\d+)\s+days?)?$',
+        r'attendance\s+(.+?)(?:\s+(?:for|last|past)\s+(\d+)\s+days?)?$',
+        r'(?:show|get|fetch|find)\s+attendance\s+(?:of|for)\s+(.+?)(?:\s+(?:for|last|past)\s+(\d+)\s+days?)?$',
+        r'(.+?)\s+attendance(?:\s+(?:for|last|past)\s+(\d+)\s+days?)?$',
+    ]
+    for pattern in attendance_patterns:
+        m = re.search(pattern, msg)
+        if m and any(kw in msg for kw in ['attendance', 'absent', 'present']):
+            identifier = m.group(1).strip().strip('"\'')
+            days = int(m.group(2)) if m.group(2) else 30
+            # Clean up common filler words
+            identifier = re.sub(r'^(of|for|student|history)\s+', '', identifier).strip()
+            if identifier:
+                return ToolCall(tool="attendance_history", params={"identifier": identifier, "days": days})
+
+    # --- Marks / Assessment ---
+    marks_patterns = [
+        r'(?:marks|results?|assessment|exam|score|grade)s?\s+(?:of|for|details?\s+(?:of|for)?)\s+(.+)',
+        r'(?:show|get|fetch|find)\s+(?:marks|results?|assessment|exam|score|grade)s?\s+(?:of|for)\s+(.+)',
+        r'(.+?)\s+(?:marks|results?|assessment|exam|score|grade)s?',
+        r'(?:how\s+(?:did|has|is))\s+(.+?)\s+(?:perform|score|do|did)',
+    ]
+    for pattern in marks_patterns:
+        m = re.search(pattern, msg)
+        if m and any(kw in msg for kw in ['mark', 'result', 'assess', 'exam', 'score', 'grade', 'perform']):
+            identifier = m.group(1).strip().strip('"\'')
+            identifier = re.sub(r'^(of|for|student)\s+', '', identifier).strip()
+            if identifier:
+                return ToolCall(tool="marks_details", params={"identifier": identifier})
+
+    # --- Student Details ---
+    student_patterns = [
+        r'(?:student|details?|info|information|profile)\s+(?:of|for|about)\s+(.+)',
+        r'(?:show|get|fetch|find|search|look\s*up|who\s+is)\s+(?:student\s+)?(.+)',
+        r'(?:tell\s+me\s+about)\s+(.+)',
+        r'(?:student)\s+(.+)',
+    ]
+    for pattern in student_patterns:
+        m = re.search(pattern, msg)
+        if m:
+            identifier = m.group(1).strip().strip('"\'')
+            identifier = re.sub(r'^(student|details?|of|for)\s+', '', identifier).strip()
+            if identifier:
+                return ToolCall(tool="student_details", params={"identifier": identifier})
+
+    # If message looks like an admission number or short name, default to student lookup
+    if re.match(r'^[A-Za-z0-9/\-]+$', msg.strip()) and len(msg.strip()) <= 30:
+        return ToolCall(tool="student_details", params={"identifier": msg.strip()})
+
+    # --- Help / Unknown ---
+    return ToolCall(tool="help", params={})
+
+
+# ==================== TOOLS ====================
+
+def find_student(db: Session, identifier: str) -> Optional[Student]:
+    """Find a student by admission number, name, or RFID."""
+    # Try exact admission number match first
+    student = db.query(Student).options(
+        joinedload(Student.class_info)
+    ).filter(
+        Student.admission_number == identifier,
+        Student.is_active == True
+    ).first()
+    if student:
+        return student
+
+    # Try case-insensitive admission number
+    student = db.query(Student).options(
+        joinedload(Student.class_info)
+    ).filter(
+        func.lower(Student.admission_number) == identifier.lower(),
+        Student.is_active == True
+    ).first()
+    if student:
+        return student
+
+    # Try name search (first name or surname contains the query)
+    students = db.query(Student).options(
+        joinedload(Student.class_info)
+    ).filter(
+        Student.is_active == True,
+        or_(
+            func.lower(Student.first_name).contains(identifier.lower()),
+            func.lower(Student.surname).contains(identifier.lower()),
+            func.lower(Student.first_name + " " + func.coalesce(Student.surname, "")).contains(identifier.lower())
+        )
+    ).all()
+
+    if len(students) == 1:
+        return students[0]
+    elif len(students) > 1:
+        # Return the first match but note there are multiple
+        return students[0]  # Caller can check for multiples separately
+
+    return None
+
+
+def find_students_multiple(db: Session, identifier: str) -> List[Student]:
+    """Find all students matching a name/admission number."""
+    # Exact admission number
+    student = db.query(Student).options(
+        joinedload(Student.class_info)
+    ).filter(
+        func.lower(Student.admission_number) == identifier.lower(),
+        Student.is_active == True
+    ).first()
+    if student:
+        return [student]
+
+    # Name search
+    return db.query(Student).options(
+        joinedload(Student.class_info)
+    ).filter(
+        Student.is_active == True,
+        or_(
+            func.lower(Student.first_name).contains(identifier.lower()),
+            func.lower(Student.surname).contains(identifier.lower()),
+            func.lower(Student.first_name + " " + func.coalesce(Student.surname, "")).contains(identifier.lower())
+        )
+    ).limit(10).all()
+
+
+def tool_student_details(db: Session, identifier: str) -> ChatResponse:
+    """Tool: Get student details by admission number or name."""
+    students = find_students_multiple(db, identifier)
+
+    if not students:
+        return ChatResponse(
+            reply=f"❌ No student found matching **\"{identifier}\"**. Please check the admission number or name and try again.",
+            tool_used="student_details",
+            suggestions=[
+                "Try: student details of <admission_number>",
+                "Try: find <student name>",
+            ]
+        )
+
+    if len(students) > 1:
+        # Multiple matches — list them
+        lines = [f"🔍 Found **{len(students)} students** matching \"{identifier}\":\n"]
+        student_data = []
+        for i, s in enumerate(students, 1):
+            cls = f"{s.class_info.class_name} - {s.class_info.section_name}" if s.class_info else "N/A"
+            name = f"{s.first_name} {s.surname or ''}".strip()
+            lines.append(f"**{i}.** {name} | Adm: `{s.admission_number}` | Class: {cls}")
+            student_data.append({
+                "id": s.id,
+                "name": name,
+                "admission_number": s.admission_number,
+                "class": cls,
+            })
+        lines.append("\n💡 Please specify the exact admission number for detailed info.")
+        return ChatResponse(
+            reply="\n".join(lines),
+            tool_used="student_details",
+            data=student_data,
+            suggestions=[f"student details of {s.admission_number}" for s in students[:3]]
+        )
+
+    # Single student found
+    s = students[0]
+    cls = f"{s.class_info.class_name} - {s.class_info.section_name}" if s.class_info else "N/A"
+    name = f"{s.first_name} {s.surname or ''}".strip()
+
+    details = {
+        "id": s.id,
+        "name": name,
+        "admission_number": s.admission_number,
+        "class": cls,
+        "gender": s.gender,
+        "date_of_birth": str(s.date_of_birth) if s.date_of_birth else None,
+        "father_guardian": s.father_guardian_name,
+        "mother": s.mother_name,
+        "mobile": s.mobile_number,
+        "email": s.email,
+        "aadhaar": s.aadhaar_number,
+        "pen": s.pen,
+        "rfid": s.rfid_id,
+        "blood_group": s.blood_group,
+        "address": s.address,
+        "admission_date": str(s.admission_date) if s.admission_date else None,
+    }
+
+    reply_lines = [
+        f"## 🎓 Student Profile: {name}",
+        "",
+        f"| Field | Details |",
+        f"|-------|---------|",
+        f"| **Admission No** | {s.admission_number} |",
+        f"| **Class** | {cls} |",
+        f"| **Gender** | {s.gender or 'N/A'} |",
+        f"| **Date of Birth** | {s.date_of_birth or 'N/A'} |",
+        f"| **Father/Guardian** | {s.father_guardian_name or 'N/A'} |",
+        f"| **Mother** | {s.mother_name or 'N/A'} |",
+        f"| **Mobile** | {s.mobile_number or 'N/A'} |",
+        f"| **Email** | {s.email or 'N/A'} |",
+        f"| **Aadhaar** | {s.aadhaar_number or 'N/A'} |",
+        f"| **PEN** | {s.pen or 'N/A'} |",
+        f"| **Blood Group** | {s.blood_group or 'N/A'} |",
+        f"| **RFID ID** | {s.rfid_id or 'N/A'} |",
+        f"| **Address** | {s.address or 'N/A'} |",
+    ]
+
+    return ChatResponse(
+        reply="\n".join(reply_lines),
+        tool_used="student_details",
+        data=details,
+        suggestions=[
+            f"attendance of {s.admission_number} last 30 days",
+            f"marks of {s.admission_number}",
+        ]
+    )
+
+
+def tool_attendance_history(db: Session, identifier: str, days: int = 30) -> ChatResponse:
+    """Tool: Get attendance history for a student."""
+    student = find_student(db, identifier)
+    if not student:
+        return ChatResponse(
+            reply=f"❌ No student found matching **\"{identifier}\"**. Please check and try again.",
+            tool_used="attendance_history",
+            suggestions=["Try: attendance of <admission_number> last 30 days"]
+        )
+
+    name = f"{student.first_name} {student.surname or ''}".strip()
+    cls = f"{student.class_info.class_name} - {student.class_info.section_name}" if student.class_info else "N/A"
+
+    end_date = date.today()
+    start_date = end_date - timedelta(days=days - 1)
+
+    # Get attendance logs
+    logs = db.query(AttendanceLog).filter(
+        AttendanceLog.student_id == student.id,
+        AttendanceLog.attendance_date >= start_date,
+        AttendanceLog.attendance_date <= end_date
+    ).order_by(AttendanceLog.attendance_date.desc()).all()
+
+    # Count statuses
+    present = sum(1 for l in logs if l.status in ("present", "late"))
+    absent = sum(1 for l in logs if l.status == "absent")
+    late = sum(1 for l in logs if l.status == "late")
+    total_logged = len(logs)
+
+    # Working days in range (Mon-Sat)
+    working_days = sum(1 for d in range((end_date - start_date).days + 1)
+                       if (start_date + timedelta(days=d)).weekday() < 6)
+
+    not_marked = max(0, working_days - total_logged)
+    total_absent = absent + not_marked
+    percentage = round((present / working_days * 100), 1) if working_days > 0 else 0
+
+    # Build day-wise table (last 15 entries max for readability)
+    recent_logs = logs[:15]
+
+    reply_lines = [
+        f"## 📋 Attendance History: {name}",
+        f"**Class:** {cls} | **Period:** Last {days} days ({start_date} to {end_date})",
+        "",
+        f"### Summary",
+        f"| Metric | Count |",
+        f"|--------|-------|",
+        f"| Working Days | {working_days} |",
+        f"| ✅ Present | {present} |",
+        f"| ❌ Absent | {total_absent} |",
+        f"| ⏰ Late | {late} |",
+        f"| 📊 Attendance % | **{percentage}%** |",
+        "",
+    ]
+
+    if recent_logs:
+        reply_lines.append("### Recent Records")
+        reply_lines.append("| Date | Status | Check-in | Check-out |")
+        reply_lines.append("|------|--------|----------|-----------|")
+        for log in recent_logs:
+            status_icon = {"present": "✅", "absent": "❌", "late": "⏰", "half_day": "🔶"}.get(log.status, "❓")
+            checkin = log.check_in_time.strftime("%I:%M %p") if log.check_in_time else "—"
+            checkout = log.check_out_time.strftime("%I:%M %p") if log.check_out_time else "—"
+            reply_lines.append(f"| {log.attendance_date} | {status_icon} {log.status.title()} | {checkin} | {checkout} |")
+
+    data = {
+        "student_id": student.id,
+        "student_name": name,
+        "class": cls,
+        "period_days": days,
+        "working_days": working_days,
+        "present": present,
+        "absent": total_absent,
+        "late": late,
+        "percentage": percentage,
+    }
+
+    return ChatResponse(
+        reply="\n".join(reply_lines),
+        tool_used="attendance_history",
+        data=data,
+        suggestions=[
+            f"attendance of {student.admission_number} last 60 days",
+            f"marks of {student.admission_number}",
+            f"student details of {student.admission_number}",
+        ]
+    )
+
+
+def tool_marks_details(db: Session, identifier: str) -> ChatResponse:
+    """Tool: Get assessment / marks details for a student."""
+    student = find_student(db, identifier)
+    if not student:
+        return ChatResponse(
+            reply=f"❌ No student found matching **\"{identifier}\"**. Please check and try again.",
+            tool_used="marks_details",
+            suggestions=["Try: marks of <admission_number>"]
+        )
+
+    name = f"{student.first_name} {student.surname or ''}".strip()
+    cls = f"{student.class_info.class_name} - {student.class_info.section_name}" if student.class_info else "N/A"
+
+    # Get all marks for this student with related data
+    marks = db.query(StudentExamMark).options(
+        joinedload(StudentExamMark.subject),
+        joinedload(StudentExamMark.exam_type),
+        joinedload(StudentExamMark.academic_year),
+    ).filter(
+        StudentExamMark.student_id == student.id
+    ).order_by(
+        StudentExamMark.academic_year_id.desc(),
+        StudentExamMark.exam_type_id,
+        StudentExamMark.subject_id,
+    ).all()
+
+    if not marks:
+        return ChatResponse(
+            reply=f"📝 No exam marks found for **{name}** ({student.admission_number}).\n\nThe student may not have any marks entered yet.",
+            tool_used="marks_details",
+            data={"student_id": student.id, "student_name": name, "marks": []},
+            suggestions=[
+                f"attendance of {student.admission_number} last 30 days",
+                f"student details of {student.admission_number}",
+            ]
+        )
+
+    # Load grade criteria for grading
+    grade_criteria = db.query(GradeCriteria).filter(
+        GradeCriteria.is_active == True
+    ).order_by(GradeCriteria.min_percentage.desc()).all()
+
+    def get_grade(pct: float) -> str:
+        for gc in grade_criteria:
+            if gc.min_percentage <= pct <= gc.max_percentage:
+                return gc.grade
+        return "N/A"
+
+    # Group by exam type
+    exam_groups: Dict[str, List] = {}
+    for mark in marks:
+        exam_name = mark.exam_type.name if mark.exam_type else "Unknown"
+        ay = mark.academic_year.name if mark.academic_year else ""
+        key = f"{exam_name} ({ay})" if ay else exam_name
+        if key not in exam_groups:
+            exam_groups[key] = []
+        exam_groups[key].append(mark)
+
+    reply_lines = [
+        f"## 📝 Assessment Report: {name}",
+        f"**Class:** {cls} | **Admission No:** {student.admission_number}",
+        "",
+    ]
+
+    all_marks_data = []
+
+    for exam_key, exam_marks in exam_groups.items():
+        reply_lines.append(f"### 📄 {exam_key}")
+        reply_lines.append("| Subject | Marks | Max | Min | % | Grade | Status |")
+        reply_lines.append("|---------|-------|-----|-----|---|-------|--------|")
+
+        total_obtained = 0
+        total_max = 0
+        exam_data = {"exam": exam_key, "subjects": []}
+
+        for m in exam_marks:
+            subj = m.subject.name if m.subject else "Unknown"
+            if m.is_absent:
+                reply_lines.append(f"| {subj} | AB | {m.max_marks} | {m.min_marks} | — | — | ❌ Absent |")
+                exam_data["subjects"].append({
+                    "subject": subj, "marks": "AB", "max": m.max_marks,
+                    "min": m.min_marks, "percentage": None, "grade": None, "status": "Absent"
+                })
+            else:
+                obtained = m.marks_obtained or 0
+                pct = round(obtained / m.max_marks * 100, 1) if m.max_marks > 0 else 0
+                grade = get_grade(pct)
+                passed = obtained >= (m.min_marks or 0)
+                status = "✅ Pass" if passed else "❌ Fail"
+                reply_lines.append(f"| {subj} | {obtained} | {m.max_marks} | {m.min_marks} | {pct}% | {grade} | {status} |")
+                total_obtained += obtained
+                total_max += m.max_marks
+                exam_data["subjects"].append({
+                    "subject": subj, "marks": obtained, "max": m.max_marks,
+                    "min": m.min_marks, "percentage": pct, "grade": grade,
+                    "status": "Pass" if passed else "Fail"
+                })
+
+        if total_max > 0:
+            overall_pct = round(total_obtained / total_max * 100, 1)
+            overall_grade = get_grade(overall_pct)
+            reply_lines.append(f"| **Total** | **{total_obtained}** | **{total_max}** | — | **{overall_pct}%** | **{overall_grade}** | — |")
+            exam_data["total_obtained"] = total_obtained
+            exam_data["total_max"] = total_max
+            exam_data["overall_percentage"] = overall_pct
+            exam_data["overall_grade"] = overall_grade
+
+        reply_lines.append("")
+        all_marks_data.append(exam_data)
+
+    return ChatResponse(
+        reply="\n".join(reply_lines),
+        tool_used="marks_details",
+        data={"student_id": student.id, "student_name": name, "class": cls, "exams": all_marks_data},
+        suggestions=[
+            f"attendance of {student.admission_number} last 30 days",
+            f"student details of {student.admission_number}",
+        ]
+    )
+
+
+def tool_help() -> ChatResponse:
+    """Tool: Show help / available commands."""
+    return ChatResponse(
+        reply=(
+            "## 🤖 School Assistant — Available Commands\n\n"
+            "I can help you find information about students. Here's what I can do:\n\n"
+            "### 1️⃣ Student Details\n"
+            "Find student info by name or admission number.\n"
+            "- `student details of 1234`\n"
+            "- `find John`\n"
+            "- `who is Ravi Kumar`\n\n"
+            "### 2️⃣ Attendance History\n"
+            "Check attendance records for a student.\n"
+            "- `attendance of 1234 last 30 days`\n"
+            "- `attendance history of John`\n"
+            "- `show attendance for 1234 last 7 days`\n\n"
+            "### 3️⃣ Marks / Assessment\n"
+            "View exam marks and grades for a student.\n"
+            "- `marks of 1234`\n"
+            "- `results for John`\n"
+            "- `assessment details of 1234`\n\n"
+            "---\n"
+            "💡 **Tip:** You can use admission numbers or student names in any query!"
+        ),
+        tool_used="help",
+        suggestions=[
+            "student details of <admission_no>",
+            "attendance of <student> last 30 days",
+            "marks of <student>",
+        ]
+    )
+
+
+# ==================== ENDPOINT ====================
+
+@router.post("/message", response_model=ChatResponse)
+async def chat_message(
+    body: ChatMessage,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Process a chat message using a tool-calling approach (MCP pattern).
+    
+    1. Parse the user's message to detect intent
+    2. Route to the appropriate internal tool
+    3. Execute the database query
+    4. Return a formatted response
+    """
+    intent = detect_intent(body.message)
+
+    if intent.tool == "student_details":
+        return tool_student_details(db, intent.params["identifier"])
+    elif intent.tool == "attendance_history":
+        return tool_attendance_history(db, intent.params["identifier"], intent.params.get("days", 30))
+    elif intent.tool == "marks_details":
+        return tool_marks_details(db, intent.params["identifier"])
+    else:
+        return tool_help()

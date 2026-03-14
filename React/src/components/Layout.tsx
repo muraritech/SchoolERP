@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import logoImg from '../assets/logo.jpg';
+import ChatWidget from './ChatWidget';
 import {
   FiHome, FiUsers, FiCheckSquare, FiFileText, FiSettings,
   FiChevronDown, FiChevronRight, FiMenu, FiLogOut, FiSearch,
@@ -486,6 +487,9 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
           <div className="p-6">{children}</div>
         </main>
       </div>
+
+      {/* Chat Widget */}
+      <ChatWidget />
 
       {/* Custom scrollbar styles */}
       <style>{`
