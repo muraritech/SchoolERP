@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import attendanceService, { DailyAttendanceRecord, AttendanceLog } from '../../services/attendanceService';
+import attendanceService, { DailyAttendanceRecord, AttendanceLog, PaginatedResponse } from '../../services/attendanceService';
 import deviceService, { AttendanceDevice } from '../../services/deviceService';
 
 interface ClassOption {

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, func
 from database import get_db
-from models import Student, Class, User, ClassName, Section, ClassSection, Subject, GradeCriteria
+from models import Student, Class, User, ClassName, Section, ClassSection, Subject, GradeCriteria, AttendanceLog, StudentExamMark, ExamType
 from schemas import (
     StudentCreate, StudentResponse, StudentUpdate, 
     StudentSearchFilters, StudentListResponse
@@ -11,7 +11,7 @@ from auth import get_current_user, require_role
 from typing import Optional, List
 import csv
 import io
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 import time
 
 router = APIRouter(prefix="/api/students", tags=["Student Management"])
@@ -585,6 +585,7 @@ async def get_student_performance_report(
     """
     Get performance report for a student including:
     - Student details
+    - Attendance summary
     - Grade scale
     """
     # Get student with class info
@@ -618,6 +619,112 @@ async def get_student_performance_report(
             "E": "Below 33%"
         }
     
+    # Calculate attendance data
+    # Get the current academic year (Jan to Dec of current year or adjust as needed)
+    current_year = date.today().year
+    year_start = date(current_year, 1, 1)
+    year_end = date.today()
+    
+    # Calculate working days (exclude Sundays)
+    total_working_days = sum(1 for d in range((year_end - year_start).days + 1)
+                             if (year_start + timedelta(days=d)).weekday() < 6)
+    
+    # Get attendance counts for this student
+    attendance_counts = db.query(
+        AttendanceLog.status,
+        func.count(AttendanceLog.id)
+    ).filter(
+        AttendanceLog.student_id == student_id,
+        AttendanceLog.attendance_date >= year_start,
+        AttendanceLog.attendance_date <= year_end
+    ).group_by(AttendanceLog.status).all()
+    
+    counts_dict = {status: count for status, count in attendance_counts}
+    days_present = counts_dict.get("present", 0) + counts_dict.get("late", 0)
+    days_late = counts_dict.get("late", 0)
+    days_absent = total_working_days - days_present if total_working_days > days_present else 0
+    
+    attendance_percentage = round((days_present / total_working_days * 100), 2) if total_working_days > 0 else 0
+    
+    # Fetch exam marks for this student
+    exam_marks = db.query(StudentExamMark).options(
+        joinedload(StudentExamMark.subject),
+        joinedload(StudentExamMark.exam_type)
+    ).filter(
+        StudentExamMark.student_id == student_id
+    ).all()
+    
+    # Group marks by exam type
+    exams_dict = {}
+    for mark in exam_marks:
+        if not mark.exam_type:
+            continue
+        exam_id = mark.exam_type_id
+        if exam_id not in exams_dict:
+            exams_dict[exam_id] = {
+                "exam_name": mark.exam_type.name,
+                "exam_date": str(mark.created_at.date()) if mark.created_at else None,
+                "subjects": [],
+                "total_marks_obtained": 0,
+                "total_max_marks": 0
+            }
+        
+        # Calculate grade and grade point for this subject
+        marks_obtained = mark.marks_obtained if mark.marks_obtained is not None else 0
+        max_marks = mark.max_marks or 50
+        percentage = (marks_obtained / max_marks * 100) if max_marks > 0 else 0
+        
+        subject_grade = "N/A"
+        subject_grade_point = 0.0
+        for gc in grade_criteria:
+            if gc.min_percentage <= percentage <= gc.max_percentage:
+                subject_grade = gc.grade
+                subject_grade_point = gc.grade_point if gc.grade_point else 0.0
+                break
+        
+        subject_data = {
+            "subject_name": mark.subject.name if mark.subject else "Unknown",
+            "marks_obtained": int(marks_obtained) if not mark.is_absent else "AB",
+            "total_marks": int(max_marks),
+            "grade_point": round(subject_grade_point, 1),
+            "grade": subject_grade,
+            "is_absent": mark.is_absent
+        }
+        exams_dict[exam_id]["subjects"].append(subject_data)
+        
+        if not mark.is_absent:
+            exams_dict[exam_id]["total_marks_obtained"] += marks_obtained
+            exams_dict[exam_id]["total_max_marks"] += max_marks
+    
+    # Calculate overall GPA and grade for each exam
+    exams_list = []
+    for exam_id, exam_data in exams_dict.items():
+        total_obtained = exam_data["total_marks_obtained"]
+        total_max = exam_data["total_max_marks"]
+        overall_percentage = (total_obtained / total_max * 100) if total_max > 0 else 0
+        
+        # Calculate average GPA from subject grade points
+        subject_gpa_list = [s["grade_point"] for s in exam_data["subjects"] if not s.get("is_absent", False)]
+        average_gpa = sum(subject_gpa_list) / len(subject_gpa_list) if subject_gpa_list else 0.0
+        # Round to nearest decimal (1 decimal place)
+        average_gpa = round(average_gpa, 1)
+        
+        overall_grade = "N/A"
+        for gc in grade_criteria:
+            if gc.min_percentage <= overall_percentage <= gc.max_percentage:
+                overall_grade = gc.grade
+                break
+        
+        exams_list.append({
+            "exam_name": exam_data["exam_name"],
+            "exam_date": exam_data["exam_date"],
+            "subjects": exam_data["subjects"],
+            "total_marks_obtained": int(total_obtained),
+            "total_max_marks": int(total_max),
+            "average_gpa": average_gpa,
+            "overall_grade": overall_grade
+        })
+    
     return {
         "student": {
             "id": student.id,
@@ -637,13 +744,13 @@ async def get_student_performance_report(
             "photo_url": student.photo_url
         },
         "attendance": {
-            "from_date": None,
-            "to_date": None,
-            "total_working_days": 0,
-            "days_present": 0,
-            "days_absent": 0,
-            "days_leave": 0,
-            "attendance_percentage": 0
+            "from_date": str(year_start),
+            "to_date": str(year_end),
+            "total_working_days": total_working_days,
+            "days_present": days_present,
+            "days_absent": days_absent,
+            "days_late": days_late,
+            "attendance_percentage": attendance_percentage
         },
         "fees": {
             "total_fee_amount": 0,
@@ -652,6 +759,6 @@ async def get_student_performance_report(
             "total_partial": 0,
             "fee_records": []
         },
-        "exams": [],
+        "exams": exams_list,
         "grade_scale": grade_scale
     }

@@ -17,7 +17,7 @@ import ManageExams from './pages/ManageExams/ManageExams';
 import MapExams from './pages/MapExams/MapExams';
 import MarksEntry from './pages/MarksEntry/MarksEntry';
 import Devices from './pages/Devices/Devices';
-import DailyAttendance from './pages/DailyAttendance/DailyAttendance';
+import AttendanceSummary from './pages/AttendanceSummary/AttendanceSummary';
 import SMSSettings from './pages/SMSSettings/SMSSettings';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
@@ -196,10 +196,10 @@ const AppRoutes = () => {
         }
       />
       <Route
-        path="/attendance/daily"
+        path="/attendance/summary"
         element={
           <ProtectedRoute>
-            <DailyAttendance />
+            <AttendanceSummary />
           </ProtectedRoute>
         }
       />

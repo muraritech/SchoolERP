@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func, and_
+from sqlalchemy import func, and_, case
 from database import get_db
 from models import AttendanceLog, AttendanceDevice, Student, Class, User, SMSConfig, SMSLog, SMSTemplate
 from schemas import (
@@ -179,16 +179,18 @@ async def create_manual_attendance(
     return build_attendance_response(log)
 
 
-@router.get("/daily", response_model=List[dict])
+@router.get("/daily", response_model=dict)
 async def get_daily_attendance(
     attendance_date: date = Query(default=None, description="Date for attendance (defaults to today)"),
     class_name: Optional[str] = Query(None, description="Filter by class name"),
     section_name: Optional[str] = Query(None, description="Filter by section name"),
     status_filter: Optional[str] = Query(None, description="Filter by status (present, absent, late)"),
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(20, ge=1, le=100, description="Items per page"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Get daily attendance report."""
+    """Get daily attendance report with pagination."""
     if attendance_date is None:
         attendance_date = date.today()
     
@@ -202,16 +204,22 @@ async def get_daily_attendance(
         if section_name:
             students_query = students_query.filter(Class.section_name == section_name)
     
-    students = students_query.all()
+    # Get total count before pagination
+    total_students = students_query.count()
+    
+    # Apply pagination
+    students_query = students_query.order_by(Student.first_name)
+    offset = (page - 1) * page_size
+    students = students_query.offset(offset).limit(page_size).all()
     
     # Get attendance logs for the date
+    student_ids = [s.id for s in students]
     logs_query = db.query(AttendanceLog).options(
-        joinedload(AttendanceLog.student).joinedload(Student.class_info),
         joinedload(AttendanceLog.device)
-    ).filter(AttendanceLog.attendance_date == attendance_date)
-    
-    if status_filter:
-        logs_query = logs_query.filter(AttendanceLog.status == status_filter)
+    ).filter(
+        AttendanceLog.attendance_date == attendance_date,
+        AttendanceLog.student_id.in_(student_ids) if student_ids else False
+    )
     
     attendance_logs = logs_query.all()
     attendance_by_student = {log.student_id: log for log in attendance_logs}
@@ -220,11 +228,14 @@ async def get_daily_attendance(
     for student in students:
         log = attendance_by_student.get(student.id)
         
+        student_status = log.status if log else "absent"
+        
         if status_filter:
-            # Only include if matches filter (for absent, include those without logs)
             if status_filter == "absent" and log:
                 continue
             elif status_filter != "absent" and not log:
+                continue
+            elif status_filter != "absent" and log and log.status != status_filter:
                 continue
         
         results.append({
@@ -238,13 +249,21 @@ async def get_daily_attendance(
             "attendance_date": attendance_date,
             "check_in_time": log.check_in_time if log else None,
             "check_out_time": log.check_out_time if log else None,
-            "status": log.status if log else "absent",
+            "status": student_status,
             "device_name": log.device.device_name if log and log.device else None,
             "is_manual_entry": log.is_manual_entry if log else False,
             "attendance_id": log.id if log else None
         })
     
-    return results
+    total_pages = (total_students + page_size - 1) // page_size
+    
+    return {
+        "data": results,
+        "total": total_students,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages
+    }
 
 
 @router.get("/report", response_model=List[StudentAttendanceSummary])
@@ -530,3 +549,406 @@ async def get_live_attendance(
     ).order_by(AttendanceLog.created_at.desc()).limit(limit).all()
     
     return [build_attendance_response(log) for log in logs]
+
+
+@router.get("/summary/weekly", response_model=dict)
+async def get_weekly_attendance_summary(
+    week_start_date: date = Query(..., description="Monday of the week"),
+    class_name: Optional[str] = Query(None, description="Filter by class name"),
+    section_name: Optional[str] = Query(None, description="Filter by section name"),
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(20, ge=1, le=100, description="Items per page"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get weekly attendance summary (Monday to Saturday) with pagination."""
+    week_end_date = week_start_date + timedelta(days=5)  # Saturday
+    
+    # Get students
+    students_query = db.query(Student).options(
+        joinedload(Student.class_info)
+    ).filter(Student.is_active == True)
+    
+    if class_name:
+        students_query = students_query.join(Class).filter(Class.class_name == class_name)
+        if section_name:
+            students_query = students_query.filter(Class.section_name == section_name)
+    
+    # Get total count
+    total_students = students_query.count()
+    
+    # Apply pagination
+    students_query = students_query.order_by(Student.first_name)
+    offset = (page - 1) * page_size
+    students = students_query.offset(offset).limit(page_size).all()
+    
+    working_days = 6  # Mon-Sat
+    
+    results = []
+    for student in students:
+        # Get attendance counts
+        attendance_counts = db.query(
+            AttendanceLog.status,
+            func.count(AttendanceLog.id)
+        ).filter(
+            AttendanceLog.student_id == student.id,
+            AttendanceLog.attendance_date >= week_start_date,
+            AttendanceLog.attendance_date <= week_end_date
+        ).group_by(AttendanceLog.status).all()
+        
+        counts_dict = {status: count for status, count in attendance_counts}
+        present_days = counts_dict.get("present", 0) + counts_dict.get("late", 0)
+        late_days = counts_dict.get("late", 0)
+        absent_days = working_days - present_days
+        
+        percentage = (present_days / working_days * 100) if working_days > 0 else 0
+        
+        results.append({
+            "student_id": student.id,
+            "student_name": f"{student.first_name} {student.surname or ''}".strip(),
+            "admission_number": student.admission_number,
+            "class_name": student.class_info.class_name if student.class_info else None,
+            "section_name": student.class_info.section_name if student.class_info else None,
+            "total_days": working_days,
+            "present_days": present_days,
+            "absent_days": absent_days,
+            "late_days": late_days,
+            "attendance_percentage": round(percentage, 2),
+            "week_start": week_start_date,
+            "week_end": week_end_date
+        })
+    
+    total_pages = (total_students + page_size - 1) // page_size
+    
+    return {
+        "data": results,
+        "total": total_students,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages
+    }
+
+
+@router.get("/summary/monthly", response_model=dict)
+async def get_monthly_attendance_summary(
+    year: int = Query(..., description="Year"),
+    month: int = Query(..., description="Month (1-12)"),
+    class_name: Optional[str] = Query(None, description="Filter by class name"),
+    section_name: Optional[str] = Query(None, description="Filter by section name"),
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(20, ge=1, le=100, description="Items per page"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get monthly attendance summary with pagination."""
+    from calendar import monthrange
+    
+    month_start = date(year, month, 1)
+    _, last_day = monthrange(year, month)
+    month_end = date(year, month, last_day)
+    
+    # Calculate working days (exclude Sundays)
+    working_days = sum(1 for d in range(last_day) if (month_start + timedelta(days=d)).weekday() < 6)
+    
+    # Get students
+    students_query = db.query(Student).options(
+        joinedload(Student.class_info)
+    ).filter(Student.is_active == True)
+    
+    if class_name:
+        students_query = students_query.join(Class).filter(Class.class_name == class_name)
+        if section_name:
+            students_query = students_query.filter(Class.section_name == section_name)
+    
+    # Get total count
+    total_students = students_query.count()
+    
+    # Apply pagination
+    students_query = students_query.order_by(Student.first_name)
+    offset = (page - 1) * page_size
+    students = students_query.offset(offset).limit(page_size).all()
+    
+    results = []
+    for student in students:
+        attendance_counts = db.query(
+            AttendanceLog.status,
+            func.count(AttendanceLog.id)
+        ).filter(
+            AttendanceLog.student_id == student.id,
+            AttendanceLog.attendance_date >= month_start,
+            AttendanceLog.attendance_date <= month_end
+        ).group_by(AttendanceLog.status).all()
+        
+        counts_dict = {status: count for status, count in attendance_counts}
+        present_days = counts_dict.get("present", 0) + counts_dict.get("late", 0)
+        late_days = counts_dict.get("late", 0)
+        absent_days = working_days - present_days
+        
+        percentage = (present_days / working_days * 100) if working_days > 0 else 0
+        
+        results.append({
+            "student_id": student.id,
+            "student_name": f"{student.first_name} {student.surname or ''}".strip(),
+            "admission_number": student.admission_number,
+            "class_name": student.class_info.class_name if student.class_info else None,
+            "section_name": student.class_info.section_name if student.class_info else None,
+            "total_days": working_days,
+            "present_days": present_days,
+            "absent_days": absent_days,
+            "late_days": late_days,
+            "attendance_percentage": round(percentage, 2),
+            "month": month,
+            "year": year,
+            "month_name": month_start.strftime("%B")
+        })
+    
+    total_pages = (total_students + page_size - 1) // page_size
+    
+    return {
+        "data": results,
+        "total": total_students,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages
+    }
+
+
+@router.get("/summary/yearly", response_model=dict)
+async def get_yearly_attendance_summary(
+    year: int = Query(..., description="Academic year"),
+    class_name: Optional[str] = Query(None, description="Filter by class name"),
+    section_name: Optional[str] = Query(None, description="Filter by section name"),
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(20, ge=1, le=100, description="Items per page"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get yearly attendance summary with pagination."""
+    from calendar import monthrange
+    
+    year_start = date(year, 1, 1)
+    year_end = date(year, 12, 31)
+    
+    # Calculate working days for the year (exclude Sundays)
+    working_days = sum(1 for d in range((year_end - year_start).days + 1) 
+                       if (year_start + timedelta(days=d)).weekday() < 6)
+    
+    # Get students
+    students_query = db.query(Student).options(
+        joinedload(Student.class_info)
+    ).filter(Student.is_active == True)
+    
+    if class_name:
+        students_query = students_query.join(Class).filter(Class.class_name == class_name)
+        if section_name:
+            students_query = students_query.filter(Class.section_name == section_name)
+    
+    # Get total count
+    total_students = students_query.count()
+    
+    # Apply pagination
+    students_query = students_query.order_by(Student.first_name)
+    offset = (page - 1) * page_size
+    students = students_query.offset(offset).limit(page_size).all()
+    
+    results = []
+    for student in students:
+        attendance_counts = db.query(
+            AttendanceLog.status,
+            func.count(AttendanceLog.id)
+        ).filter(
+            AttendanceLog.student_id == student.id,
+            AttendanceLog.attendance_date >= year_start,
+            AttendanceLog.attendance_date <= year_end
+        ).group_by(AttendanceLog.status).all()
+        
+        counts_dict = {status: count for status, count in attendance_counts}
+        present_days = counts_dict.get("present", 0) + counts_dict.get("late", 0)
+        late_days = counts_dict.get("late", 0)
+        absent_days = working_days - present_days
+        
+        percentage = (present_days / working_days * 100) if working_days > 0 else 0
+        
+        results.append({
+            "student_id": student.id,
+            "student_name": f"{student.first_name} {student.surname or ''}".strip(),
+            "admission_number": student.admission_number,
+            "class_name": student.class_info.class_name if student.class_info else None,
+            "section_name": student.class_info.section_name if student.class_info else None,
+            "total_days": working_days,
+            "present_days": present_days,
+            "absent_days": absent_days,
+            "late_days": late_days,
+            "attendance_percentage": round(percentage, 2),
+            "year": year
+        })
+    
+    total_pages = (total_students + page_size - 1) // page_size
+    
+    return {
+        "data": results,
+        "total": total_students,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages
+    }
+
+
+@router.get("/summary/overall", response_model=dict)
+async def get_overall_attendance_summary(
+    class_name: Optional[str] = Query(None, description="Filter by class name"),
+    section_name: Optional[str] = Query(None, description="Filter by section name"),
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(20, ge=1, le=100, description="Items per page"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get overall attendance percentage for all students with pagination."""
+    # Get students
+    students_query = db.query(Student).options(
+        joinedload(Student.class_info)
+    ).filter(Student.is_active == True)
+    
+    if class_name:
+        students_query = students_query.join(Class).filter(Class.class_name == class_name)
+        if section_name:
+            students_query = students_query.filter(Class.section_name == section_name)
+    
+    # Get total count
+    total_students = students_query.count()
+    
+    # Apply pagination
+    students_query = students_query.order_by(Student.first_name)
+    offset = (page - 1) * page_size
+    students = students_query.offset(offset).limit(page_size).all()
+    
+    results = []
+    for student in students:
+        # Get attendance stats in a single query
+        stats = db.query(
+            func.count(AttendanceLog.id).label('total'),
+            func.sum(case((AttendanceLog.status.in_(["present", "late"]), 1), else_=0)).label('present'),
+            func.sum(case((AttendanceLog.status == "late", 1), else_=0)).label('late'),
+            func.min(AttendanceLog.attendance_date).label('first_date'),
+            func.max(AttendanceLog.attendance_date).label('last_date')
+        ).filter(
+            AttendanceLog.student_id == student.id
+        ).first()
+        
+        total_logs = stats.total or 0
+        present_logs = stats.present or 0
+        late_logs = stats.late or 0
+        first_attendance = stats.first_date
+        last_attendance = stats.last_date
+        
+        # Calculate working days between first and last attendance
+        if first_attendance and last_attendance:
+            working_days = sum(1 for d in range((last_attendance - first_attendance).days + 1)
+                              if (first_attendance + timedelta(days=d)).weekday() < 6)
+        else:
+            working_days = 0
+        
+        absent_logs = working_days - present_logs if working_days > present_logs else 0
+        percentage = (present_logs / working_days * 100) if working_days > 0 else 0
+        
+        results.append({
+            "student_id": student.id,
+            "student_name": f"{student.first_name} {student.surname or ''}".strip(),
+            "admission_number": student.admission_number,
+            "class_name": student.class_info.class_name if student.class_info else None,
+            "section_name": student.class_info.section_name if student.class_info else None,
+            "total_days": working_days,
+            "present_days": present_logs,
+            "absent_days": absent_logs,
+            "late_days": late_logs,
+            "attendance_percentage": round(percentage, 2),
+            "first_attendance": first_attendance,
+            "last_attendance": last_attendance
+        })
+    
+    total_pages = (total_students + page_size - 1) // page_size
+    
+    return {
+        "data": results,
+        "total": total_students,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages
+    }
+
+
+@router.get("/student/{student_id}/history", response_model=dict)
+async def get_student_attendance_history(
+    student_id: int,
+    year: int = Query(None, description="Filter by year"),
+    month: int = Query(None, description="Filter by month"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get detailed attendance history for a specific student."""
+    student = db.query(Student).options(
+        joinedload(Student.class_info)
+    ).filter(Student.id == student_id).first()
+    
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+    
+    # Build date filters
+    logs_query = db.query(AttendanceLog).filter(
+        AttendanceLog.student_id == student_id
+    )
+    
+    if year:
+        if month:
+            from calendar import monthrange
+            start_date = date(year, month, 1)
+            _, last_day = monthrange(year, month)
+            end_date = date(year, month, last_day)
+        else:
+            start_date = date(year, 1, 1)
+            end_date = date(year, 12, 31)
+        
+        logs_query = logs_query.filter(
+            AttendanceLog.attendance_date >= start_date,
+            AttendanceLog.attendance_date <= end_date
+        )
+    
+    logs = logs_query.order_by(AttendanceLog.attendance_date.desc()).all()
+    
+    # Calculate summary
+    total_present = sum(1 for log in logs if log.status in ["present", "late"])
+    total_late = sum(1 for log in logs if log.status == "late")
+    total_absent = sum(1 for log in logs if log.status == "absent")
+    total_days = len(logs)
+    
+    percentage = (total_present / total_days * 100) if total_days > 0 else 0
+    
+    return {
+        "student": {
+            "id": student.id,
+            "name": f"{student.first_name} {student.surname or ''}".strip(),
+            "admission_number": student.admission_number,
+            "class_name": student.class_info.class_name if student.class_info else None,
+            "section_name": student.class_info.section_name if student.class_info else None,
+            "rfid_id": student.rfid_id,
+            "mobile_number": student.mobile_number
+        },
+        "summary": {
+            "total_days": total_days,
+            "present_days": total_present,
+            "absent_days": total_absent,
+            "late_days": total_late,
+            "attendance_percentage": round(percentage, 2)
+        },
+        "history": [
+            {
+                "date": log.attendance_date,
+                "status": log.status,
+                "check_in_time": log.check_in_time,
+                "check_out_time": log.check_out_time,
+                "is_manual": log.is_manual_entry,
+                "remarks": log.remarks
+            }
+            for log in logs
+        ]
+    }

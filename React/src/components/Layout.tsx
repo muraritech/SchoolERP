@@ -65,7 +65,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       icon: '✅', 
       roles: ['super_admin', 'admin', 'teacher'],
       subItems: [
-        { path: '/attendance/daily', label: 'Daily Attendance', icon: '📅', roles: ['super_admin', 'admin', 'teacher'] },
+        { path: '/attendance/summary', label: 'Attendance Summary', icon: '📊', roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/attendance/devices', label: 'Devices', icon: '📱', roles: ['super_admin', 'admin'] },
         { path: '/attendance/sms', label: 'SMS Settings', icon: '💬', roles: ['super_admin', 'admin'] },
       ]
