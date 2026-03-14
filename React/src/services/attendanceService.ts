@@ -144,6 +144,16 @@ export interface PaginatedResponse<T> {
   page: number;
   page_size: number;
   total_pages: number;
+  summary?: {
+    present: number;
+    absent: number;
+    late: number;
+    not_marked?: number;
+    percentage: number;
+    total_students?: number;
+    working_days?: number;
+    total_records?: number;
+  };
 }
 
 export interface AttendanceReportFilters {

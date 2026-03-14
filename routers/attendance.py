@@ -207,7 +207,30 @@ async def get_daily_attendance(
     # Get total count before pagination
     total_students = students_query.count()
     
-    # Apply pagination
+    # ===== Compute summary across ALL students (before pagination) =====
+    all_student_ids = [r[0] for r in students_query.with_entities(Student.id).all()]
+    
+    if all_student_ids:
+        day_status_counts = db.query(
+            AttendanceLog.status,
+            func.count(func.distinct(AttendanceLog.student_id))
+        ).filter(
+            AttendanceLog.attendance_date == attendance_date,
+            AttendanceLog.student_id.in_(all_student_ids)
+        ).group_by(AttendanceLog.status).all()
+    else:
+        day_status_counts = []
+    
+    sc = dict(day_status_counts)
+    summary_present = sc.get("present", 0)
+    summary_late = sc.get("late", 0)
+    summary_absent_marked = sc.get("absent", 0)
+    summary_total_marked = summary_present + summary_late + summary_absent_marked
+    summary_not_marked = max(0, total_students - summary_total_marked)
+    summary_total_absent = summary_absent_marked + summary_not_marked
+    summary_percentage = round((summary_present + summary_late) / total_students * 100, 1) if total_students > 0 else 0
+    
+    # ===== Apply pagination =====
     students_query = students_query.order_by(Student.first_name)
     offset = (page - 1) * page_size
     students = students_query.offset(offset).limit(page_size).all()
@@ -231,7 +254,7 @@ async def get_daily_attendance(
         student_status = log.status if log else "absent"
         
         if status_filter:
-            if status_filter == "absent" and log:
+            if status_filter == "absent" and log and log.status != "absent":
                 continue
             elif status_filter != "absent" and not log:
                 continue
@@ -262,7 +285,14 @@ async def get_daily_attendance(
         "total": total_students,
         "page": page,
         "page_size": page_size,
-        "total_pages": total_pages
+        "total_pages": total_pages,
+        "summary": {
+            "present": summary_present,
+            "absent": summary_total_absent,
+            "late": summary_late,
+            "not_marked": summary_not_marked,
+            "percentage": summary_percentage
+        }
     }
 
 
@@ -276,11 +306,17 @@ async def get_attendance_report(
     db: Session = Depends(get_db)
 ):
     """Get attendance report for a date range."""
-    # Calculate total working days
-    total_days = (to_date - from_date).days + 1
-    # Exclude weekends (simple implementation)
-    working_days = sum(1 for d in range(total_days) 
-                      if (from_date + timedelta(days=d)).weekday() < 6)  # Mon-Sat
+    # Cap end date at today so future days are not counted as absent
+    today = date.today()
+    effective_end = min(to_date, today)
+    
+    # Calculate total working days up to today
+    if effective_end >= from_date:
+        total_days = (effective_end - from_date).days + 1
+        working_days = sum(1 for d in range(total_days) 
+                          if (from_date + timedelta(days=d)).weekday() < 6)  # Mon-Sat
+    else:
+        working_days = 0
     
     # Get students
     students_query = db.query(Student).options(
@@ -309,7 +345,8 @@ async def get_attendance_report(
         counts_dict = {status: count for status, count in attendance_counts}
         present_days = counts_dict.get("present", 0) + counts_dict.get("late", 0)
         late_days = counts_dict.get("late", 0)
-        absent_days = working_days - present_days
+        explicit_absent = counts_dict.get("absent", 0)
+        absent_days = max(working_days - present_days, explicit_absent)
         
         percentage = (present_days / working_days * 100) if working_days > 0 else 0
         
@@ -564,6 +601,10 @@ async def get_weekly_attendance_summary(
     """Get weekly attendance summary (Monday to Saturday) with pagination."""
     week_end_date = week_start_date + timedelta(days=5)  # Saturday
     
+    # Cap end date at today so future days are not counted as absent
+    today = date.today()
+    effective_end = min(week_end_date, today)
+    
     # Get students
     students_query = db.query(Student).options(
         joinedload(Student.class_info)
@@ -577,12 +618,48 @@ async def get_weekly_attendance_summary(
     # Get total count
     total_students = students_query.count()
     
-    # Apply pagination
+    # Calculate working days only up to today (Mon-Sat)
+    if effective_end >= week_start_date:
+        working_days = sum(1 for d in range((effective_end - week_start_date).days + 1)
+                          if (week_start_date + timedelta(days=d)).weekday() < 6)
+    else:
+        working_days = 0
+    
+    # ===== Compute summary across ALL students (before pagination) =====
+    all_student_ids = [r[0] for r in students_query.with_entities(Student.id).all()]
+    
+    if all_student_ids:
+        agg = db.query(
+            func.sum(case((AttendanceLog.status == "present", 1), else_=0)).label('present'),
+            func.sum(case((AttendanceLog.status == "late", 1), else_=0)).label('late'),
+            func.sum(case((AttendanceLog.status == "absent", 1), else_=0)).label('absent'),
+            func.count(AttendanceLog.id).label('total_records')
+        ).filter(
+            AttendanceLog.student_id.in_(all_student_ids),
+            AttendanceLog.attendance_date >= week_start_date,
+            AttendanceLog.attendance_date <= effective_end
+        ).first()
+        s_present = int(agg.present or 0)
+        s_late = int(agg.late or 0)
+        s_absent_logged = int(agg.absent or 0)
+        s_total_records = int(agg.total_records or 0)
+    else:
+        s_present = s_late = s_absent_logged = s_total_records = 0
+    
+    # Compute average daily student counts for the summary cards
+    if working_days > 0:
+        avg_present = round((s_present + s_late) / working_days)
+        avg_late = round(s_late / working_days)
+        avg_absent = total_students - avg_present
+        s_percentage = round((s_present + s_late) / (working_days * total_students) * 100, 1) if total_students > 0 else 0
+    else:
+        avg_present = avg_late = avg_absent = 0
+        s_percentage = 0
+    
+    # ===== Apply pagination =====
     students_query = students_query.order_by(Student.first_name)
     offset = (page - 1) * page_size
     students = students_query.offset(offset).limit(page_size).all()
-    
-    working_days = 6  # Mon-Sat
     
     results = []
     for student in students:
@@ -593,13 +670,15 @@ async def get_weekly_attendance_summary(
         ).filter(
             AttendanceLog.student_id == student.id,
             AttendanceLog.attendance_date >= week_start_date,
-            AttendanceLog.attendance_date <= week_end_date
+            AttendanceLog.attendance_date <= effective_end
         ).group_by(AttendanceLog.status).all()
         
         counts_dict = {status: count for status, count in attendance_counts}
         present_days = counts_dict.get("present", 0) + counts_dict.get("late", 0)
         late_days = counts_dict.get("late", 0)
-        absent_days = working_days - present_days
+        total_logged = sum(counts_dict.values())
+        not_marked_days = max(0, working_days - total_logged)
+        absent_days = counts_dict.get("absent", 0) + not_marked_days
         
         percentage = (present_days / working_days * 100) if working_days > 0 else 0
         
@@ -625,7 +704,15 @@ async def get_weekly_attendance_summary(
         "total": total_students,
         "page": page,
         "page_size": page_size,
-        "total_pages": total_pages
+        "total_pages": total_pages,
+        "summary": {
+            "total_students": total_students,
+            "working_days": working_days,
+            "present": avg_present,
+            "absent": avg_absent,
+            "late": avg_late,
+            "percentage": s_percentage
+        }
     }
 
 
@@ -647,8 +734,16 @@ async def get_monthly_attendance_summary(
     _, last_day = monthrange(year, month)
     month_end = date(year, month, last_day)
     
-    # Calculate working days (exclude Sundays)
-    working_days = sum(1 for d in range(last_day) if (month_start + timedelta(days=d)).weekday() < 6)
+    # Cap end date at today so future days are not counted as absent
+    today = date.today()
+    effective_end = min(month_end, today)
+    
+    # Calculate working days only up to today (exclude Sundays)
+    if effective_end >= month_start:
+        days_elapsed = (effective_end - month_start).days + 1
+        working_days = sum(1 for d in range(days_elapsed) if (month_start + timedelta(days=d)).weekday() < 6)
+    else:
+        working_days = 0
     
     # Get students
     students_query = db.query(Student).options(
@@ -663,7 +758,38 @@ async def get_monthly_attendance_summary(
     # Get total count
     total_students = students_query.count()
     
-    # Apply pagination
+    # ===== Compute summary across ALL students (before pagination) =====
+    all_student_ids = [r[0] for r in students_query.with_entities(Student.id).all()]
+    
+    if all_student_ids:
+        agg = db.query(
+            func.sum(case((AttendanceLog.status == "present", 1), else_=0)).label('present'),
+            func.sum(case((AttendanceLog.status == "late", 1), else_=0)).label('late'),
+            func.sum(case((AttendanceLog.status == "absent", 1), else_=0)).label('absent'),
+            func.count(AttendanceLog.id).label('total_records')
+        ).filter(
+            AttendanceLog.student_id.in_(all_student_ids),
+            AttendanceLog.attendance_date >= month_start,
+            AttendanceLog.attendance_date <= effective_end
+        ).first()
+        s_present = int(agg.present or 0)
+        s_late = int(agg.late or 0)
+        s_absent_logged = int(agg.absent or 0)
+        s_total_records = int(agg.total_records or 0)
+    else:
+        s_present = s_late = s_absent_logged = s_total_records = 0
+    
+    # Compute average daily student counts for the summary cards
+    if working_days > 0:
+        avg_present = round((s_present + s_late) / working_days)
+        avg_late = round(s_late / working_days)
+        avg_absent = total_students - avg_present
+        s_percentage = round((s_present + s_late) / (working_days * total_students) * 100, 1) if total_students > 0 else 0
+    else:
+        avg_present = avg_late = avg_absent = 0
+        s_percentage = 0
+    
+    # ===== Apply pagination =====
     students_query = students_query.order_by(Student.first_name)
     offset = (page - 1) * page_size
     students = students_query.offset(offset).limit(page_size).all()
@@ -676,13 +802,15 @@ async def get_monthly_attendance_summary(
         ).filter(
             AttendanceLog.student_id == student.id,
             AttendanceLog.attendance_date >= month_start,
-            AttendanceLog.attendance_date <= month_end
+            AttendanceLog.attendance_date <= effective_end
         ).group_by(AttendanceLog.status).all()
         
         counts_dict = {status: count for status, count in attendance_counts}
         present_days = counts_dict.get("present", 0) + counts_dict.get("late", 0)
         late_days = counts_dict.get("late", 0)
-        absent_days = working_days - present_days
+        total_logged = sum(counts_dict.values())
+        not_marked_days = max(0, working_days - total_logged)
+        absent_days = counts_dict.get("absent", 0) + not_marked_days
         
         percentage = (present_days / working_days * 100) if working_days > 0 else 0
         
@@ -709,7 +837,15 @@ async def get_monthly_attendance_summary(
         "total": total_students,
         "page": page,
         "page_size": page_size,
-        "total_pages": total_pages
+        "total_pages": total_pages,
+        "summary": {
+            "total_students": total_students,
+            "working_days": working_days,
+            "present": avg_present,
+            "absent": avg_absent,
+            "late": avg_late,
+            "percentage": s_percentage
+        }
     }
 
 
@@ -729,9 +865,16 @@ async def get_yearly_attendance_summary(
     year_start = date(year, 1, 1)
     year_end = date(year, 12, 31)
     
-    # Calculate working days for the year (exclude Sundays)
-    working_days = sum(1 for d in range((year_end - year_start).days + 1) 
-                       if (year_start + timedelta(days=d)).weekday() < 6)
+    # Cap end date at today so future days are not counted as absent
+    today = date.today()
+    effective_end = min(year_end, today)
+    
+    # Calculate working days only up to today (exclude Sundays)
+    if effective_end >= year_start:
+        working_days = sum(1 for d in range((effective_end - year_start).days + 1) 
+                           if (year_start + timedelta(days=d)).weekday() < 6)
+    else:
+        working_days = 0
     
     # Get students
     students_query = db.query(Student).options(
@@ -746,7 +889,38 @@ async def get_yearly_attendance_summary(
     # Get total count
     total_students = students_query.count()
     
-    # Apply pagination
+    # ===== Compute summary across ALL students (before pagination) =====
+    all_student_ids = [r[0] for r in students_query.with_entities(Student.id).all()]
+    
+    if all_student_ids:
+        agg = db.query(
+            func.sum(case((AttendanceLog.status == "present", 1), else_=0)).label('present'),
+            func.sum(case((AttendanceLog.status == "late", 1), else_=0)).label('late'),
+            func.sum(case((AttendanceLog.status == "absent", 1), else_=0)).label('absent'),
+            func.count(AttendanceLog.id).label('total_records')
+        ).filter(
+            AttendanceLog.student_id.in_(all_student_ids),
+            AttendanceLog.attendance_date >= year_start,
+            AttendanceLog.attendance_date <= effective_end
+        ).first()
+        s_present = int(agg.present or 0)
+        s_late = int(agg.late or 0)
+        s_absent_logged = int(agg.absent or 0)
+        s_total_records = int(agg.total_records or 0)
+    else:
+        s_present = s_late = s_absent_logged = s_total_records = 0
+    
+    # Compute average daily student counts for the summary cards
+    if working_days > 0:
+        avg_present = round((s_present + s_late) / working_days)
+        avg_late = round(s_late / working_days)
+        avg_absent = total_students - avg_present
+        s_percentage = round((s_present + s_late) / (working_days * total_students) * 100, 1) if total_students > 0 else 0
+    else:
+        avg_present = avg_late = avg_absent = 0
+        s_percentage = 0
+    
+    # ===== Apply pagination =====
     students_query = students_query.order_by(Student.first_name)
     offset = (page - 1) * page_size
     students = students_query.offset(offset).limit(page_size).all()
@@ -759,13 +933,15 @@ async def get_yearly_attendance_summary(
         ).filter(
             AttendanceLog.student_id == student.id,
             AttendanceLog.attendance_date >= year_start,
-            AttendanceLog.attendance_date <= year_end
+            AttendanceLog.attendance_date <= effective_end
         ).group_by(AttendanceLog.status).all()
         
         counts_dict = {status: count for status, count in attendance_counts}
         present_days = counts_dict.get("present", 0) + counts_dict.get("late", 0)
         late_days = counts_dict.get("late", 0)
-        absent_days = working_days - present_days
+        total_logged = sum(counts_dict.values())
+        not_marked_days = max(0, working_days - total_logged)
+        absent_days = counts_dict.get("absent", 0) + not_marked_days
         
         percentage = (present_days / working_days * 100) if working_days > 0 else 0
         
@@ -790,7 +966,15 @@ async def get_yearly_attendance_summary(
         "total": total_students,
         "page": page,
         "page_size": page_size,
-        "total_pages": total_pages
+        "total_pages": total_pages,
+        "summary": {
+            "total_students": total_students,
+            "working_days": working_days,
+            "present": avg_present,
+            "absent": avg_absent,
+            "late": avg_late,
+            "percentage": s_percentage
+        }
     }
 
 
@@ -817,7 +1001,38 @@ async def get_overall_attendance_summary(
     # Get total count
     total_students = students_query.count()
     
-    # Apply pagination
+    # ===== Compute summary across ALL students (before pagination) =====
+    all_student_ids = [r[0] for r in students_query.with_entities(Student.id).all()]
+    
+    if all_student_ids:
+        agg = db.query(
+            func.sum(case((AttendanceLog.status.in_(["present", "late"]), 1), else_=0)).label('present'),
+            func.sum(case((AttendanceLog.status == "late", 1), else_=0)).label('late'),
+            func.sum(case((AttendanceLog.status == "absent", 1), else_=0)).label('absent'),
+            func.count(AttendanceLog.id).label('total_records'),
+            func.count(func.distinct(AttendanceLog.attendance_date)).label('total_days')
+        ).filter(
+            AttendanceLog.student_id.in_(all_student_ids)
+        ).first()
+        s_present = int(agg.present or 0)
+        s_late = int(agg.late or 0)
+        s_absent_logged = int(agg.absent or 0)
+        s_total_records = int(agg.total_records or 0)
+        s_total_days = int(agg.total_days or 0)
+    else:
+        s_present = s_late = s_absent_logged = s_total_records = s_total_days = 0
+    
+    # Compute average daily student counts for the summary cards
+    if s_total_days > 0 and total_students > 0:
+        avg_present = round(s_present / s_total_days)
+        avg_late = round(s_late / s_total_days)
+        avg_absent = total_students - avg_present
+        s_percentage = round(s_present / s_total_records * 100, 1) if s_total_records > 0 else 0
+    else:
+        avg_present = avg_late = avg_absent = 0
+        s_percentage = 0
+    
+    # ===== Apply pagination =====
     students_query = students_query.order_by(Student.first_name)
     offset = (page - 1) * page_size
     students = students_query.offset(offset).limit(page_size).all()
@@ -829,6 +1044,7 @@ async def get_overall_attendance_summary(
             func.count(AttendanceLog.id).label('total'),
             func.sum(case((AttendanceLog.status.in_(["present", "late"]), 1), else_=0)).label('present'),
             func.sum(case((AttendanceLog.status == "late", 1), else_=0)).label('late'),
+            func.sum(case((AttendanceLog.status == "absent", 1), else_=0)).label('absent'),
             func.min(AttendanceLog.attendance_date).label('first_date'),
             func.max(AttendanceLog.attendance_date).label('last_date')
         ).filter(
@@ -836,19 +1052,23 @@ async def get_overall_attendance_summary(
         ).first()
         
         total_logs = stats.total or 0
-        present_logs = stats.present or 0
-        late_logs = stats.late or 0
+        present_logs = int(stats.present or 0)
+        late_logs = int(stats.late or 0)
+        absent_logged = int(stats.absent or 0)
         first_attendance = stats.first_date
         last_attendance = stats.last_date
         
         # Calculate working days between first and last attendance
         if first_attendance and last_attendance:
-            working_days = sum(1 for d in range((last_attendance - first_attendance).days + 1)
+            today = date.today()
+            effective_last = min(last_attendance, today)
+            working_days = sum(1 for d in range((effective_last - first_attendance).days + 1)
                               if (first_attendance + timedelta(days=d)).weekday() < 6)
         else:
             working_days = 0
         
-        absent_logs = working_days - present_logs if working_days > present_logs else 0
+        not_marked_days = max(0, working_days - total_logs)
+        absent_days = absent_logged + not_marked_days
         percentage = (present_logs / working_days * 100) if working_days > 0 else 0
         
         results.append({
@@ -859,7 +1079,7 @@ async def get_overall_attendance_summary(
             "section_name": student.class_info.section_name if student.class_info else None,
             "total_days": working_days,
             "present_days": present_logs,
-            "absent_days": absent_logs,
+            "absent_days": absent_days,
             "late_days": late_logs,
             "attendance_percentage": round(percentage, 2),
             "first_attendance": first_attendance,
@@ -873,7 +1093,14 @@ async def get_overall_attendance_summary(
         "total": total_students,
         "page": page,
         "page_size": page_size,
-        "total_pages": total_pages
+        "total_pages": total_pages,
+        "summary": {
+            "total_students": total_students,
+            "present": avg_present,
+            "absent": avg_absent,
+            "late": avg_late,
+            "percentage": s_percentage
+        }
     }
 
 

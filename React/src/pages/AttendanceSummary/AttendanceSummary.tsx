@@ -8,6 +8,7 @@ import attendanceService, {
   StudentAttendanceHistory,
   DailyAttendanceRecord
 } from '../../services/attendanceService';
+import classSectionService from '../../services/classSectionService';
 
 interface ClassOption {
   class_name: string;
@@ -49,6 +50,11 @@ const AttendanceSummary = () => {
   const [monthlyData, setMonthlyData] = useState<MonthlyAttendanceSummary[]>([]);
   const [yearlyData, setYearlyData] = useState<YearlyAttendanceSummary[]>([]);
   const [overallData, setOverallData] = useState<OverallAttendanceSummary[]>([]);
+  const [summaryStats, setSummaryStats] = useState<{
+    present: number; absent: number; late: number;
+    not_marked?: number; percentage: number;
+    total_students?: number; working_days?: number;
+  } | null>(null);
   
   // Student detail modal
   const [selectedStudent, setSelectedStudent] = useState<number | null>(null);
@@ -95,15 +101,11 @@ const AttendanceSummary = () => {
 
   const loadClasses = async () => {
     try {
-      const response = await fetch('/api/class-sections', {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setClasses(data);
-        const unique = [...new Set(data.map((c: ClassOption) => c.class_name))];
-        setUniqueClasses(unique as string[]);
-      }
+      const data = await classSectionService.listClassSections();
+      const classOptions = data.map(cs => ({ class_name: cs.class_name, section_name: cs.section_name }));
+      setClasses(classOptions);
+      const unique = [...new Set(classOptions.map(c => c.class_name))];
+      setUniqueClasses(unique);
     } catch (err) {
       console.error('Error loading classes:', err);
     }
@@ -125,6 +127,7 @@ const AttendanceSummary = () => {
           setDailyData(daily.data);
           setTotalPages(daily.total_pages);
           setTotalRecords(daily.total);
+          if (daily.summary) setSummaryStats(daily.summary);
           break;
         case 'weekly':
           const weekly = await attendanceService.getWeeklyAttendance(
@@ -137,6 +140,7 @@ const AttendanceSummary = () => {
           setWeeklyData(weekly.data);
           setTotalPages(weekly.total_pages);
           setTotalRecords(weekly.total);
+          if (weekly.summary) setSummaryStats(weekly.summary);
           break;
         case 'monthly':
           const monthly = await attendanceService.getMonthlyAttendance(
@@ -150,6 +154,7 @@ const AttendanceSummary = () => {
           setMonthlyData(monthly.data);
           setTotalPages(monthly.total_pages);
           setTotalRecords(monthly.total);
+          if (monthly.summary) setSummaryStats(monthly.summary);
           break;
         case 'yearly':
           const yearly = await attendanceService.getYearlyAttendance(
@@ -162,6 +167,7 @@ const AttendanceSummary = () => {
           setYearlyData(yearly.data);
           setTotalPages(yearly.total_pages);
           setTotalRecords(yearly.total);
+          if (yearly.summary) setSummaryStats(yearly.summary);
           break;
         case 'overall':
           const overall = await attendanceService.getOverallAttendance(
@@ -173,6 +179,7 @@ const AttendanceSummary = () => {
           setOverallData(overall.data);
           setTotalPages(overall.total_pages);
           setTotalRecords(overall.total);
+          if (overall.summary) setSummaryStats(overall.summary);
           break;
       }
     } catch (err: any) {
@@ -223,35 +230,18 @@ const AttendanceSummary = () => {
     return 'bg-red-500';
   };
 
-  // Calculate stats
+  // Calculate stats from backend summary
   const calculateStats = () => {
-    let data: StudentAttendanceSummary[] = [];
-    switch (viewType) {
-      case 'daily':
-        const dailyPresent = dailyData.filter(d => d.status === 'present' || d.status === 'late').length;
-        return {
-          total: totalRecords,
-          present: dailyPresent,
-          absent: dailyData.filter(d => d.status === 'absent').length,
-          late: dailyData.filter(d => d.status === 'late').length,
-          percentage: dailyData.length > 0 ? Math.round((dailyPresent / dailyData.length) * 100) : 0
-        };
-      case 'weekly': data = weeklyData; break;
-      case 'monthly': data = monthlyData; break;
-      case 'yearly': data = yearlyData; break;
-      case 'overall': data = overallData; break;
+    if (summaryStats) {
+      return {
+        total: totalRecords,
+        present: summaryStats.present,
+        absent: summaryStats.absent,
+        late: summaryStats.late,
+        percentage: Math.round(summaryStats.percentage)
+      };
     }
-    
-    if (data.length === 0) return { total: totalRecords, present: 0, absent: 0, late: 0, percentage: 0 };
-    
-    const avgPercentage = data.reduce((acc, d) => acc + d.attendance_percentage, 0) / data.length;
-    return {
-      total: totalRecords,
-      present: Math.round(data.reduce((acc, d) => acc + d.present_days, 0) / data.length),
-      absent: Math.round(data.reduce((acc, d) => acc + d.absent_days, 0) / data.length),
-      late: Math.round(data.reduce((acc, d) => acc + d.late_days, 0) / data.length),
-      percentage: Math.round(avgPercentage)
-    };
+    return { total: totalRecords, present: 0, absent: 0, late: 0, percentage: 0 };
   };
 
   const stats = calculateStats();
@@ -397,16 +387,16 @@ const AttendanceSummary = () => {
           <div className="text-sm text-gray-500 mt-1">Total Students</div>
         </div>
         <div className="bg-white rounded-xl shadow-sm p-5 border-l-4 border-green-500">
-          <div className="text-3xl font-bold text-green-600">{viewType === 'daily' ? stats.present : `${stats.present}%`}</div>
-          <div className="text-sm text-gray-500 mt-1">{viewType === 'daily' ? 'Present' : 'Avg Present'}</div>
+          <div className="text-3xl font-bold text-green-600">{stats.present}</div>
+          <div className="text-sm text-gray-500 mt-1">Present</div>
         </div>
         <div className="bg-white rounded-xl shadow-sm p-5 border-l-4 border-red-500">
-          <div className="text-3xl font-bold text-red-600">{viewType === 'daily' ? stats.absent : `${stats.absent}%`}</div>
-          <div className="text-sm text-gray-500 mt-1">{viewType === 'daily' ? 'Absent' : 'Avg Absent'}</div>
+          <div className="text-3xl font-bold text-red-600">{stats.absent}</div>
+          <div className="text-sm text-gray-500 mt-1">Absent</div>
         </div>
         <div className="bg-white rounded-xl shadow-sm p-5 border-l-4 border-yellow-500">
-          <div className="text-3xl font-bold text-yellow-600">{viewType === 'daily' ? stats.late : `${stats.late}%`}</div>
-          <div className="text-sm text-gray-500 mt-1">{viewType === 'daily' ? 'Late' : 'Avg Late'}</div>
+          <div className="text-3xl font-bold text-yellow-600">{stats.late}</div>
+          <div className="text-sm text-gray-500 mt-1">Late</div>
         </div>
         <div className="bg-white rounded-xl shadow-sm p-5 border-l-4 border-blue-500">
           <div className="text-3xl font-bold text-blue-600">{stats.percentage}%</div>
