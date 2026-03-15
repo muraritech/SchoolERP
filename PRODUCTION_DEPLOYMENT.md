@@ -443,6 +443,539 @@ For enterprise deployments, consider:
 
 ---
 
-**Last Updated:** March 11, 2026  
-**Deployment Guide Version:** 1.0  
-**Target Environment:** Production SQL Server 2016+
+**Last Updated:** March 15, 2026  
+**Deployment Guide Version:** 2.0  
+**Target Environment:** Production SQL Server 2016+ / IIS on Windows
+
+---
+
+## 🖥️ Hosting FastAPI on IIS (Windows)
+
+This section covers hosting the School ERP FastAPI backend on **IIS (Internet Information Services)** on a Windows laptop or server using **HttpPlatformHandler**, which proxies requests to uvicorn.
+
+### Architecture
+
+```
+Browser → IIS (port 80/443) → HttpPlatformHandler → uvicorn (FastAPI)
+                                                      ↓
+React static files ← IIS serves directly         SQL Server
+```
+
+IIS acts as a **reverse proxy** — it receives HTTP requests and forwards them to the uvicorn process running your FastAPI app. IIS manages the process lifecycle (auto-start, crash recovery).
+
+---
+
+### Prerequisites
+
+| Requirement | How to check | Install if missing |
+|---|---|---|
+| Windows 10/11 Pro or Server | `winver` | Home edition does NOT include IIS |
+| IIS enabled | `Get-WindowsFeature Web-Server` (Server) or check Windows Features | See Step 1 |
+| Python 3.10+ | `python --version` | [python.org](https://www.python.org/downloads/) |
+| ODBC Driver 17 for SQL Server | `Get-OdbcDriver` | [Microsoft download](https://learn.microsoft.com/en-us/sql/connect/odbc/download-odbc-driver-for-sql-server) |
+| SQL Server running | `Get-Service MSSQLSERVER` | Already configured per earlier steps |
+
+---
+
+### Step 1: Enable IIS on Windows
+
+Open **PowerShell as Administrator**:
+
+```powershell
+# On Windows 10/11 (Desktop)
+Enable-WindowsOptionalFeature -Online -FeatureName IIS-WebServerRole, `
+  IIS-WebServer, IIS-CommonHttpFeatures, IIS-StaticContent, `
+  IIS-DefaultDocument, IIS-HttpErrors, IIS-ApplicationDevelopment, `
+  IIS-CGI, IIS-ISAPIExtensions, IIS-ISAPIFilter, `
+  IIS-HealthAndDiagnostics, IIS-HttpLogging, IIS-RequestMonitor, `
+  IIS-Security, IIS-RequestFiltering, IIS-Performance, `
+  IIS-HttpCompressionStatic, IIS-ManagementConsole
+```
+
+**Or via GUI:**
+1. Open **Control Panel → Programs → Turn Windows features on or off**
+2. Check **Internet Information Services**
+3. Expand and check: **Web Management Tools → IIS Management Console**
+4. Expand **World Wide Web Services → Application Development Features** → check **CGI**
+5. Click **OK** and wait for installation
+
+Verify IIS is running:
+```powershell
+# Should show "Running"
+Get-Service W3SVC
+
+# Open http://localhost in browser — you should see the default IIS page
+Start-Process "http://localhost"
+```
+
+---
+
+### Step 2: Install HttpPlatformHandler
+
+**HttpPlatformHandler** lets IIS proxy requests to any executable (like uvicorn/python).
+
+1. Download from: https://www.iis.net/downloads/microsoft/httpplatformhandler
+2. Run the installer (requires admin)
+3. Restart IIS:
+
+```powershell
+iisreset
+```
+
+**Alternative — Install via Web Platform Installer:**
+```powershell
+# If you have Web Platform Installer
+WebpiCmd.exe /Install /Products:HttpPlatformHandler
+```
+
+---
+
+### Step 3: Prepare the Application Directory
+
+Choose a permanent location for the app. Avoid paths with spaces if possible.
+
+```powershell
+# Create application directory
+$AppDir = "C:\inetpub\SchoolERP"
+New-Item -ItemType Directory -Path $AppDir -Force
+
+# Copy your project files
+Copy-Item -Path "C:\Users\oruga\OneDrive\Documents\Projects\WorkingCopies\SMS\*" `
+  -Destination $AppDir -Recurse -Exclude @("__pycache__", ".git", "node_modules", "React")
+
+# Create Python virtual environment
+cd $AppDir
+python -m venv venv
+
+# Activate and install dependencies
+.\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+# Verify it works standalone first
+python -m uvicorn main:app --host 127.0.0.1 --port 8000
+# Press Ctrl+C after confirming it starts
+```
+
+---
+
+### Step 4: Build and Deploy React Frontend
+
+```powershell
+# Go to the React project
+cd "C:\Users\oruga\OneDrive\Documents\Projects\WorkingCopies\SMS\React"
+
+# Build production bundle
+npm run build
+
+# Copy the build output to IIS directory
+$AppDir = "C:\inetpub\SchoolERP"
+New-Item -ItemType Directory -Path "$AppDir\wwwroot" -Force
+Copy-Item -Path ".\dist\*" -Destination "$AppDir\wwwroot" -Recurse -Force
+```
+
+---
+
+### Step 5: Create web.config
+
+Create `C:\inetpub\SchoolERP\web.config`:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <system.webServer>
+
+    <!-- ====== API: FastAPI via HttpPlatformHandler ====== -->
+    <handlers>
+      <add name="httpPlatformHandler"
+           path="api/*"
+           verb="*"
+           modules="httpPlatformHandler"
+           resourceType="Unspecified" />
+    </handlers>
+
+    <httpPlatform processPath="C:\inetpub\SchoolERP\venv\Scripts\python.exe"
+                  arguments="-m uvicorn main:app --host 127.0.0.1 --port %HTTP_PLATFORM_PORT%"
+                  startupTimeLimit="60"
+                  startupRetryCount="3"
+                  requestTimeout="00:05:00"
+                  stdoutLogEnabled="true"
+                  stdoutLogFile=".\logs\stdout">
+      <environmentVariables>
+        <environmentVariable name="PYTHONPATH" value="C:\inetpub\SchoolERP" />
+      </environmentVariables>
+    </httpPlatform>
+
+    <!-- ====== SPA Routing: Serve React from wwwroot ====== -->
+    <rewrite>
+      <rules>
+        <!-- Don't rewrite API requests -->
+        <rule name="API" stopProcessing="true">
+          <match url="^api/(.*)" />
+          <action type="None" />
+        </rule>
+        <!-- Don't rewrite files that exist (JS, CSS, images) -->
+        <rule name="StaticFiles" stopProcessing="true">
+          <match url=".*" />
+          <conditions>
+            <add input="{REQUEST_FILENAME}" matchType="IsFile" />
+          </conditions>
+          <action type="None" />
+        </rule>
+        <!-- SPA fallback: all other routes → index.html -->
+        <rule name="SPA" stopProcessing="true">
+          <match url=".*" />
+          <action type="Rewrite" url="wwwroot/index.html" />
+        </rule>
+      </rules>
+    </rewrite>
+
+    <!-- Static file defaults -->
+    <staticContent>
+      <mimeMap fileExtension=".json" mimeType="application/json" />
+      <mimeMap fileExtension=".woff2" mimeType="font/woff2" />
+    </staticContent>
+
+    <!-- Increase request size for file uploads (photos etc.) -->
+    <security>
+      <requestFiltering>
+        <requestLimits maxAllowedContentLength="52428800" /> <!-- 50 MB -->
+      </requestFiltering>
+    </security>
+
+  </system.webServer>
+</configuration>
+```
+
+> **Note:** `%HTTP_PLATFORM_PORT%` is automatically set by IIS — HttpPlatformHandler picks a free port and tells uvicorn to listen on it, then proxies traffic to that port.
+
+---
+
+### Step 6: Configure the IIS Site
+
+#### Option A: Using IIS Manager (GUI)
+
+1. Open **IIS Manager** (search "IIS" in Start Menu, or run `inetmgr`)
+2. In the left panel, expand **Sites**
+3. Right-click **Sites → Add Website…**
+   - **Site name:** `SchoolERP`
+   - **Physical path:** `C:\inetpub\SchoolERP`
+   - **Binding:** Type `http`, Port `80` (or `8080` if 80 is used by Default Web Site)
+   - **Host name:** Leave blank for localhost, or enter your hostname
+4. Click **OK**
+5. If port 80 is already used, either:
+   - Stop the **Default Web Site** (right-click → Stop)
+   - Or use a different port (e.g., 8080)
+
+#### Option B: Using PowerShell (Recommended)
+
+```powershell
+# Run as Administrator
+Import-Module WebAdministration
+
+# Stop default site if it uses port 80
+Stop-Website -Name "Default Web Site"
+
+# Create new Application Pool
+New-WebAppPool -Name "SchoolERPPool"
+Set-ItemProperty "IIS:\AppPools\SchoolERPPool" -Name "managedRuntimeVersion" -Value ""
+# Empty string = "No Managed Code" (we're not running .NET)
+
+# Create the website
+New-Website -Name "SchoolERP" `
+  -PhysicalPath "C:\inetpub\SchoolERP" `
+  -ApplicationPool "SchoolERPPool" `
+  -Port 80
+
+# Verify
+Get-Website -Name "SchoolERP"
+```
+
+---
+
+### Step 7: Set Folder Permissions
+
+IIS runs under the `IIS_IUSRS` group. Grant it read access (and write for logs/uploads):
+
+```powershell
+$AppDir = "C:\inetpub\SchoolERP"
+
+# Read access to app directory
+icacls $AppDir /grant "IIS_IUSRS:(OI)(CI)R" /T
+
+# Write access for logs
+New-Item -ItemType Directory -Path "$AppDir\logs" -Force
+icacls "$AppDir\logs" /grant "IIS_IUSRS:(OI)(CI)M" /T
+
+# Write access for uploads (student photos etc.)
+New-Item -ItemType Directory -Path "$AppDir\uploads" -Force
+icacls "$AppDir\uploads" /grant "IIS_IUSRS:(OI)(CI)M" /T
+
+# Also grant the specific App Pool identity
+icacls $AppDir /grant "IIS AppPool\SchoolERPPool:(OI)(CI)R" /T
+icacls "$AppDir\logs" /grant "IIS AppPool\SchoolERPPool:(OI)(CI)M" /T
+icacls "$AppDir\uploads" /grant "IIS AppPool\SchoolERPPool:(OI)(CI)M" /T
+```
+
+---
+
+### Step 8: Configure the React API Base URL
+
+Before building the React frontend, update the API base URL to point to the IIS-hosted backend.
+
+Edit `React/src/services/api.ts`:
+
+```typescript
+// For IIS deployment, API is served from the same origin under /api
+const api = axios.create({
+  baseURL: '/api',  // Relative URL — works when frontend & backend are on same IIS site
+});
+```
+
+Then rebuild:
+```powershell
+cd "C:\Users\oruga\OneDrive\Documents\Projects\WorkingCopies\SMS\React"
+npm run build
+Copy-Item -Path ".\dist\*" -Destination "C:\inetpub\SchoolERP\wwwroot" -Recurse -Force
+```
+
+---
+
+### Step 9: Update FastAPI for IIS Sub-Path
+
+Since IIS will forward requests to `/api/*`, configure FastAPI to use the `/api` prefix. Update `main.py`:
+
+```python
+# Add root_path for IIS reverse proxy
+app = FastAPI(
+    title="School Management ERP",
+    root_path="/api"   # Add this line
+)
+```
+
+Or alternatively, if all your routers already use `/api` prefix, no change is needed.
+
+---
+
+### Step 10: Install URL Rewrite Module (Required for SPA Routing)
+
+The `web.config` rewrite rules require the **URL Rewrite** IIS module:
+
+1. Download from: https://www.iis.net/downloads/microsoft/url-rewrite
+2. Run the installer
+3. Restart IIS:
+
+```powershell
+iisreset
+```
+
+---
+
+### Step 11: Create a Startup Script (Alternative to web.config httpPlatform)
+
+If HttpPlatformHandler gives issues, you can use a simple batch file approach:
+
+Create `C:\inetpub\SchoolERP\start.bat`:
+
+```batch
+@echo off
+cd /d C:\inetpub\SchoolERP
+call venv\Scripts\activate.bat
+python -m uvicorn main:app --host 127.0.0.1 --port %HTTP_PLATFORM_PORT%
+```
+
+Then in `web.config`, change `processPath` to:
+
+```xml
+<httpPlatform processPath="C:\inetpub\SchoolERP\start.bat"
+              arguments=""
+              ...>
+```
+
+---
+
+### Step 12: Test the Deployment
+
+```powershell
+# Restart IIS to apply everything
+iisreset
+
+# Test API endpoint
+Invoke-RestMethod -Uri "http://localhost/api/health" -Method GET
+
+# Test in browser
+Start-Process "http://localhost"
+```
+
+If using port 8080:
+```powershell
+Start-Process "http://localhost:8080"
+```
+
+---
+
+### Step 13: Enable HTTPS (Recommended)
+
+#### Self-Signed Certificate (for local/dev):
+
+```powershell
+# Create self-signed cert
+$cert = New-SelfSignedCertificate -DnsName "localhost","schoolerp.local" `
+  -CertStoreLocation "cert:\LocalMachine\My" `
+  -FriendlyName "SchoolERP SSL"
+
+# Add HTTPS binding
+New-WebBinding -Name "SchoolERP" -Protocol "https" -Port 443 `
+  -SslFlags 0
+
+# Assign certificate to binding
+$binding = Get-WebBinding -Name "SchoolERP" -Protocol "https"
+$binding.AddSslCertificate($cert.Thumbprint, "My")
+
+# Test
+Start-Process "https://localhost"
+```
+
+#### With a Real Certificate (Let's Encrypt / purchased):
+
+```powershell
+# Install win-acme for Let's Encrypt
+# Download from: https://www.win-acme.com/
+# Run: wacs.exe --target iis --siteid <site-id> --installation iis
+```
+
+---
+
+### Troubleshooting IIS Deployment
+
+#### Issue: 500.0 Internal Server Error
+```powershell
+# Check stdout logs
+Get-Content "C:\inetpub\SchoolERP\logs\stdout*.log" -Tail 50
+
+# Common cause: Python not found or wrong path in web.config
+# Fix: Verify processPath points to the correct python.exe inside venv
+```
+
+#### Issue: 502.3 Bad Gateway
+```
+# HttpPlatformHandler couldn't start the process
+# Check:
+# 1. Can you run uvicorn manually?
+cd C:\inetpub\SchoolERP
+.\venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 9000
+
+# 2. Is the port blocked by firewall?
+netsh advfirewall firewall show rule name=all | findstr "8000"
+
+# 3. Check Windows Event Viewer → Windows Logs → Application
+eventvwr.msc
+```
+
+#### Issue: 404 on API routes
+```
+# URL Rewrite module may not be installed
+# Or web.config rewrite rules have wrong path patterns
+# Test direct API: http://localhost/api/docs
+```
+
+#### Issue: Static files (CSS/JS) not loading
+```powershell
+# Check MIME types are registered
+# In IIS Manager → SchoolERP → MIME Types
+# Ensure .js = application/javascript, .css = text/css, .woff2 = font/woff2
+
+# Or add to web.config <staticContent> section
+```
+
+#### Issue: Permission denied errors
+```powershell
+# Grant full control to app pool identity
+icacls "C:\inetpub\SchoolERP" /grant "IIS AppPool\SchoolERPPool:(OI)(CI)F" /T
+```
+
+#### Issue: Database connection fails from IIS
+```
+# IIS runs as a different user than your login
+# If using Windows Auth for SQL Server, configure the App Pool identity:
+# IIS Manager → Application Pools → SchoolERPPool → Advanced Settings
+#   → Identity → Custom Account → Set to a Windows user with SQL access
+
+# Or use SQL Authentication (username/password in connection string)
+```
+
+#### Checking Logs
+```powershell
+# IIS request logs
+Get-Content "C:\inetpub\logs\LogFiles\W3SVC*\*.log" -Tail 20
+
+# Application stdout logs
+Get-Content "C:\inetpub\SchoolERP\logs\stdout*.log" -Tail 50
+
+# Windows Event Viewer
+Get-EventLog -LogName Application -Newest 20 | Format-List
+```
+
+---
+
+### Quick Reference: IIS Commands
+
+```powershell
+# Start/Stop/Restart IIS
+iisreset
+iisreset /stop
+iisreset /start
+
+# Start/Stop a specific site
+Start-Website -Name "SchoolERP"
+Stop-Website -Name "SchoolERP"
+
+# Start/Stop an App Pool
+Start-WebAppPool -Name "SchoolERPPool"
+Stop-WebAppPool -Name "SchoolERPPool"
+
+# View running sites
+Get-Website
+
+# View site bindings
+Get-WebBinding -Name "SchoolERP"
+
+# View App Pool status
+Get-WebAppPoolState -Name "SchoolERPPool"
+
+# Recycle App Pool (restarts the app without downtime)
+Restart-WebAppPool -Name "SchoolERPPool"
+```
+
+---
+
+### Complete Folder Structure After Deployment
+
+```
+C:\inetpub\SchoolERP\
+├── web.config              ← IIS configuration
+├── main.py                 ← FastAPI entry point  
+├── config.py
+├── database.py
+├── models.py
+├── schemas.py
+├── auth.py
+├── requirements.txt
+├── venv\                   ← Python virtual environment
+│   └── Scripts\
+│       └── python.exe
+├── routers\                ← API routers
+│   ├── fees.py
+│   ├── students.py
+│   ├── attendance.py
+│   └── ...
+├── services\               ← Business logic
+├── uploads\                ← Student photos, documents (writable)
+├── logs\                   ← stdout logs from IIS (writable)
+│   └── stdout_xxxx.log
+└── wwwroot\                ← React production build
+    ├── index.html
+    ├── assets\
+    │   ├── index-xxxx.js
+    │   └── index-xxxx.css
+    └── ...
+```
