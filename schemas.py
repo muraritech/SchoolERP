@@ -1248,3 +1248,86 @@ class PaymentGatewayConfigResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+# ==================== DEPARTMENT SCHEMAS ====================
+class DepartmentBase(BaseModel):
+    """Base department schema."""
+    name: str
+
+class DepartmentCreate(DepartmentBase):
+    """Department creation schema."""
+    pass
+
+class DepartmentUpdate(BaseModel):
+    """Department update schema."""
+    name: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class DepartmentResponse(DepartmentBase):
+    """Department response schema."""
+    id: int
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# ==================== STAFF SCHEMAS ====================
+class StaffBase(BaseModel):
+    """Base staff schema."""
+    first_name: str
+    last_name: Optional[str] = None
+    father_name: Optional[str] = None
+    gender: Optional[str] = None
+    date_of_birth: Optional[date] = None
+    mobile: Optional[str] = None
+    email: Optional[str] = None
+    aadhar_number: Optional[str] = None
+    address: Optional[str] = None
+    qualification: Optional[str] = None
+    designation: Optional[str] = None
+    department_id: Optional[int] = None
+    date_of_joining: Optional[date] = None
+    salary: Optional[float] = None
+    rfid: Optional[str] = None
+    employee_id: Optional[str] = None
+
+class StaffCreate(StaffBase):
+    """Staff creation schema."""
+    photo_data: Optional[str] = None
+
+class StaffUpdate(BaseModel):
+    """Staff update schema."""
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    father_name: Optional[str] = None
+    gender: Optional[str] = None
+    date_of_birth: Optional[date] = None
+    mobile: Optional[str] = None
+    email: Optional[str] = None
+    aadhar_number: Optional[str] = None
+    address: Optional[str] = None
+    qualification: Optional[str] = None
+    designation: Optional[str] = None
+    department_id: Optional[int] = None
+    date_of_joining: Optional[date] = None
+    salary: Optional[float] = None
+    rfid: Optional[str] = None
+    employee_id: Optional[str] = None
+    photo_data: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class StaffResponse(StaffBase):
+    """Staff response schema."""
+    id: int
+    is_active: bool
+    department_name: Optional[str] = None
+    photo_data: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True

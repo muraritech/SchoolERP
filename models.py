@@ -611,3 +611,46 @@ class NotificationRead(Base):
     notification_id = Column(Integer, ForeignKey("app_notifications.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     read_at = Column(DateTime, default=datetime.utcnow)
+
+
+# ==================== STAFF MANAGEMENT ====================
+class Department(Base):
+    """Departments for staff grouping (e.g., High School, Primary, Administration)."""
+    __tablename__ = "departments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), unique=True, nullable=False, index=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    staff = relationship("Staff", back_populates="department")
+
+
+class Staff(Base):
+    """Staff members (teachers, admin, non-teaching, etc.)."""
+    __tablename__ = "staff"
+
+    id = Column(Integer, primary_key=True, index=True)
+    rfid = Column(String(50), unique=True, nullable=True, index=True)
+    employee_id = Column(String(50), unique=True, nullable=True, index=True)
+    first_name = Column(String(100), nullable=False)
+    last_name = Column(String(100), nullable=True)
+    father_name = Column(String(100), nullable=True)
+    gender = Column(String(10), nullable=True)  # Male, Female, Other
+    date_of_birth = Column(Date, nullable=True)
+    mobile = Column(String(15), nullable=True)
+    email = Column(String(100), nullable=True)
+    aadhar_number = Column(String(20), nullable=True)
+    address = Column(String(500), nullable=True)
+    qualification = Column(String(200), nullable=True)
+    designation = Column(String(100), nullable=True)
+    department_id = Column(Integer, ForeignKey("departments.id"), nullable=True)
+    date_of_joining = Column(Date, nullable=True)
+    salary = Column(Float, nullable=True)
+    photo_data = Column(Text, nullable=True)  # Base64 encoded photo
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    department = relationship("Department", back_populates="staff")

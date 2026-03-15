@@ -17,7 +17,7 @@ import {
   FaMapMarkerAlt, FaPencilAlt, FaPoll, FaSchool, FaBullseye,
   FaTachometerAlt, FaUserShield, FaSignOutAlt, FaCog, FaUsers,
   FaMoneyBillWave, FaFileInvoiceDollar, FaReceipt, FaHandHoldingUsd,
-  FaCreditCard,
+  FaCreditCard, FaUserTie, FaBuilding,
 } from 'react-icons/fa';
 import { IconType } from 'react-icons';
 
@@ -169,6 +169,14 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         { path: '/examination/map-exams', label: 'Map Exams', icon: FaMapMarkerAlt, roles: ['super_admin', 'admin'] },
         { path: '/examination/marks-entry', label: 'Marks Entry', icon: FaPencilAlt, roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/examination/results', label: 'Results', icon: FaChartBar, roles: ['super_admin', 'admin', 'teacher'] },
+      ]
+    },
+    {
+      path: '', label: 'Staff', icon: FaUserTie,
+      roles: ['super_admin', 'admin'],
+      subItems: [
+        { path: '/staff/departments', label: 'Departments', icon: FaBuilding, roles: ['super_admin', 'admin'] },
+        { path: '/staff/list', label: 'Staff List', icon: FaUsers, roles: ['super_admin', 'admin'] },
       ]
     },
     {
