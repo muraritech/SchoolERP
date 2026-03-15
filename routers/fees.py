@@ -217,11 +217,35 @@ async def create_fee_payment(
 
     receipt = data.receipt_number or _generate_receipt_number(db)
 
+    # --- Compute discount / tax ---
+    gross = data.amount_paid
+    discount_type = data.discount_type or None
+    discount_value = data.discount_value or 0
+    tax_percent = data.tax_percent or 0
+
+    if discount_type == 'percent':
+        discount_amount = round(gross * discount_value / 100, 2)
+    elif discount_type == 'amount':
+        discount_amount = round(min(discount_value, gross), 2)
+    else:
+        discount_amount = 0
+
+    after_discount = gross - discount_amount
+    tax_amount = round(after_discount * tax_percent / 100, 2)
+    net_amount = round(after_discount + tax_amount, 2)
+
     payment = FeePayment(
         student_id=data.student_id,
         academic_year_id=data.academic_year_id,
         fee_structure_id=data.fee_structure_id,
-        amount_paid=data.amount_paid,
+        gross_amount=gross,
+        discount_type=discount_type,
+        discount_value=discount_value,
+        discount_amount=discount_amount,
+        tax_percent=tax_percent,
+        tax_amount=tax_amount,
+        net_amount=net_amount,
+        amount_paid=net_amount,
         payment_method=data.payment_method,
         transaction_id=data.transaction_id,
         receipt_number=receipt,
@@ -304,16 +328,17 @@ async def get_fee_summary(
         if current_ay:
             academic_year_id = current_ay.id
 
-    # Get students
+    # Get students query
     student_query = db.query(Student).filter(Student.is_active == True)
     if class_name_id:
         # Join through Class table to filter by class_name
+        cn_name = db.query(ClassName.name).filter(ClassName.id == class_name_id).scalar() or ''
         student_query = student_query.join(Class, Student.class_id == Class.id).filter(
-            Class.class_name.ilike(f"%{db.query(ClassName.name).filter(ClassName.id == class_name_id).scalar() or ''}%")
+            Class.class_name.ilike(f"%{cn_name}%")
         )
     if search:
         student_query = student_query.filter(
-            (Student.first_name + ' ' + Student.last_name).ilike(f"%{search}%") |
+            (Student.first_name + ' ' + func.coalesce(Student.surname, '')).ilike(f"%{search}%") |
             Student.admission_number.ilike(f"%{search}%")
         )
 
@@ -321,16 +346,65 @@ async def get_fee_summary(
     total_students = student_query.count()
     total_pages = math.ceil(total_students / page_size) if total_students > 0 else 1
 
-    # Get ALL students for aggregate totals (before pagination)
-    all_students = student_query.all()
-    all_summaries = [_compute_student_fee_summary(db, s, academic_year_id) for s in all_students]
-    agg_total_fee = sum(s.total_fee for s in all_summaries)
-    agg_total_paid = sum(s.total_paid for s in all_summaries)
-    agg_total_due = sum(s.total_due for s in all_summaries)
+    # ---- Efficient aggregate totals (avoid N+1 queries) ----
+    # Build a mapping: Class.id -> ClassName.id (precompute once)
+    all_classes = db.query(Class.id, Class.class_name).all()
+    all_class_names = db.query(ClassName.id, ClassName.name).all()
+    class_to_cn: dict = {}
+    for cls_id, cls_name in all_classes:
+        for cn_id, cn_name in all_class_names:
+            if cn_name and cls_name and cn_name.lower() == cls_name.lower():
+                class_to_cn[cls_id] = cn_id
+                break
+            # Fallback: ilike-style partial match
+            if cn_name and cls_name and cn_name.lower() in cls_name.lower():
+                class_to_cn[cls_id] = cn_id
+                break
 
-    # Apply pagination
+    # Student IDs subquery for aggregates
+    student_ids_subq = student_query.with_entities(Student.id).subquery()
+
+    # Aggregate total_paid: single query
+    paid_q = db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0)).filter(
+        FeePayment.student_id.in_(db.query(student_ids_subq.c.id)),
+        FeePayment.status == "completed",
+    )
+    if academic_year_id:
+        paid_q = paid_q.filter(FeePayment.academic_year_id == academic_year_id)
+    agg_total_paid = float(paid_q.scalar() or 0)
+
+    # Aggregate total_fee: count students per class, multiply by fee structure totals
+    agg_total_fee = 0.0
+    if academic_year_id:
+        # Fee structure totals per class_name_id
+        fs_totals: dict = {}
+        fee_structs = db.query(
+            FeeStructure.class_name_id,
+            func.sum(FeeStructure.amount).label('total')
+        ).filter(
+            FeeStructure.academic_year_id == academic_year_id,
+            FeeStructure.is_active == True,
+        ).group_by(FeeStructure.class_name_id).all()
+        for cn_id, total in fee_structs:
+            fs_totals[cn_id] = float(total or 0)
+
+        # Count students per class in the filtered set
+        student_class_counts = db.query(
+            Student.class_id, func.count(Student.id)
+        ).filter(
+            Student.id.in_(db.query(student_ids_subq.c.id))
+        ).group_by(Student.class_id).all()
+
+        for cls_id, count in student_class_counts:
+            cn_id = class_to_cn.get(cls_id)
+            if cn_id and cn_id in fs_totals:
+                agg_total_fee += fs_totals[cn_id] * count
+
+    agg_total_due = max(0, agg_total_fee - agg_total_paid)
+
+    # ---- Paginated results (MSSQL requires ORDER BY for OFFSET/LIMIT) ----
     skip = (page - 1) * page_size
-    paginated_students = student_query.offset(skip).limit(page_size).all()
+    paginated_students = student_query.order_by(Student.first_name, Student.id).offset(skip).limit(page_size).all()
 
     result = []
     for student in paginated_students:
@@ -568,6 +642,13 @@ def _payment_to_response(payment: FeePayment, db: Session) -> FeePaymentResponse
         academic_year_name=ay,
         fee_structure_id=payment.fee_structure_id,
         fee_type=fee_type,
+        gross_amount=payment.gross_amount,
+        discount_type=payment.discount_type,
+        discount_value=payment.discount_value or 0,
+        discount_amount=payment.discount_amount or 0,
+        tax_percent=payment.tax_percent or 0,
+        tax_amount=payment.tax_amount or 0,
+        net_amount=payment.net_amount,
         amount_paid=payment.amount_paid,
         payment_date=payment.payment_date,
         payment_method=payment.payment_method,

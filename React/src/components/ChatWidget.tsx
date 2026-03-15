@@ -1,10 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   FiMessageSquare, FiX, FiSend, FiMinimize2, FiMaximize2,
-  FiUser, FiCpu, FiChevronDown,
+  FiUser, FiCpu, FiChevronDown, FiHelpCircle,
 } from 'react-icons/fi';
 import { FaRobot, FaUserGraduate, FaMoneyBillWave, FaClipboardList, FaCalendarCheck } from 'react-icons/fa';
 import chatService, { ChatResponse } from '../services/chatService';
+import { TicketModal } from './HelpDesk';
 
 interface Message {
   id: number;
@@ -47,6 +48,7 @@ const ChatWidget: React.FC = () => {
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [showTicketModal, setShowTicketModal] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -392,6 +394,68 @@ const ChatWidget: React.FC = () => {
     );
   };
 
+  /** Help menu card — two prominent options */
+  const renderHelpMenuCard = () => {
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center gap-2 mb-1">
+          <FiHelpCircle className="text-indigo-400 text-base" />
+          <span className="font-bold text-white text-sm">How can I help you?</span>
+        </div>
+        <div className="text-[12px] text-gray-400">Choose an option below:</div>
+        <button
+          onClick={() => handleSend('Student Details Help')}
+          className="w-full flex items-center gap-3 bg-gradient-to-r from-indigo-500/20 to-purple-500/20 hover:from-indigo-500/30 hover:to-purple-500/30 border border-indigo-500/20 hover:border-indigo-500/40 rounded-xl px-4 py-3 transition-all duration-200 group"
+        >
+          <div className="w-9 h-9 rounded-lg bg-indigo-500/20 flex items-center justify-center">
+            <FaUserGraduate className="text-indigo-400 text-sm" />
+          </div>
+          <div className="text-left flex-1">
+            <div className="text-sm font-semibold text-white group-hover:text-indigo-300 transition-colors">Student Details Help</div>
+            <div className="text-[10px] text-gray-500">Search students, attendance, marks & fees</div>
+          </div>
+          <FiChevronDown className="text-gray-500 -rotate-90 text-xs" />
+        </button>
+        <button
+          onClick={() => handleSend('Technical Help')}
+          className="w-full flex items-center gap-3 bg-gradient-to-r from-amber-500/20 to-orange-500/20 hover:from-amber-500/30 hover:to-orange-500/30 border border-amber-500/20 hover:border-amber-500/40 rounded-xl px-4 py-3 transition-all duration-200 group"
+        >
+          <div className="w-9 h-9 rounded-lg bg-amber-500/20 flex items-center justify-center">
+            <span className="text-base">🛠️</span>
+          </div>
+          <div className="text-left flex-1">
+            <div className="text-sm font-semibold text-white group-hover:text-amber-300 transition-colors">Technical Help</div>
+            <div className="text-[10px] text-gray-500">Report a bug, request a feature, or raise a ticket</div>
+          </div>
+          <FiChevronDown className="text-gray-500 -rotate-90 text-xs" />
+        </button>
+      </div>
+    );
+  };
+
+  /** Raise ticket card — prompt with button to open ticket form */
+  const renderRaiseTicketCard = (content: string) => {
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center gap-2 bg-gradient-to-r from-amber-500/20 to-orange-500/20 rounded-lg px-3 py-2">
+          <span className="text-base">🛠️</span>
+          <div>
+            <div className="font-bold text-white text-sm">Technical Support</div>
+            <div className="text-[10px] text-gray-400">Raise a ticket to the dev team</div>
+          </div>
+        </div>
+        {renderTextCard(content)}
+        <button
+          onClick={() => setShowTicketModal(true)}
+          className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white font-semibold text-sm rounded-xl px-4 py-2.5 transition-all duration-200 shadow-lg shadow-indigo-500/20 hover:shadow-indigo-500/40"
+        >
+          <FiHelpCircle className="text-sm" />
+          Raise a Ticket
+        </button>
+      </div>
+    );
+  };
+
   /** Main adaptive card renderer — picks the right card based on data.card_type or tool_used */
   const renderAdaptiveCard = (msg: Message) => {
     const { data, content, tool_used } = msg;
@@ -399,6 +463,12 @@ const ChatWidget: React.FC = () => {
 
     // Welcome card
     if (cardType === 'welcome') return renderWelcomeCard(content);
+
+    // Help menu card
+    if (cardType === 'help_menu') return renderHelpMenuCard();
+
+    // Raise ticket card
+    if (cardType === 'raise_ticket') return renderRaiseTicketCard(content);
 
     // Fee summary card
     if (cardType === 'fee_summary') return renderFeeCard(data, content);
@@ -585,6 +655,24 @@ const ChatWidget: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Ticket Modal from Chat */}
+      <TicketModal
+        isOpen={showTicketModal}
+        onClose={() => setShowTicketModal(false)}
+        onSuccess={() => {
+          setShowTicketModal(false);
+          const successMsg: Message = {
+            id: Date.now(),
+            role: 'assistant',
+            content: '✅ Your ticket has been submitted successfully! The dev team will be notified via email.',
+            timestamp: new Date(),
+            data: { card_type: 'text' },
+            suggestions: ['help'],
+          };
+          setMessages(prev => [...prev, successMsg]);
+        }}
+      />
 
       {/* Custom scrollbar for chat */}
       <style>{`

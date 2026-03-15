@@ -1,8 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import logoImg from '../assets/logo.jpg';
+import schoolSettingsService, { SchoolSettings } from '../services/schoolSettingsService';
+import helpdeskService from '../services/helpdeskService';
 import ChatWidget from './ChatWidget';
+import { HelpDeskButton, NotificationDropdown } from './HelpDesk';
 import {
   FiHome, FiUsers, FiCheckSquare, FiFileText, FiSettings,
   FiChevronDown, FiChevronRight, FiMenu, FiLogOut, FiSearch,
@@ -33,7 +36,7 @@ interface MenuItem {
 }
 
 const Layout: React.FC<LayoutProps> = ({ children }) => {
-  const { user, logout } = useAuth();
+  const { user, logout, menuAccess } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -41,6 +44,8 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
   const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [darkMode, setDarkMode] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('theme') === 'dark';
@@ -48,6 +53,29 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
     return false;
   });
   const sidebarRef = useRef<HTMLDivElement>(null);
+  const [schoolSettings, setSchoolSettings] = useState<SchoolSettings | null>(null);
+
+  // Load school settings
+  useEffect(() => {
+    schoolSettingsService.get().then(setSchoolSettings).catch(() => {});
+  }, []);
+
+  // Poll unread notification count every 30 seconds
+  const fetchUnreadCount = useCallback(async () => {
+    try {
+      const count = await helpdeskService.getUnreadCount();
+      setUnreadCount(count);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    fetchUnreadCount();
+    const interval = setInterval(fetchUnreadCount, 30000);
+    return () => clearInterval(interval);
+  }, [fetchUnreadCount]);
+
+  const schoolName = schoolSettings?.school_name || 'School ERP';
+  const schoolLogoUrl = schoolSettings ? schoolSettingsService.getLogoUrl(schoolSettings) : null;
 
   // Apply dark mode class to <html>
   useEffect(() => {
@@ -126,6 +154,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       path: '', label: 'Attendance', icon: FiCheckSquare,
       roles: ['super_admin', 'admin', 'teacher'],
       subItems: [
+        { path: '/attendance/daily', label: 'Daily Attendance', icon: FaClipboardCheck, roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/attendance/summary', label: 'Attendance Summary', icon: FaPoll, roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/attendance/devices', label: 'Devices', icon: FaMobileAlt, roles: ['super_admin', 'admin'] },
       ]
@@ -160,13 +189,32 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         { path: '/settings/role-access', label: 'Role Access', icon: FaUserShield, roles: ['super_admin', 'admin'] },
         { path: '/settings/payment-gateway', label: 'Payment Gateway', icon: FaCreditCard, roles: ['super_admin', 'admin'] },
         { path: '/settings/sms', label: 'SMS Settings', icon: FaCommentDots, roles: ['super_admin', 'admin'] },
+        { path: '/settings/whatsapp', label: 'WhatsApp Settings', icon: FaCommentDots, roles: ['super_admin', 'admin'] },
+        { path: '/settings/school', label: 'School Settings', icon: FaSchool, roles: ['super_admin', 'admin'] },
         { path: '/settings/users', label: 'User Management', icon: FaUsers, roles: ['super_admin'] },
       ]
     },
   ];
 
   const userRole = (user as any)?.role || '';
-  const filteredMenuItems = menuItems.filter(item => item.roles.includes(userRole));
+  const filteredMenuItems = menuItems
+    .filter(item => item.roles.includes(userRole))
+    .map(item => {
+      if (!item.subItems) {
+        // Single item — check if allowed
+        if (menuAccess !== null && !menuAccess.includes(item.path)) return null;
+        return item;
+      }
+      // Parent with sub-items — filter children by role AND menuAccess
+      const filteredSubs = item.subItems.filter(sub => {
+        if (!sub.roles.includes(userRole)) return false;
+        if (menuAccess !== null && !menuAccess.includes(sub.path)) return false;
+        return true;
+      });
+      if (filteredSubs.length === 0) return null; // hide parent if all children blocked
+      return { ...item, subItems: filteredSubs };
+    })
+    .filter(Boolean) as MenuItem[];
 
   const isPathActive = (path: string) => {
     if (!path) return false;
@@ -232,10 +280,10 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         <div className="relative flex items-center h-[57px] px-3 border-b border-white/10">
           <Link to="/dashboard" className="flex items-center gap-3 group w-full overflow-hidden">
             <div className="relative flex-shrink-0 w-9 h-9 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-500/30 group-hover:shadow-indigo-500/50 transition-shadow">
-              <img src={logoImg} alt="Logo" className="w-7 h-7 object-contain rounded" />
+              <img src={schoolLogoUrl || logoImg} alt="Logo" className="w-7 h-7 object-contain rounded" />
             </div>
             <div className={`flex flex-col transition-all duration-200 ${effectiveOpen ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-2 w-0'}`}>
-              <span className="text-sm font-bold text-white tracking-wide whitespace-nowrap">KRISHNAVENI</span>
+              <span className="text-sm font-bold text-white tracking-wide whitespace-nowrap">{schoolName.length > 18 ? schoolName.substring(0, 18) + '…' : schoolName.toUpperCase()}</span>
               <span className="text-[10px] text-indigo-300 font-medium tracking-widest whitespace-nowrap">SCHOOL ERP</span>
             </div>
           </Link>
@@ -330,7 +378,6 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                       >
                         <ul className="pl-3 mt-0.5 space-y-0.5 border-l border-white/10 ml-5">
                           {item.subItems
-                            .filter(sub => sub.roles.includes(userRole))
                             .map((subItem) => {
                               const SubIcon = subItem.icon;
                               const subActive = isPathActive(subItem.path);
@@ -418,9 +465,9 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                 <FiMenu className="text-lg" />
               </button>
               <div className="hidden md:flex items-center gap-2 ml-2">
-                <img src={logoImg} alt="Logo" className="h-9 w-9 object-contain rounded-lg shadow-sm" />
+                <img src={schoolLogoUrl || logoImg} alt="Logo" className="h-9 w-9 object-contain rounded-lg shadow-sm" />
                 <div>
-                  <h2 className="text-sm font-bold text-gray-800 dark:text-gray-100 leading-tight">KRISHNAVENI TALENT HIGH SCHOOL</h2>
+                  <h2 className="text-sm font-bold text-gray-800 dark:text-gray-100 leading-tight">{schoolName.toUpperCase()}</h2>
                   <p className="text-[10px] text-gray-400 dark:text-gray-500 font-medium tracking-wider">SCHOOL MANAGEMENT SYSTEM</p>
                 </div>
               </div>
@@ -456,11 +503,28 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                 <FiMaximize className="text-lg" />
               </button>
 
+              {/* Help Desk */}
+              <HelpDeskButton onTicketCreated={fetchUnreadCount} />
+
               {/* Notifications */}
-              <button className="relative p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 hover:text-gray-700 dark:hover:text-gray-200 transition-colors">
-                <FiBell className="text-lg" />
-                <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full" />
-              </button>
+              <div className="relative">
+                <button
+                  onClick={() => setNotifOpen(!notifOpen)}
+                  className="relative p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+                >
+                  <FiBell className="text-lg" />
+                  {unreadCount > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] flex items-center justify-center bg-red-500 text-white text-[10px] font-bold rounded-full px-1 shadow-sm">
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </span>
+                  )}
+                </button>
+                <NotificationDropdown
+                  isOpen={notifOpen}
+                  onClose={() => setNotifOpen(false)}
+                  onCountChange={setUnreadCount}
+                />
+              </div>
 
               {/* Divider */}
               <div className="hidden md:block w-px h-6 bg-gray-200 dark:bg-gray-600 mx-1" />
@@ -502,8 +566,8 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         </main>
       </div>
 
-      {/* Chat Widget */}
-      <ChatWidget />
+      {/* Chat Widget - only show if user has access */}
+      {(menuAccess === null || menuAccess.includes('/chat')) && <ChatWidget />}
 
       {/* Custom scrollbar styles */}
       <style>{`

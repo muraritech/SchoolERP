@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import Layout from './components/Layout';
 import Login from './pages/Login/Login';
@@ -17,6 +17,7 @@ import ManageExams from './pages/ManageExams/ManageExams';
 import MapExams from './pages/MapExams/MapExams';
 import MarksEntry from './pages/MarksEntry/MarksEntry';
 import Devices from './pages/Devices/Devices';
+import DailyAttendance from './pages/DailyAttendance/DailyAttendance';
 import AttendanceSummary from './pages/AttendanceSummary/AttendanceSummary';
 import SMSSettings from './pages/SMSSettings/SMSSettings';
 import Results from './pages/Results/Results';
@@ -26,9 +27,12 @@ import FeePaymentPage from './pages/FeeManagement/FeePayment';
 import FeeSummaryPage from './pages/FeeManagement/FeeSummary';
 import PaymentGatewaySettings from './pages/Settings/PaymentGateway';
 import UserManagement from './pages/Settings/UserManagement';
+import WhatsAppSettings from './pages/WhatsAppSettings/WhatsAppSettings';
+import SchoolSettingsPage from './pages/Settings/SchoolSettings';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, menuAccess } = useAuth();
+  const location = useLocation();
 
   if (isLoading) {
     return (
@@ -40,6 +44,20 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
+  }
+
+  // Enforce per-user menu access restrictions
+  // menuAccess === null means no restrictions (use role defaults)
+  // menuAccess === string[] means only those paths are allowed
+  if (menuAccess !== null) {
+    const currentPath = location.pathname;
+    // Allow dashboard always as a fallback landing page
+    const isAllowed =
+      currentPath === '/dashboard' ||
+      menuAccess.some(p => currentPath === p || currentPath.startsWith(p + '/'));
+    if (!isAllowed) {
+      return <Layout><Navigate to="/unauthorized" replace /></Layout>;
+    }
   }
 
   return <Layout>{children}</Layout>;
@@ -211,6 +229,14 @@ const AppRoutes = () => {
         }
       />
       <Route
+        path="/attendance/daily"
+        element={
+          <ProtectedRoute>
+            <DailyAttendance />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/attendance/summary"
         element={
           <ProtectedRoute>
@@ -279,6 +305,22 @@ const AppRoutes = () => {
         element={
           <ProtectedRoute>
             <UserManagement />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/whatsapp"
+        element={
+          <ProtectedRoute>
+            <WhatsAppSettings />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/school"
+        element={
+          <ProtectedRoute>
+            <SchoolSettingsPage />
           </ProtectedRoute>
         }
       />

@@ -224,7 +224,7 @@ const Students: React.FC = () => {
   };
 
   const handleDelete = async (student: Student) => {
-    if (!window.confirm(`Are you sure you want to deactivate ${student.first_name} ${student.surname || ''}?`)) return;
+    if (!window.confirm(`Are you sure you want to deactivate ${student.surname ? `${student.surname} ${student.first_name}` : student.first_name}?`)) return;
     
     try {
       await studentService.deleteStudent(student.id);
@@ -723,7 +723,7 @@ const Students: React.FC = () => {
                         {student.admission_number}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
-                        {student.first_name} {student.surname || ''}
+                        {student.surname ? `${student.surname} ${student.first_name}` : student.first_name}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">
                         {student.father_guardian_name || '-'}
@@ -1211,7 +1211,7 @@ const Students: React.FC = () => {
                     )}
                   </div>
                   <div className="flex-1 text-left">
-                    <h3 className="text-xl font-bold">{viewingStudent.first_name} {viewingStudent.surname || ''}</h3>
+                    <h3 className="text-xl font-bold">{viewingStudent.surname ? `${viewingStudent.surname} ${viewingStudent.first_name}` : viewingStudent.first_name}</h3>
                     <p className="text-indigo-200 text-sm">{viewingStudent.admission_number}</p>
                     <div className="flex items-center gap-2 mt-1">
                       {viewingStudent.class_name && (

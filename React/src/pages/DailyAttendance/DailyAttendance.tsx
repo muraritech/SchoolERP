@@ -1,10 +1,23 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import attendanceService, { DailyAttendanceRecord, AttendanceLog, PaginatedResponse } from '../../services/attendanceService';
+import attendanceService, { DailyAttendanceRecord, AttendanceLog, PaginatedResponse, ManualAttendanceEntry } from '../../services/attendanceService';
 import deviceService, { AttendanceDevice } from '../../services/deviceService';
+import classSectionService, { ClassSection } from '../../services/classSectionService';
+import api from '../../services/api';
 
 interface ClassOption {
   class_name: string;
   section_name: string;
+}
+
+interface StudentOption {
+  id: number;
+  first_name: string;
+  surname: string | null;
+  admission_number: string;
+  class_name?: string;
+  section_name?: string;
+  mobile_number?: string;
+  rfid_id?: string;
 }
 
 const DailyAttendance: React.FC = () => {
@@ -21,13 +34,37 @@ const DailyAttendance: React.FC = () => {
   const [selectedSection, setSelectedSection] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
   
-  // Available classes (unique from attendance records)
+  // Available classes from class-sections API
   const [classOptions, setClassOptions] = useState<ClassOption[]>([]);
+  const [allClassSections, setAllClassSections] = useState<ClassSection[]>([]);
   
   // Mark absent modal
   const [showMarkAbsentModal, setShowMarkAbsentModal] = useState(false);
   const [sendSMS, setSendSMS] = useState(false);
   const [markingAbsent, setMarkingAbsent] = useState(false);
+
+  // Checkbox selection for notifications
+  const [selectedStudentIds, setSelectedStudentIds] = useState<Set<number>>(new Set());
+  const [sendingNotifications, setSendingNotifications] = useState(false);
+
+  // Manual Attendance Modal
+  const [showManualModal, setShowManualModal] = useState(false);
+  const [manualStudentSearch, setManualStudentSearch] = useState('');
+  const [studentResults, setStudentResults] = useState<StudentOption[]>([]);
+  const [searchingStudents, setSearchingStudents] = useState(false);
+  const [manualForm, setManualForm] = useState({
+    student_id: 0,
+    student_display: '',
+    attendance_date: new Date().toISOString().split('T')[0],
+    check_in_time: '',
+    check_out_time: '',
+    status: 'present',
+    remarks: '',
+    send_sms: false,
+    send_whatsapp: false,
+    update_existing: false,
+  });
+  const [submittingManual, setSubmittingManual] = useState(false);
 
   const fetchAttendance = useCallback(async () => {
     try {
@@ -39,22 +76,6 @@ const DailyAttendance: React.FC = () => {
         status_filter: statusFilter || undefined,
       });
       setAttendanceRecords(response.data);
-      
-      // Extract unique class options
-      const uniqueClasses = new Map<string, ClassOption>();
-      response.data.forEach((record: DailyAttendanceRecord) => {
-        if (record.class_name) {
-          const key = `${record.class_name}-${record.section_name || ''}`;
-          if (!uniqueClasses.has(key)) {
-            uniqueClasses.set(key, { 
-              class_name: record.class_name, 
-              section_name: record.section_name || '' 
-            });
-          }
-        }
-      });
-      setClassOptions(Array.from(uniqueClasses.values()));
-      
       setError(null);
     } catch (err) {
       setError('Failed to fetch attendance data');
@@ -63,6 +84,27 @@ const DailyAttendance: React.FC = () => {
       setLoading(false);
     }
   }, [selectedDate, selectedClass, selectedSection, statusFilter]);
+
+  const fetchClassSections = useCallback(async () => {
+    try {
+      const sections = await classSectionService.listClassSections();
+      setAllClassSections(sections);
+      // Build unique sorted class options
+      const uniqueClasses = new Map<string, ClassOption>();
+      sections.forEach((cs: ClassSection) => {
+        const key = `${cs.class_name}-${cs.section_name || ''}`;
+        if (!uniqueClasses.has(key)) {
+          uniqueClasses.set(key, {
+            class_name: cs.class_name,
+            section_name: cs.section_name || '',
+          });
+        }
+      });
+      setClassOptions(Array.from(uniqueClasses.values()));
+    } catch (err) {
+      console.error('Failed to fetch class sections', err);
+    }
+  }, []);
 
   const fetchLiveScans = useCallback(async () => {
     try {
@@ -85,7 +127,8 @@ const DailyAttendance: React.FC = () => {
   useEffect(() => {
     fetchAttendance();
     fetchDevices();
-  }, [fetchAttendance, fetchDevices]);
+    fetchClassSections();
+  }, [fetchAttendance, fetchDevices, fetchClassSections]);
 
   // Poll for live scans every 5 seconds
   useEffect(() => {
@@ -110,6 +153,137 @@ const DailyAttendance: React.FC = () => {
       setError(err.response?.data?.detail || 'Failed to mark absent');
     } finally {
       setMarkingAbsent(false);
+    }
+  };
+
+  // Checkbox helpers
+  const toggleStudentSelection = (studentId: number) => {
+    setSelectedStudentIds(prev => {
+      const next = new Set(prev);
+      if (next.has(studentId)) next.delete(studentId);
+      else next.add(studentId);
+      return next;
+    });
+  };
+
+  // Only students with at least one unsent notification are eligible
+  const eligibleForNotify = attendanceRecords.filter(r => !r.sms_sent || !r.whatsapp_sent);
+
+  const toggleSelectAll = () => {
+    if (selectedStudentIds.size === eligibleForNotify.length && eligibleForNotify.length > 0) {
+      setSelectedStudentIds(new Set());
+    } else {
+      setSelectedStudentIds(new Set(eligibleForNotify.map(r => r.student_id)));
+    }
+  };
+
+  const handleSendNotifications = async (channel: 'sms' | 'whatsapp' | 'both') => {
+    if (selectedStudentIds.size === 0) return;
+    try {
+      setSendingNotifications(true);
+      setError(null);
+      const result = await attendanceService.sendNotifications(
+        Array.from(selectedStudentIds),
+        selectedDate,
+        channel
+      );
+      setSuccess(result.message);
+      setSelectedStudentIds(new Set());
+      fetchAttendance();
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to send notifications');
+    } finally {
+      setSendingNotifications(false);
+    }
+  };
+
+  // ===== Manual Attendance Helpers =====
+  const searchStudents = useCallback(async (query: string) => {
+    if (query.length < 2) {
+      setStudentResults([]);
+      return;
+    }
+    try {
+      setSearchingStudents(true);
+      const response = await api.get('/students/', { params: { search: query, page_size: 15 } });
+      const students = (response.data.students || []).map((s: any) => ({
+        id: s.id,
+        first_name: s.first_name,
+        surname: s.surname,
+        admission_number: s.admission_number,
+        class_name: s.class_name,
+        section_name: s.section_name,
+        mobile_number: s.mobile_number,
+        rfid_id: s.rfid_id,
+      }));
+      setStudentResults(students);
+    } catch {
+      setStudentResults([]);
+    } finally {
+      setSearchingStudents(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => searchStudents(manualStudentSearch), 300);
+    return () => clearTimeout(timer);
+  }, [manualStudentSearch, searchStudents]);
+
+  const selectStudentForManual = (student: StudentOption) => {
+    setManualForm(prev => ({
+      ...prev,
+      student_id: student.id,
+      student_display: `${student.surname ? student.surname + ' ' : ''}${student.first_name} (${student.admission_number})`,
+    }));
+    setManualStudentSearch('');
+    setStudentResults([]);
+  };
+
+  const resetManualForm = () => {
+    setManualForm({
+      student_id: 0,
+      student_display: '',
+      attendance_date: selectedDate,
+      check_in_time: '',
+      check_out_time: '',
+      status: 'present',
+      remarks: '',
+      send_sms: false,
+      send_whatsapp: false,
+      update_existing: false,
+    });
+    setManualStudentSearch('');
+    setStudentResults([]);
+  };
+
+  const handleManualSubmit = async () => {
+    if (!manualForm.student_id) {
+      setError('Please select a student');
+      return;
+    }
+    try {
+      setSubmittingManual(true);
+      setError(null);
+      const payload: ManualAttendanceEntry = {
+        student_id: manualForm.student_id,
+        attendance_date: manualForm.attendance_date,
+        check_in_time: manualForm.check_in_time || undefined,
+        check_out_time: manualForm.check_out_time || undefined,
+        status: manualForm.status,
+        remarks: manualForm.remarks || undefined,
+        send_sms: manualForm.send_sms,
+        send_whatsapp: manualForm.send_whatsapp,
+        update_existing: manualForm.update_existing,
+      };
+      const result = await attendanceService.createManualAttendanceWithNotify(payload);
+      setSuccess(result.message || 'Manual attendance recorded successfully');
+      setShowManualModal(false);
+      resetManualForm();
+      fetchAttendance();
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to add manual attendance');
+    } finally {
+      setSubmittingManual(false);
     }
   };
 
@@ -150,7 +324,41 @@ const DailyAttendance: React.FC = () => {
           <h1 className="text-2xl font-bold text-gray-900">Daily Attendance</h1>
           <p className="text-gray-500">Track and manage student attendance</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex gap-3 flex-wrap">
+          {selectedStudentIds.size > 0 && (
+            <>
+              <button
+                onClick={() => handleSendNotifications('sms')}
+                disabled={sendingNotifications}
+                className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50 text-sm"
+              >
+                {sendingNotifications ? 'Sending...' : `Send SMS (${selectedStudentIds.size})`}
+              </button>
+              <button
+                onClick={() => handleSendNotifications('whatsapp')}
+                disabled={sendingNotifications}
+                className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 disabled:opacity-50 text-sm"
+              >
+                {sendingNotifications ? 'Sending...' : `Send WhatsApp (${selectedStudentIds.size})`}
+              </button>
+              <button
+                onClick={() => handleSendNotifications('both')}
+                disabled={sendingNotifications}
+                className="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 disabled:opacity-50 text-sm"
+              >
+                {sendingNotifications ? 'Sending...' : `Send Both (${selectedStudentIds.size})`}
+              </button>
+            </>
+          )}
+          <button
+            onClick={() => { resetManualForm(); setShowManualModal(true); }}
+            className="bg-teal-600 text-white px-4 py-2 rounded-lg hover:bg-teal-700 flex items-center gap-2"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+            </svg>
+            Add Manual Attendance
+          </button>
           <button
             onClick={() => setShowMarkAbsentModal(true)}
             className="bg-orange-600 text-white px-4 py-2 rounded-lg hover:bg-orange-700"
@@ -264,7 +472,14 @@ const DailyAttendance: React.FC = () => {
               className="w-full border border-gray-300 rounded-lg px-3 py-2"
             >
               <option value="">All Classes</option>
-              {[...new Set(classOptions.map(c => c.class_name))].map(className => (
+              {[...new Set(classOptions.map(c => c.class_name))]
+                .sort((a, b) => {
+                  const numA = parseInt(a.replace(/\D/g, ''), 10);
+                  const numB = parseInt(b.replace(/\D/g, ''), 10);
+                  if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
+                  return a.localeCompare(b);
+                })
+                .map(className => (
                 <option key={className} value={className}>{className}</option>
               ))}
             </select>
@@ -308,60 +523,295 @@ const DailyAttendance: React.FC = () => {
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
           </div>
         ) : (
+          <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-gray-200">
             <thead className="bg-gray-50">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Student</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Class</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">RFID</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Check In</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Check Out</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Device</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Parent Phone</th>
+                <th className="px-3 py-3 text-center">
+                  <input
+                    type="checkbox"
+                    checked={selectedStudentIds.size > 0 && selectedStudentIds.size === eligibleForNotify.length && eligibleForNotify.length > 0}
+                    onChange={toggleSelectAll}
+                    className="h-4 w-4 text-indigo-600 rounded"
+                    title="Select all students with unsent notifications"
+                  />
+                </th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Student</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Class</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Check In</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Check Out</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+                <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">SMS Sent</th>
+                <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">WhatsApp Sent</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Device</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Parent Phone</th>
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
-              {attendanceRecords.map((record) => (
+              {attendanceRecords.map((record) => {
+                const canSelect = !record.sms_sent || !record.whatsapp_sent;
+                return (
                 <tr key={record.student_id} className={record.status === 'absent' ? 'bg-red-50' : ''}>
-                  <td className="px-6 py-4 whitespace-nowrap">
+                  <td className="px-3 py-3 text-center">
+                    {canSelect ? (
+                      <input
+                        type="checkbox"
+                        checked={selectedStudentIds.has(record.student_id)}
+                        onChange={() => toggleStudentSelection(record.student_id)}
+                        className="h-4 w-4 text-indigo-600 rounded"
+                      />
+                    ) : (
+                      <span className="text-green-500 text-sm">✓</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">
                     <div className="text-sm font-medium text-gray-900">{record.student_name}</div>
                     <div className="text-sm text-gray-500">{record.admission_number}</div>
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
                     {record.class_name} - {record.section_name}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 font-mono">
-                    {record.rfid_id || '-'}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
                     {formatTime(record.check_in_time)}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
                     {formatTime(record.check_out_time)}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
+                  <td className="px-4 py-3 whitespace-nowrap">
                     {getStatusBadge(record.status)}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                  <td className="px-4 py-3 whitespace-nowrap text-center">
+                    {record.sms_sent ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Yes</span>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">No</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap text-center">
+                    {record.whatsapp_sent ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Yes</span>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">No</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">
                     {record.device_name || (record.is_manual_entry ? 'Manual' : '-')}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">
                     {record.parent_phone || '-'}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
               {attendanceRecords.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-6 py-12 text-center text-gray-500">
+                  <td colSpan={10} className="px-6 py-12 text-center text-gray-500">
                     No attendance records found for the selected filters.
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
+          </div>
         )}
       </div>
+
+      {/* Manual Attendance Modal */}
+      {showManualModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
+            {/* Modal Header */}
+            <div className="bg-gradient-to-r from-teal-600 to-cyan-600 px-6 py-4 text-white flex justify-between items-center">
+              <div>
+                <h2 className="text-xl font-bold">Add Manual Attendance</h2>
+                <p className="text-white/80 text-sm">Log attendance manually for a student</p>
+              </div>
+              <button onClick={() => setShowManualModal(false)} className="text-white/80 hover:text-white p-1">
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+              {/* Student Search */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Student *</label>
+                {manualForm.student_id ? (
+                  <div className="flex items-center justify-between bg-teal-50 border border-teal-200 rounded-lg px-4 py-3">
+                    <div>
+                      <span className="font-medium text-teal-800">{manualForm.student_display}</span>
+                    </div>
+                    <button
+                      onClick={() => setManualForm(prev => ({ ...prev, student_id: 0, student_display: '' }))}
+                      className="text-teal-600 hover:text-teal-800 text-sm underline"
+                    >
+                      Change
+                    </button>
+                  </div>
+                ) : (
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={manualStudentSearch}
+                      onChange={(e) => setManualStudentSearch(e.target.value)}
+                      placeholder="Search by name or admission number..."
+                      className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-teal-500 focus:border-transparent"
+                    />
+                    {searchingStudents && (
+                      <div className="absolute right-3 top-2.5">
+                        <div className="animate-spin h-5 w-5 border-2 border-teal-500 border-t-transparent rounded-full"></div>
+                      </div>
+                    )}
+                    {studentResults.length > 0 && (
+                      <div className="absolute z-10 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
+                        {studentResults.map(s => (
+                          <button
+                            key={s.id}
+                            onClick={() => selectStudentForManual(s)}
+                            className="w-full text-left px-4 py-2.5 hover:bg-teal-50 border-b border-gray-100 last:border-0"
+                          >
+                            <div className="font-medium text-gray-900">
+                              {s.surname ? `${s.surname} ${s.first_name}` : s.first_name}
+                            </div>
+                            <div className="text-xs text-gray-500">
+                              {s.admission_number} • {s.class_name || 'N/A'} - {s.section_name || 'N/A'}
+                              {s.mobile_number ? ` • ${s.mobile_number}` : ''}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Date */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Date</label>
+                <input
+                  type="date"
+                  value={manualForm.attendance_date}
+                  onChange={(e) => setManualForm(prev => ({ ...prev, attendance_date: e.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2"
+                />
+              </div>
+
+              {/* Check-in / Check-out Time */}
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Check-in Time</label>
+                  <input
+                    type="time"
+                    value={manualForm.check_in_time}
+                    onChange={(e) => setManualForm(prev => ({ ...prev, check_in_time: e.target.value }))}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Check-out Time</label>
+                  <input
+                    type="time"
+                    value={manualForm.check_out_time}
+                    onChange={(e) => setManualForm(prev => ({ ...prev, check_out_time: e.target.value }))}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              {/* Status */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                <select
+                  value={manualForm.status}
+                  onChange={(e) => setManualForm(prev => ({ ...prev, status: e.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2"
+                >
+                  <option value="present">Present</option>
+                  <option value="late">Late</option>
+                  <option value="absent">Absent</option>
+                  <option value="half_day">Half Day</option>
+                </select>
+              </div>
+
+              {/* Remarks */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Remarks</label>
+                <textarea
+                  value={manualForm.remarks}
+                  onChange={(e) => setManualForm(prev => ({ ...prev, remarks: e.target.value }))}
+                  placeholder="e.g. RFID card not working, student forgot card..."
+                  rows={2}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2"
+                />
+              </div>
+
+              {/* Notification Options */}
+              <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 space-y-3">
+                <p className="text-sm font-medium text-blue-800">Notify Parent</p>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    id="manualSMS"
+                    checked={manualForm.send_sms}
+                    onChange={(e) => setManualForm(prev => ({ ...prev, send_sms: e.target.checked }))}
+                    className="h-4 w-4 text-blue-600 rounded"
+                  />
+                  <label htmlFor="manualSMS" className="text-sm text-gray-700">Send SMS</label>
+                </div>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    id="manualWhatsApp"
+                    checked={manualForm.send_whatsapp}
+                    onChange={(e) => setManualForm(prev => ({ ...prev, send_whatsapp: e.target.checked }))}
+                    className="h-4 w-4 text-green-600 rounded"
+                  />
+                  <label htmlFor="manualWhatsApp" className="text-sm text-gray-700">Send WhatsApp</label>
+                </div>
+              </div>
+
+              {/* Update Existing */}
+              <div className="flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                <input
+                  type="checkbox"
+                  id="updateExisting"
+                  checked={manualForm.update_existing}
+                  onChange={(e) => setManualForm(prev => ({ ...prev, update_existing: e.target.checked }))}
+                  className="h-4 w-4 text-amber-600 rounded"
+                />
+                <label htmlFor="updateExisting" className="text-sm text-gray-700">
+                  Update if attendance already exists for this date
+                </label>
+              </div>
+
+              {/* Actions */}
+              <div className="flex gap-3 pt-2">
+                <button
+                  onClick={() => setShowManualModal(false)}
+                  className="flex-1 px-4 py-2.5 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleManualSubmit}
+                  disabled={submittingManual || !manualForm.student_id}
+                  className="flex-1 px-4 py-2.5 bg-teal-600 text-white rounded-lg hover:bg-teal-700 disabled:opacity-50 font-medium flex items-center justify-center gap-2"
+                >
+                  {submittingManual ? (
+                    <>
+                      <div className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full"></div>
+                      Saving...
+                    </>
+                  ) : (
+                    'Save Attendance'
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Mark Absent Modal */}
       {showMarkAbsentModal && (

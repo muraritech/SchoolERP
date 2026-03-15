@@ -113,9 +113,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     user,
     isAuthenticated: !!user,
     isLoading,
+    menuAccess,
     login,
     logout,
     register,
+    refreshMenuAccess: fetchMenuAccess,
   };
 
   return (

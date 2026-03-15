@@ -134,15 +134,31 @@ def detect_intent(message: str) -> ToolCall:
         if m:
             identifier = m.group(1).strip().strip('"\'')
             identifier = re.sub(r'^(student|details?|of|for)\s+', '', identifier).strip()
-            if identifier:
+            if identifier and identifier not in ('help', 'support', 'ticket', 'assist'):
                 return ToolCall(tool="student_details", params={"identifier": identifier})
+
+    # --- Explicit Help ---
+    if re.search(r'^(help|commands?|menu|options?|what\s+can\s+you\s+do|how\s+to|assist)$', msg):
+        return ToolCall(tool="help_menu", params={})
+
+    # --- Technical Help / Raise Ticket ---
+    if re.search(r'(raise|create|submit|open|new)\s*(a\s+)?(ticket|issue|bug|complaint|support)', msg) or \
+       re.search(r'(technical|tech)\s*(help|support|issue|problem)', msg) or \
+       re.search(r'report\s*(a\s+)?(bug|issue|problem|error)', msg) or \
+       re.search(r'helpdesk|help\s*desk|service\s*now', msg):
+        return ToolCall(tool="raise_ticket", params={})
+
+    # --- Student Help ---
+    if re.search(r'(student|find|search)\s*(details?\s*)?(help|info)', msg) or \
+       re.search(r'how\s+to\s+(find|search|get)\s+(student|details|info)', msg):
+        return ToolCall(tool="student_help", params={})
 
     # If message looks like an admission number or short name, default to student lookup
     if re.match(r'^[A-Za-z0-9/\-]+$', msg.strip()) and len(msg.strip()) <= 30:
         return ToolCall(tool="student_details", params={"identifier": msg.strip()})
 
     # --- Help / Unknown ---
-    return ToolCall(tool="help", params={})
+    return ToolCall(tool="help_menu", params={})
 
 
 # ==================== TOOLS ====================
@@ -737,6 +753,77 @@ def tool_help() -> ChatResponse:
     )
 
 
+def tool_help_menu() -> ChatResponse:
+    """Tool: Show help menu with two main options."""
+    return ChatResponse(
+        reply=(
+            "## 🆘 How can I help you?\n\n"
+            "Please choose one of the options below:\n\n"
+            "**🎓 Student Details Help** — Learn how to find student information, attendance, marks, and fees\n\n"
+            "**🛠️ Technical Help** — Report a bug, request a feature, or raise a support ticket to the development team"
+        ),
+        tool_used="help_menu",
+        data={"card_type": "help_menu"},
+        suggestions=[
+            "Student Details Help",
+            "Technical Help",
+        ]
+    )
+
+
+def tool_student_help() -> ChatResponse:
+    """Tool: Show student-related help."""
+    return ChatResponse(
+        reply=(
+            "## 🎓 Student Details Help\n\n"
+            "Here's how to find information about students:\n\n"
+            "### 🔍 Search by Admission Number\n"
+            "Type the admission number directly:\n"
+            "- `KTSN20251`\n"
+            "- `student details of KTSN20251`\n\n"
+            "### 🔍 Search by Name\n"
+            "Type the student name:\n"
+            "- `find Ravi Kumar`\n"
+            "- `who is John`\n\n"
+            "### 📋 Attendance\n"
+            "- `attendance of KTSN20251`\n"
+            "- `attendance of Ravi last 7 days`\n\n"
+            "### 📝 Marks & Results\n"
+            "- `marks of KTSN20251`\n"
+            "- `results for Ravi`\n\n"
+            "### 💰 Fee Details\n"
+            "- `fees of KTSN20251`\n"
+            "- `pending fees of Ravi`\n\n"
+            "---\n"
+            "💡 Just type any admission number or name and I'll look it up!"
+        ),
+        tool_used="student_help",
+        data={"card_type": "text"},
+        suggestions=[
+            "student details of <admission_no>",
+            "attendance of <student>",
+            "marks of <student>",
+            "fees of <student>",
+            "help",
+        ]
+    )
+
+
+def tool_raise_ticket() -> ChatResponse:
+    """Tool: Prompt user to raise a support ticket."""
+    return ChatResponse(
+        reply=(
+            "## 🛠️ Technical Support\n\n"
+            "You can raise a ticket to report an issue or request a feature. "
+            "The development team will be notified via email.\n\n"
+            "Click the button below to open the ticket form:"
+        ),
+        tool_used="raise_ticket",
+        data={"card_type": "raise_ticket"},
+        suggestions=["help"],
+    )
+
+
 # ==================== ENDPOINT ====================
 
 @router.post("/message", response_model=ChatResponse)
@@ -765,5 +852,11 @@ async def chat_message(
         return tool_fee_details(db, intent.params["identifier"])
     elif intent.tool == "small_talk":
         return tool_small_talk(intent.params.get("type", "greeting"), intent.params.get("original", ""))
+    elif intent.tool == "help_menu":
+        return tool_help_menu()
+    elif intent.tool == "student_help":
+        return tool_student_help()
+    elif intent.tool == "raise_ticket":
+        return tool_raise_ticket()
     else:
-        return tool_help()
+        return tool_help_menu()

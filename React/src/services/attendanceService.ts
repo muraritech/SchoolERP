@@ -67,6 +67,8 @@ export interface DailyAttendanceRecord {
   device_name?: string;
   is_manual_entry: boolean;
   attendance_id?: number;
+  sms_sent: boolean;
+  whatsapp_sent: boolean;
 }
 
 export interface StudentAttendanceSummary {
@@ -163,6 +165,18 @@ export interface AttendanceReportFilters {
   section_name?: string;
 }
 
+export interface ManualAttendanceEntry {
+  student_id: number;
+  attendance_date: string;
+  check_in_time?: string;   // "HH:MM"
+  check_out_time?: string;  // "HH:MM"
+  status: string;
+  remarks?: string;
+  send_sms: boolean;
+  send_whatsapp: boolean;
+  update_existing: boolean;
+}
+
 const attendanceService = {
   // Process RFID scan
   processScan: async (data: RFIDScanRequest): Promise<RFIDScanResponse> => {
@@ -170,9 +184,15 @@ const attendanceService = {
     return response.data;
   },
 
-  // Create manual attendance entry
+  // Create manual attendance entry (basic)
   createManualAttendance: async (data: AttendanceCreate): Promise<AttendanceLog> => {
     const response = await api.post('/attendance/manual', data);
+    return response.data;
+  },
+
+  // Create manual attendance entry with notification support
+  createManualAttendanceWithNotify: async (data: ManualAttendanceEntry): Promise<any> => {
+    const response = await api.post('/attendance/manual-entry', data);
     return response.data;
   },
 
@@ -220,6 +240,20 @@ const attendanceService = {
   getLiveAttendance: async (limit?: number): Promise<AttendanceLog[]> => {
     const params = limit ? { limit } : {};
     const response = await api.get('/attendance/live', { params });
+    return response.data;
+  },
+
+  // Send notifications (SMS/WhatsApp) to selected students
+  sendNotifications: async (
+    studentIds: number[],
+    attendanceDate?: string,
+    channels: 'sms' | 'whatsapp' | 'both' = 'both'
+  ): Promise<{ message: string; sms_sent: number; whatsapp_sent: number; errors: string[] }> => {
+    const params = new URLSearchParams();
+    studentIds.forEach(id => params.append('student_ids', String(id)));
+    if (attendanceDate) params.append('attendance_date', attendanceDate);
+    params.append('channels', channels);
+    const response = await api.post(`/attendance/send-notifications?${params}`);
     return response.data;
   },
 

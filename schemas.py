@@ -843,7 +843,21 @@ class AttendanceLogCreate(AttendanceLogBase):
     device_id: Optional[int] = None
     rfid_scanned: Optional[str] = None
     check_in_time: Optional[datetime] = None
+    check_out_time: Optional[datetime] = None
     is_manual_entry: bool = False
+
+
+class ManualAttendanceCreate(BaseModel):
+    """Schema for manual attendance entry with notification support."""
+    student_id: int
+    attendance_date: date
+    check_in_time: Optional[str] = None    # "HH:MM" format
+    check_out_time: Optional[str] = None   # "HH:MM" format
+    status: str = "present"
+    remarks: Optional[str] = None
+    send_sms: bool = False
+    send_whatsapp: bool = False
+    update_existing: bool = False          # If True, update existing record instead of erroring
 
 
 class AttendanceLogUpdate(BaseModel):
@@ -1104,6 +1118,9 @@ class FeePaymentCreate(BaseModel):
     academic_year_id: int
     fee_structure_id: Optional[int] = None
     amount_paid: float
+    discount_type: Optional[str] = None       # 'amount' or 'percent'
+    discount_value: Optional[float] = 0       # discount amount or percentage value
+    tax_percent: Optional[float] = 0          # tax percentage
     payment_method: str = "cash"
     transaction_id: Optional[str] = None
     receipt_number: Optional[str] = None
@@ -1120,6 +1137,13 @@ class FeePaymentResponse(BaseModel):
     academic_year_name: Optional[str] = None
     fee_structure_id: Optional[int] = None
     fee_type: Optional[str] = None
+    gross_amount: Optional[float] = None
+    discount_type: Optional[str] = None
+    discount_value: Optional[float] = 0
+    discount_amount: Optional[float] = 0
+    tax_percent: Optional[float] = 0
+    tax_amount: Optional[float] = 0
+    net_amount: Optional[float] = None
     amount_paid: float
     payment_date: datetime
     payment_method: str

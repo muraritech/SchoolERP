@@ -26,6 +26,13 @@ export interface FeePayment {
   academic_year_name: string | null;
   fee_structure_id: number | null;
   fee_type: string | null;
+  gross_amount: number | null;
+  discount_type: string | null;
+  discount_value: number;
+  discount_amount: number;
+  tax_percent: number;
+  tax_amount: number;
+  net_amount: number | null;
   amount_paid: number;
   payment_date: string;
   payment_method: string;
@@ -137,6 +144,7 @@ const feeService = {
   createPayment: async (data: {
     student_id: number; academic_year_id: number; fee_structure_id?: number;
     amount_paid: number; payment_method?: string; remarks?: string;
+    discount_type?: string; discount_value?: number; tax_percent?: number;
   }): Promise<FeePayment> => {
     const res = await api.post<FeePayment>('/fees/payments', data);
     return res.data;

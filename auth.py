@@ -7,7 +7,7 @@ from fastapi.security import HTTPBearer
 from config import settings
 from sqlalchemy.orm import Session
 from database import get_db
-from models import User
+from models import User, UserMenuAccess
 
 # Password hashing
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -96,8 +96,15 @@ async def get_current_user(
     return user
 
 # Dependency to verify role-based access
-def require_role(*allowed_roles: str):
-    """Dependency to check if user has required role."""
+def require_role(*allowed_roles):
+    """Dependency to check if user has required role.
+    Accepts either positional strings: require_role("admin", "teacher")
+    or a single list/tuple:          require_role(["admin", "teacher"])
+    """
+    # Flatten if caller passed a single list/tuple instead of separate strings
+    if len(allowed_roles) == 1 and isinstance(allowed_roles[0], (list, tuple)):
+        allowed_roles = tuple(allowed_roles[0])
+
     async def verify_role(current_user: User = Depends(get_current_user)) -> User:
         if current_user.role.name not in allowed_roles:
             raise HTTPException(
@@ -106,3 +113,32 @@ def require_role(*allowed_roles: str):
             )
         return current_user
     return verify_role
+
+
+def require_page_access(menu_path: str):
+    """
+    Dependency that checks if the current user has access to a specific page
+    based on UserMenuAccess records configured in Settings > Role Access.
+    If no custom access records exist for the user, access is granted (role defaults).
+    """
+    async def verify_page_access(
+        current_user: User = Depends(get_current_user),
+        db: Session = Depends(get_db)
+    ) -> User:
+        existing = db.query(UserMenuAccess).filter(
+            UserMenuAccess.user_id == current_user.id
+        ).all()
+
+        # No custom access configured → allow (role defaults apply)
+        if not existing:
+            return current_user
+
+        # Custom access exists → check if this page is allowed
+        access_map = {item.menu_path: item.is_allowed for item in existing}
+        if not access_map.get(menu_path, True):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied – you do not have access to this page"
+            )
+        return current_user
+    return verify_page_access
