@@ -44,6 +44,7 @@ const Results = () => {
   const [reportData, setReportData] = useState<ReportCardsResponse | null>(null);
   const [showPrintPreview, setShowPrintPreview] = useState(false);
   const [printLoading, setPrintLoading] = useState(false);
+  const [selectedStudentId, setSelectedStudentId] = useState<number | 'all'>('all');
   const printRef = useRef<HTMLDivElement>(null);
 
   const handlePrint = useReactToPrint({
@@ -153,6 +154,7 @@ const Results = () => {
         mapping.academic_year_id || undefined
       );
       setReportData(data);
+      setSelectedStudentId('all');
       setShowPrintPreview(true);
     } catch (err: any) {
       setError(err.response?.data?.detail || 'Failed to load report cards');
@@ -421,7 +423,11 @@ const Results = () => {
       </div>
 
       {/* Print Preview Modal */}
-      {showPrintPreview && reportData && (
+      {showPrintPreview && reportData && (() => {
+        const filteredCards = selectedStudentId === 'all'
+          ? reportData.report_cards
+          : reportData.report_cards.filter(c => c.student_id === selectedStudentId);
+        return (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-7xl max-h-[95vh] overflow-hidden flex flex-col">
             {/* Modal Header */}
@@ -429,10 +435,23 @@ const Results = () => {
               <div>
                 <h2 className="text-xl font-bold">Report Cards Preview</h2>
                 <p className="text-white/80 text-sm">
-                  {reportData.exam_name} • {reportData.class_name} - {reportData.section_name} • {reportData.report_cards.length} Students
+                  {reportData.exam_name} • {reportData.class_name} - {reportData.section_name} • {filteredCards.length} of {reportData.report_cards.length} Students
                 </p>
               </div>
               <div className="flex items-center gap-3">
+                {/* Student Selection Dropdown */}
+                <select
+                  value={selectedStudentId}
+                  onChange={(e) => setSelectedStudentId(e.target.value === 'all' ? 'all' : parseInt(e.target.value))}
+                  className="px-3 py-2 rounded-lg text-sm font-medium bg-white/20 text-white border border-white/30 focus:outline-none focus:ring-2 focus:ring-white/50 max-w-[220px]"
+                >
+                  <option value="all" className="text-gray-900">All Students ({reportData.report_cards.length})</option>
+                  {reportData.report_cards.map(card => (
+                    <option key={card.student_id} value={card.student_id} className="text-gray-900">
+                      {card.student_name} ({card.admission_number})
+                    </option>
+                  ))}
+                </select>
                 <button
                   onClick={() => handlePrint()}
                   className="px-4 py-2 bg-white text-indigo-600 rounded-lg font-medium hover:bg-indigo-50 flex items-center gap-2"
@@ -440,7 +459,7 @@ const Results = () => {
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
                   </svg>
-                  Print All
+                  {selectedStudentId === 'all' ? 'Print All' : 'Print'}
                 </button>
                 <button
                   onClick={() => setShowPrintPreview(false)}
@@ -456,7 +475,7 @@ const Results = () => {
             {/* Scrollable Content */}
             <div className="flex-1 overflow-y-auto p-6 bg-gray-100">
               <div ref={printRef} className="report-card-light space-y-8">
-                {reportData.report_cards.map((card, index) => (
+                {filteredCards.map((card, index) => (
                   <ReportCard
                     key={card.student_id}
                     reportCard={card}
@@ -464,14 +483,15 @@ const Results = () => {
                     academicYear={reportData.academic_year}
                     gradeScale={reportData.grade_scale}
                     displayMarks={displayMarks === 'Yes'}
-                    isLast={index === reportData.report_cards.length - 1}
+                    isLast={index === filteredCards.length - 1}
                   />
                 ))}
               </div>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };
