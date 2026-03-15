@@ -455,7 +455,7 @@ const Results = () => {
 
             {/* Scrollable Content */}
             <div className="flex-1 overflow-y-auto p-6 bg-gray-100">
-              <div ref={printRef} className="space-y-8">
+              <div ref={printRef} className="report-card-light space-y-8">
                 {reportData.report_cards.map((card, index) => (
                   <ReportCard
                     key={card.student_id}

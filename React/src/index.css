@@ -174,3 +174,93 @@ code {
   transition-duration: 200ms;
   transition-timing-function: ease-in-out;
 }
+
+/* ===== Report Card: force light-mode (on-screen preview + print) ===== */
+/* Backgrounds */
+.dark .report-card-light .bg-white { background-color: #ffffff !important; }
+.dark .report-card-light .bg-gray-50 { background-color: #f9fafb !important; }
+.dark .report-card-light .bg-gray-100 { background-color: #f3f4f6 !important; }
+
+/* Text colors */
+.dark .report-card-light .text-gray-900 { color: #111827 !important; }
+.dark .report-card-light .text-gray-800 { color: #1f2937 !important; }
+.dark .report-card-light .text-gray-700 { color: #374151 !important; }
+.dark .report-card-light .text-gray-600 { color: #4b5563 !important; }
+.dark .report-card-light .text-gray-500 { color: #6b7280 !important; }
+.dark .report-card-light .text-gray-400 { color: #9ca3af !important; }
+
+/* Borders */
+.dark .report-card-light .border-gray-200 { border-color: #e5e7eb !important; }
+.dark .report-card-light .border-gray-100 { border-color: #f3f4f6 !important; }
+.dark .report-card-light .border-gray-300 { border-color: #d1d5db !important; }
+.dark .report-card-light .divide-gray-100 > :not([hidden]) ~ :not([hidden]),
+.dark .report-card-light .divide-gray-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e5e7eb !important;
+}
+
+/* Badge / pill backgrounds */
+.dark .report-card-light .bg-indigo-100 { background-color: #e0e7ff !important; }
+.dark .report-card-light .bg-green-100 { background-color: #dcfce7 !important; }
+.dark .report-card-light .bg-red-100 { background-color: #fee2e2 !important; }
+.dark .report-card-light .bg-yellow-100 { background-color: #fef9c3 !important; }
+.dark .report-card-light .bg-blue-100 { background-color: #dbeafe !important; }
+.dark .report-card-light .bg-purple-100 { background-color: #f3e8ff !important; }
+.dark .report-card-light .bg-orange-100 { background-color: #ffedd5 !important; }
+.dark .report-card-light .bg-emerald-100 { background-color: #d1fae5 !important; }
+.dark .report-card-light .bg-amber-100 { background-color: #fef3c7 !important; }
+
+/* Colored text */
+.dark .report-card-light .text-indigo-800 { color: #3730a3 !important; }
+.dark .report-card-light .text-indigo-600 { color: #4f46e5 !important; }
+.dark .report-card-light .text-purple-800 { color: #6b21a8 !important; }
+.dark .report-card-light .text-purple-600 { color: #9333ea !important; }
+.dark .report-card-light .text-purple-500 { color: #a855f7 !important; }
+.dark .report-card-light .text-emerald-600 { color: #059669 !important; }
+.dark .report-card-light .text-emerald-700 { color: #047857 !important; }
+.dark .report-card-light .text-blue-600 { color: #2563eb !important; }
+.dark .report-card-light .text-blue-700 { color: #1d4ed8 !important; }
+.dark .report-card-light .text-blue-500 { color: #3b82f6 !important; }
+.dark .report-card-light .text-amber-600 { color: #d97706 !important; }
+.dark .report-card-light .text-amber-700 { color: #b45309 !important; }
+.dark .report-card-light .text-amber-500 { color: #f59e0b !important; }
+.dark .report-card-light .text-orange-600 { color: #ea580c !important; }
+.dark .report-card-light .text-orange-700 { color: #c2410c !important; }
+.dark .report-card-light .text-red-600 { color: #dc2626 !important; }
+.dark .report-card-light .text-red-700 { color: #b91c1c !important; }
+.dark .report-card-light .text-slate-700 { color: #334155 !important; }
+.dark .report-card-light .text-slate-500 { color: #64748b !important; }
+.dark .report-card-light .text-pink-500 { color: #ec4899 !important; }
+
+/* Colored borders */
+.dark .report-card-light .border-indigo-100 { border-color: #e0e7ff !important; }
+.dark .report-card-light .border-purple-100 { border-color: #f3e8ff !important; }
+.dark .report-card-light .border-purple-200 { border-color: #e9d5ff !important; }
+.dark .report-card-light .border-slate-200 { border-color: #e2e8f0 !important; }
+.dark .report-card-light .border-blue-200 { border-color: #bfdbfe !important; }
+.dark .report-card-light .border-emerald-200 { border-color: #a7f3d0 !important; }
+.dark .report-card-light .border-amber-200 { border-color: #fde68a !important; }
+
+/* Table row hover */
+.dark .report-card-light tr:hover {
+  background-color: rgba(243, 244, 246, 0.5) !important;
+}
+
+/* Shadows */
+.dark .report-card-light .shadow-sm,
+.dark .report-card-light .shadow,
+.dark .report-card-light .shadow-md,
+.dark .report-card-light .shadow-lg {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06) !important;
+}
+
+/* ===== Print: also force light-mode ===== */
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    color-adjust: exact !important;
+  }
+  *, *::before, *::after {
+    transition: none !important;
+  }
+}
