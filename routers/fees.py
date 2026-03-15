@@ -217,11 +217,35 @@ async def create_fee_payment(
 
     receipt = data.receipt_number or _generate_receipt_number(db)
 
+    # --- Compute discount / tax ---
+    gross = data.amount_paid
+    discount_type = data.discount_type or None
+    discount_value = data.discount_value or 0
+    tax_percent = data.tax_percent or 0
+
+    if discount_type == 'percent':
+        discount_amount = round(gross * discount_value / 100, 2)
+    elif discount_type == 'amount':
+        discount_amount = round(min(discount_value, gross), 2)
+    else:
+        discount_amount = 0
+
+    after_discount = gross - discount_amount
+    tax_amount = round(after_discount * tax_percent / 100, 2)
+    net_amount = round(after_discount + tax_amount, 2)
+
     payment = FeePayment(
         student_id=data.student_id,
         academic_year_id=data.academic_year_id,
         fee_structure_id=data.fee_structure_id,
-        amount_paid=data.amount_paid,
+        gross_amount=gross,
+        discount_type=discount_type,
+        discount_value=discount_value,
+        discount_amount=discount_amount,
+        tax_percent=tax_percent,
+        tax_amount=tax_amount,
+        net_amount=net_amount,
+        amount_paid=net_amount,
         payment_method=data.payment_method,
         transaction_id=data.transaction_id,
         receipt_number=receipt,
@@ -618,6 +642,13 @@ def _payment_to_response(payment: FeePayment, db: Session) -> FeePaymentResponse
         academic_year_name=ay,
         fee_structure_id=payment.fee_structure_id,
         fee_type=fee_type,
+        gross_amount=payment.gross_amount,
+        discount_type=payment.discount_type,
+        discount_value=payment.discount_value or 0,
+        discount_amount=payment.discount_amount or 0,
+        tax_percent=payment.tax_percent or 0,
+        tax_amount=payment.tax_amount or 0,
+        net_amount=payment.net_amount,
         amount_paid=payment.amount_paid,
         payment_date=payment.payment_date,
         payment_method=payment.payment_method,

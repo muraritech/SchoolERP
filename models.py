@@ -513,6 +513,13 @@ class FeePayment(Base):
     academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=False)
     fee_structure_id = Column(Integer, ForeignKey("fee_structures.id"), nullable=True)
     amount_paid = Column(Float, nullable=False)
+    discount_type = Column(String(10), nullable=True)       # 'amount' or 'percent'
+    discount_value = Column(Float, nullable=True, default=0)  # discount amount or %
+    discount_amount = Column(Float, nullable=True, default=0) # computed discount ₹
+    tax_percent = Column(Float, nullable=True, default=0)     # tax %
+    tax_amount = Column(Float, nullable=True, default=0)      # computed tax ₹
+    gross_amount = Column(Float, nullable=True)               # original fee before discount/tax
+    net_amount = Column(Float, nullable=True)                 # = gross - discount + tax = amount_paid
     payment_date = Column(DateTime, default=datetime.utcnow)
     payment_method = Column(String(50), nullable=False)  # cash, razorpay, bank_transfer, cheque
     transaction_id = Column(String(255), nullable=True, index=True)  # Razorpay payment_id or cheque no.
@@ -560,3 +567,47 @@ class PaymentGatewayConfig(Base):
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+# ==================== HELP DESK ====================
+class HelpDeskTicket(Base):
+    """Help desk tickets raised by users."""
+    __tablename__ = "helpdesk_tickets"
+
+    id = Column(Integer, primary_key=True, index=True)
+    ticket_number = Column(String(20), unique=True, nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(255), nullable=False)
+    description = Column(String(2000), nullable=False)
+    category = Column(String(50), nullable=False, default="general")  # bug, feature, general, access
+    priority = Column(String(20), nullable=False, default="medium")   # low, medium, high, critical
+    status = Column(String(20), nullable=False, default="open")       # open, in_progress, resolved, closed
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    user = relationship("User")
+
+
+class AppNotification(Base):
+    """In-app notifications visible to all logged-in users."""
+    __tablename__ = "app_notifications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String(255), nullable=False)
+    message = Column(String(1000), nullable=False)
+    notification_type = Column(String(30), nullable=False, default="helpdesk")  # helpdesk, system, info
+    reference_id = Column(Integer, nullable=True)   # e.g. ticket id
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    creator = relationship("User")
+
+
+class NotificationRead(Base):
+    """Tracks which users have read/dismissed a notification."""
+    __tablename__ = "notification_reads"
+
+    id = Column(Integer, primary_key=True, index=True)
+    notification_id = Column(Integer, ForeignKey("app_notifications.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    read_at = Column(DateTime, default=datetime.utcnow)

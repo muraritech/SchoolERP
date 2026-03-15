@@ -165,6 +165,18 @@ export interface AttendanceReportFilters {
   section_name?: string;
 }
 
+export interface ManualAttendanceEntry {
+  student_id: number;
+  attendance_date: string;
+  check_in_time?: string;   // "HH:MM"
+  check_out_time?: string;  // "HH:MM"
+  status: string;
+  remarks?: string;
+  send_sms: boolean;
+  send_whatsapp: boolean;
+  update_existing: boolean;
+}
+
 const attendanceService = {
   // Process RFID scan
   processScan: async (data: RFIDScanRequest): Promise<RFIDScanResponse> => {
@@ -172,9 +184,15 @@ const attendanceService = {
     return response.data;
   },
 
-  // Create manual attendance entry
+  // Create manual attendance entry (basic)
   createManualAttendance: async (data: AttendanceCreate): Promise<AttendanceLog> => {
     const response = await api.post('/attendance/manual', data);
+    return response.data;
+  },
+
+  // Create manual attendance entry with notification support
+  createManualAttendanceWithNotify: async (data: ManualAttendanceEntry): Promise<any> => {
+    const response = await api.post('/attendance/manual-entry', data);
     return response.data;
   },
 

@@ -6,9 +6,9 @@ from models import AttendanceLog, AttendanceDevice, Student, Class, User, SMSCon
 from schemas import (
     AttendanceLogCreate, AttendanceLogUpdate, AttendanceLogResponse,
     RFIDScanRequest, RFIDScanResponse, DailyAttendanceReport,
-    StudentAttendanceSummary
+    StudentAttendanceSummary, ManualAttendanceCreate
 )
-from auth import get_current_user, require_role
+from auth import get_current_user, require_role, require_page_access
 from typing import List, Optional
 from datetime import datetime, date, time, timedelta
 import httpx
@@ -162,7 +162,7 @@ async def process_rfid_scan(
 @router.post("/manual", response_model=dict)
 async def create_manual_attendance(
     attendance_data: AttendanceLogCreate,
-    current_user: User = Depends(require_role(["super_admin", "admin", "teacher"])),
+    current_user: User = Depends(require_page_access("/attendance/daily")),
     db: Session = Depends(get_db)
 ):
     """Create manual attendance entry."""
@@ -192,6 +192,7 @@ async def create_manual_attendance(
         rfid_scanned=attendance_data.rfid_scanned,
         attendance_date=attendance_data.attendance_date,
         check_in_time=attendance_data.check_in_time or datetime.utcnow(),
+        check_out_time=attendance_data.check_out_time,
         status=attendance_data.status,
         is_manual_entry=True,
         remarks=attendance_data.remarks
@@ -202,6 +203,145 @@ async def create_manual_attendance(
     db.refresh(log)
     
     return build_attendance_response(log)
+
+
+@router.post("/manual-entry", response_model=dict)
+async def create_manual_attendance_entry(
+    data: ManualAttendanceCreate,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(require_page_access("/attendance/daily")),
+    db: Session = Depends(get_db)
+):
+    """
+    Enhanced manual attendance entry with check-in/check-out times
+    and optional SMS/WhatsApp notifications to parents.
+    """
+    # Verify student exists
+    student = db.query(Student).options(
+        joinedload(Student.class_info)
+    ).filter(Student.id == data.student_id).first()
+    if not student:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Student not found"
+        )
+
+    # Parse check-in / check-out times into full datetime objects
+    att_date = data.attendance_date
+    check_in_dt = None
+    check_out_dt = None
+    if data.check_in_time:
+        try:
+            h, m = map(int, data.check_in_time.split(":"))
+            check_in_dt = datetime(att_date.year, att_date.month, att_date.day, h, m)
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid check_in_time format. Use HH:MM")
+    if data.check_out_time:
+        try:
+            h, m = map(int, data.check_out_time.split(":"))
+            check_out_dt = datetime(att_date.year, att_date.month, att_date.day, h, m)
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid check_out_time format. Use HH:MM")
+
+    # Determine status automatically if check_in provided and status is "present"
+    if check_in_dt and data.status == "present":
+        school_start_time = time(9, 0, 0)
+        if check_in_dt.time() > school_start_time:
+            final_status = "late"
+        else:
+            final_status = "present"
+    else:
+        final_status = data.status
+
+    # Check for existing entry
+    existing = db.query(AttendanceLog).filter(
+        AttendanceLog.student_id == data.student_id,
+        AttendanceLog.attendance_date == att_date
+    ).first()
+
+    if existing and not data.update_existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Attendance already exists for this student on this date. Enable 'Update Existing' to overwrite."
+        )
+
+    if existing and data.update_existing:
+        # Update existing record
+        existing.check_in_time = check_in_dt or existing.check_in_time
+        existing.check_out_time = check_out_dt or existing.check_out_time
+        existing.status = final_status
+        existing.is_manual_entry = True
+        existing.remarks = data.remarks or existing.remarks
+        existing.updated_at = datetime.utcnow()
+        db.commit()
+        db.refresh(existing)
+        log = existing
+        action = "updated"
+    else:
+        # Create new record
+        log = AttendanceLog(
+            student_id=data.student_id,
+            attendance_date=att_date,
+            check_in_time=check_in_dt or datetime(att_date.year, att_date.month, att_date.day, 9, 0),
+            check_out_time=check_out_dt,
+            status=final_status,
+            is_manual_entry=True,
+            remarks=data.remarks or "Manual entry"
+        )
+        db.add(log)
+        db.commit()
+        db.refresh(log)
+        action = "created"
+
+    # Send notifications if requested
+    sms_sent = False
+    whatsapp_sent = False
+    if data.send_sms or data.send_whatsapp:
+        # Determine notification type
+        if final_status == "absent":
+            template_type = "attendance_absent"
+        elif check_out_dt:
+            template_type = "check_out"
+        else:
+            template_type = "check_in"
+
+        config, template = await _get_sms_config_and_template(db, template_type)
+        template_text = template.message_template if template else _DEFAULT_TEMPLATES.get(template_type, "")
+        message = _format_notification_message(
+            template_text, student, template_type,
+            att_date, log.check_in_time, log.check_out_time
+        )
+
+        if data.send_sms and config and student.mobile_number:
+            sms_ok = await _send_sms_for_log(db, config, student, message, f"attendance_{template_type}")
+            if sms_ok:
+                log.sms_sent = True
+                sms_sent = True
+
+        if data.send_whatsapp and student.mobile_number:
+            wa_ok = await _send_whatsapp_for_log(db, student.mobile_number, message)
+            if wa_ok:
+                log.whatsapp_sent = True
+                whatsapp_sent = True
+
+        db.commit()
+
+    # Reload with relationships for response
+    log = db.query(AttendanceLog).options(
+        joinedload(AttendanceLog.student).joinedload(Student.class_info),
+        joinedload(AttendanceLog.device)
+    ).filter(AttendanceLog.id == log.id).first()
+
+    response = build_attendance_response(log)
+    response["action"] = action
+    response["sms_sent"] = sms_sent
+    response["whatsapp_sent"] = whatsapp_sent
+    response["message"] = (
+        f"Attendance {action} for {student.first_name} {student.surname or ''}".strip() +
+        (f". SMS sent." if sms_sent else "") +
+        (f" WhatsApp sent." if whatsapp_sent else "")
+    )
+    return response
 
 
 @router.get("/daily", response_model=dict)
@@ -397,7 +537,7 @@ async def get_attendance_report(
 async def update_attendance(
     attendance_id: int,
     update_data: AttendanceLogUpdate,
-    current_user: User = Depends(require_role(["super_admin", "admin", "teacher"])),
+    current_user: User = Depends(require_page_access("/attendance/daily")),
     db: Session = Depends(get_db)
 ):
     """Update an attendance record."""
@@ -429,7 +569,7 @@ async def update_attendance(
 @router.delete("/{attendance_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_attendance(
     attendance_id: int,
-    current_user: User = Depends(require_role(["super_admin", "admin"])),
+    current_user: User = Depends(require_page_access("/attendance/daily")),
     db: Session = Depends(get_db)
 ):
     """Delete an attendance record."""
@@ -450,7 +590,7 @@ async def mark_bulk_absent(
     class_name: Optional[str] = Query(None, description="Class name"),
     section_name: Optional[str] = Query(None, description="Section name"),
     send_sms: bool = Query(default=False, description="Send SMS to parents of absent students"),
-    current_user: User = Depends(require_role(["super_admin", "admin", "teacher"])),
+    current_user: User = Depends(require_page_access("/attendance/daily")),
     db: Session = Depends(get_db)
 ):
     """
@@ -770,7 +910,7 @@ async def send_attendance_notifications(
     student_ids: List[int] = Query(..., description="Student IDs to notify"),
     attendance_date: date = Query(default=None, description="Attendance date"),
     channels: str = Query(default="both", description="sms, whatsapp, or both"),
-    current_user: User = Depends(require_role(["super_admin", "admin", "teacher"])),
+    current_user: User = Depends(require_page_access("/attendance/daily")),
     db: Session = Depends(get_db)
 ):
     """

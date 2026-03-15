@@ -38,6 +38,9 @@ const FeePaymentPage: React.FC = () => {
     fee_structure_id: '',
     amount_paid: '',
     payment_method: 'cash',
+    discount_type: 'amount' as 'amount' | 'percent',
+    discount_value: '',
+    tax_percent: '',
     remarks: '',
   });
   const [saving, setSaving] = useState(false);
@@ -140,6 +143,9 @@ const FeePaymentPage: React.FC = () => {
         fee_structure_id: payForm.fee_structure_id ? parseInt(payForm.fee_structure_id) : undefined,
         amount_paid: parseFloat(payForm.amount_paid),
         payment_method: payForm.payment_method,
+        discount_type: payForm.discount_value ? payForm.discount_type : undefined,
+        discount_value: payForm.discount_value ? parseFloat(payForm.discount_value) : undefined,
+        tax_percent: payForm.tax_percent ? parseFloat(payForm.tax_percent) : undefined,
         remarks: payForm.remarks || undefined,
       });
       setSuccess('Payment recorded successfully!');
@@ -237,6 +243,9 @@ const FeePaymentPage: React.FC = () => {
       fee_structure_id: '',
       amount_paid: '',
       payment_method: 'cash',
+      discount_type: 'amount',
+      discount_value: '',
+      tax_percent: '',
       remarks: '',
     });
     setSelectedStudent(null);
@@ -419,6 +428,84 @@ const FeePaymentPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* Discount & Tax */}
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-sm text-gray-600 mb-1">Discount Type</label>
+                  <select
+                    value={payForm.discount_type}
+                    onChange={e => setPayForm(p => ({ ...p, discount_type: e.target.value as 'amount' | 'percent' }))}
+                    className="w-full px-3 py-2 border border-gray-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  >
+                    <option value="amount">Amount (₹)</option>
+                    <option value="percent">Percentage (%)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm text-gray-600 mb-1">
+                    Discount {payForm.discount_type === 'percent' ? '(%)' : '(₹)'}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={payForm.discount_value}
+                    onChange={e => setPayForm(p => ({ ...p, discount_value: e.target.value }))}
+                    className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    placeholder="0"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm text-gray-600 mb-1">Tax (%)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={payForm.tax_percent}
+                    onChange={e => setPayForm(p => ({ ...p, tax_percent: e.target.value }))}
+                    className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    placeholder="0"
+                  />
+                </div>
+              </div>
+
+              {/* Calculated Summary */}
+              {payForm.amount_paid && (parseFloat(payForm.discount_value) > 0 || parseFloat(payForm.tax_percent) > 0) && (() => {
+                const gross = parseFloat(payForm.amount_paid) || 0;
+                const discVal = parseFloat(payForm.discount_value) || 0;
+                const taxPct = parseFloat(payForm.tax_percent) || 0;
+                const discAmt = payForm.discount_type === 'percent'
+                  ? Math.round(gross * discVal / 100 * 100) / 100
+                  : Math.min(discVal, gross);
+                const afterDiscount = gross - discAmt;
+                const taxAmt = Math.round(afterDiscount * taxPct / 100 * 100) / 100;
+                const netAmt = Math.round((afterDiscount + taxAmt) * 100) / 100;
+                return (
+                  <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-3 text-sm space-y-1">
+                    <div className="flex justify-between text-gray-600">
+                      <span>Gross Amount</span>
+                      <span className="font-medium">{formatCurrency(gross)}</span>
+                    </div>
+                    {discAmt > 0 && (
+                      <div className="flex justify-between text-green-700">
+                        <span>Discount {payForm.discount_type === 'percent' ? `(${discVal}%)` : ''}</span>
+                        <span className="font-medium">- {formatCurrency(discAmt)}</span>
+                      </div>
+                    )}
+                    {taxAmt > 0 && (
+                      <div className="flex justify-between text-orange-600">
+                        <span>Tax ({taxPct}%)</span>
+                        <span className="font-medium">+ {formatCurrency(taxAmt)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between font-bold text-indigo-800 border-t border-indigo-200 pt-1">
+                      <span>Net Payable</span>
+                      <span>{formatCurrency(netAmt)}</span>
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div>
                 <label className="block text-sm text-gray-600 mb-1">Remarks</label>
                 <input
@@ -525,9 +612,9 @@ const FeePaymentPage: React.FC = () => {
 
       {/* Receipt Print Modal */}
       {receiptPayment && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-lg mx-4">
-            <div className="bg-gray-100 px-4 py-3 rounded-t-lg border-b flex justify-between items-center">
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 print:hidden">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl mx-4 max-h-[90vh] flex flex-col">
+            <div className="bg-gray-100 px-4 py-3 rounded-t-lg border-b flex justify-between items-center flex-shrink-0">
               <h3 className="text-base font-medium text-gray-800">Fee Receipt</h3>
               <div className="flex items-center gap-2">
                 <button
@@ -544,148 +631,246 @@ const FeePaymentPage: React.FC = () => {
             </div>
 
             {/* Printable Receipt */}
-            <div ref={receiptRef} className="p-6">
-              <style>{`
-                @media print {
-                  body * { visibility: hidden; }
-                  #fee-receipt, #fee-receipt * { visibility: visible; }
-                  #fee-receipt { position: absolute; left: 0; top: 0; width: 100%; }
-                }
-              `}</style>
-              <div id="fee-receipt">
-                {/* School Header */}
-                <div className="text-center border-b-2 border-gray-800 pb-3 mb-4">
-                  {schoolInfo?.logo_url && (
-                    <img
-                      src={schoolSettingsService.getLogoUrl(schoolInfo) || ''}
-                      alt="Logo"
-                      className="h-14 mx-auto mb-1 object-contain"
-                    />
+            <div className="overflow-y-auto flex-1">
+              <div ref={receiptRef} className="p-8 bg-white" id="fee-receipt-wrapper">
+                <style>{`
+                  @media print {
+                    @page {
+                      size: A4;
+                      margin: 15mm 12mm;
+                    }
+                    html, body {
+                      margin: 0 !important;
+                      padding: 0 !important;
+                      width: 100% !important;
+                      -webkit-print-color-adjust: exact !important;
+                      print-color-adjust: exact !important;
+                      color-adjust: exact !important;
+                    }
+                    .print-receipt-content {
+                      width: 100% !important;
+                      max-width: 100% !important;
+                      padding: 0 !important;
+                      margin: 0 !important;
+                      font-size: 13px !important;
+                      color: #111827 !important;
+                    }
+                    /* School Header */
+                    .receipt-header-border {
+                      border-bottom: 2px solid #1f2937 !important;
+                      padding-bottom: 12px !important;
+                      margin-bottom: 16px !important;
+                    }
+                    .receipt-school-name {
+                      color: #111827 !important;
+                      font-size: 22px !important;
+                      font-weight: 700 !important;
+                      text-transform: uppercase !important;
+                    }
+                    .receipt-subtitle { color: #4b5563 !important; font-size: 11px !important; }
+                    .receipt-badge {
+                      background-color: #1f2937 !important;
+                      color: #ffffff !important;
+                      padding: 4px 20px !important;
+                      display: inline-block !important;
+                      border-radius: 4px !important;
+                      font-size: 13px !important;
+                      font-weight: 600 !important;
+                      letter-spacing: 0.05em !important;
+                    }
+                    .receipt-logo { height: 56px !important; object-fit: contain !important; }
+                    /* Details grid */
+                    .receipt-label { color: #6b7280 !important; font-size: 13px !important; }
+                    .receipt-value { color: #111827 !important; font-weight: 600 !important; font-size: 13px !important; }
+                    /* Fee Table */
+                    .receipt-table {
+                      width: 100% !important;
+                      border-collapse: collapse !important;
+                      margin-bottom: 16px !important;
+                    }
+                    .receipt-table th,
+                    .receipt-table td {
+                      border: 1px solid #d1d5db !important;
+                      padding: 8px 12px !important;
+                      font-size: 13px !important;
+                    }
+                    .receipt-table th { text-align: left !important; }
+                    .receipt-table thead tr { background-color: #f3f4f6 !important; }
+                    .receipt-table tfoot tr { background-color: #f9fafb !important; }
+                    .receipt-total-amount { color: #4338ca !important; font-weight: 700 !important; }
+                    .receipt-discount { color: #15803d !important; }
+                    .receipt-tax { color: #ea580c !important; }
+                    /* Footer */
+                    .receipt-footer-line {
+                      border-top: 1px solid #9ca3af !important;
+                      width: 160px !important;
+                      margin-bottom: 4px !important;
+                    }
+                    .receipt-footer-text { color: #6b7280 !important; font-size: 11px !important; }
+                    .receipt-note { color: #9ca3af !important; font-size: 11px !important; text-align: center !important; }
+                    .receipt-words { color: #374151 !important; font-size: 13px !important; }
+                    .receipt-transaction { color: #6b7280 !important; font-size: 11px !important; }
+                    .receipt-divider { border-top: 1px solid #d1d5db !important; padding-top: 12px !important; }
+                  }
+                `}</style>
+                <div className="print-receipt-content">
+                  {/* School Header */}
+                  <div className="text-center border-b-2 border-gray-800 pb-3 mb-4 receipt-header-border">
+                    {schoolInfo?.logo_url && (
+                      <img
+                        src={schoolSettingsService.getLogoUrl(schoolInfo) || ''}
+                        alt="Logo"
+                        className="h-14 mx-auto mb-1 object-contain receipt-logo"
+                      />
+                    )}
+                    <h1 className="text-xl font-bold text-gray-900 uppercase receipt-school-name">{schoolInfo?.school_name || 'SCHOOL NAME'}</h1>
+                    {schoolInfo?.affiliation && (
+                      <p className="text-xs text-gray-600 mt-0.5 receipt-subtitle">{schoolInfo.affiliation}</p>
+                    )}
+                    {schoolInfo?.address && (
+                      <p className="text-xs text-gray-500 receipt-subtitle">{schoolInfo.address}</p>
+                    )}
+                    <p className="text-xs text-gray-500 receipt-subtitle">
+                      {[schoolInfo?.phone ? `Phone: ${schoolInfo.phone}` : null, schoolInfo?.email ? `Email: ${schoolInfo.email}` : null].filter(Boolean).join(' | ')}
+                    </p>
+                    <div className="mt-2 inline-block bg-gray-800 text-white px-4 py-1 rounded text-sm font-semibold tracking-wide receipt-badge">
+                      FEE RECEIPT
+                    </div>
+                  </div>
+
+                  {/* Receipt Details */}
+                  <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm mb-5">
+                    <div className="flex justify-between">
+                      <span className="text-gray-500 receipt-label">Receipt No:</span>
+                      <span className="font-semibold text-gray-900 receipt-value">{receiptPayment.receipt_number || '-'}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500 receipt-label">Date:</span>
+                      <span className="font-semibold text-gray-900 receipt-value">{formatDate(receiptPayment.payment_date)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500 receipt-label">Student Name:</span>
+                      <span className="font-semibold text-gray-900 receipt-value">{receiptPayment.student_name || '-'}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500 receipt-label">Admission No:</span>
+                      <span className="font-semibold text-gray-900 receipt-value">{receiptPayment.admission_number || '-'}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500 receipt-label">Academic Year:</span>
+                      <span className="font-semibold text-gray-900 receipt-value">{receiptPayment.academic_year_name || '-'}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500 receipt-label">Payment Method:</span>
+                      <span className="font-semibold text-gray-900 capitalize receipt-value">{receiptPayment.payment_method.replace('_', ' ')}</span>
+                    </div>
+                  </div>
+
+                  {/* Fee Table */}
+                  <table className="w-full border border-gray-300 text-sm mb-5 receipt-table">
+                    <thead>
+                      <tr className="bg-gray-100">
+                        <th className="border border-gray-300 px-3 py-2 text-left">Description</th>
+                        <th className="border border-gray-300 px-3 py-2 text-right" style={{ width: '140px' }}>Amount (₹)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td className="border border-gray-300 px-3 py-2">
+                          {receiptPayment.fee_type || 'General Fee Payment'}
+                          {receiptPayment.remarks && (
+                            <span className="text-gray-500 text-xs block receipt-label">({receiptPayment.remarks})</span>
+                          )}
+                        </td>
+                        <td className="border border-gray-300 px-3 py-2 text-right font-semibold receipt-value">
+                          {formatCurrency(receiptPayment.gross_amount ?? receiptPayment.amount_paid)}
+                        </td>
+                      </tr>
+                      {(receiptPayment.discount_amount > 0) && (
+                        <tr>
+                          <td className="border border-gray-300 px-3 py-2 text-green-700 receipt-discount">
+                            Discount
+                            {receiptPayment.discount_type === 'percent'
+                              ? ` (${receiptPayment.discount_value}%)`
+                              : ''}
+                          </td>
+                          <td className="border border-gray-300 px-3 py-2 text-right text-green-700 font-medium receipt-discount">
+                            - {formatCurrency(receiptPayment.discount_amount)}
+                          </td>
+                        </tr>
+                      )}
+                      {(receiptPayment.tax_amount > 0) && (
+                        <tr>
+                          <td className="border border-gray-300 px-3 py-2 text-orange-600 receipt-tax">
+                            Tax ({receiptPayment.tax_percent}%)
+                          </td>
+                          <td className="border border-gray-300 px-3 py-2 text-right text-orange-600 font-medium receipt-tax">
+                            + {formatCurrency(receiptPayment.tax_amount)}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-gray-50 font-bold">
+                        <td className="border border-gray-300 px-3 py-2">Total Paid</td>
+                        <td className="border border-gray-300 px-3 py-2 text-right text-indigo-700 receipt-total-amount">
+                          {formatCurrency(receiptPayment.amount_paid)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+
+                  {/* Transaction Info */}
+                  {receiptPayment.transaction_id && (
+                    <p className="text-xs text-gray-500 mb-2 receipt-transaction">
+                      Transaction ID: <span className="font-mono">{receiptPayment.transaction_id}</span>
+                    </p>
                   )}
-                  <h1 className="text-xl font-bold text-gray-900 uppercase">{schoolInfo?.school_name || 'SCHOOL NAME'}</h1>
-                  {schoolInfo?.affiliation && (
-                    <p className="text-xs text-gray-600 mt-0.5">{schoolInfo.affiliation}</p>
+                  {receiptPayment.razorpay_order_id && (
+                    <p className="text-xs text-gray-500 mb-2 receipt-transaction">
+                      Razorpay Order: <span className="font-mono">{receiptPayment.razorpay_order_id}</span>
+                    </p>
                   )}
-                  {schoolInfo?.address && (
-                    <p className="text-xs text-gray-500">{schoolInfo.address}</p>
-                  )}
-                  <p className="text-xs text-gray-500">
-                    {[schoolInfo?.phone ? `Phone: ${schoolInfo.phone}` : null, schoolInfo?.email ? `Email: ${schoolInfo.email}` : null].filter(Boolean).join(' | ')}
-                  </p>
-                  <div className="mt-2 inline-block bg-gray-800 text-white px-4 py-1 rounded text-sm font-semibold tracking-wide">
-                    FEE RECEIPT
+
+                  {/* Amount in Words */}
+                  <div className="border-t border-gray-300 pt-3 mb-4 receipt-divider">
+                    <p className="text-sm text-gray-700 receipt-words">
+                      <span className="font-medium">Amount in words:</span>{' '}
+                      <span className="italic">
+                        {(() => {
+                          const amt = Math.floor(receiptPayment.amount_paid);
+                          const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
+                            'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+                          const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+                          if (amt === 0) return 'Zero Rupees Only';
+                          const convert = (n: number): string => {
+                            if (n < 20) return ones[n];
+                            if (n < 100) return tens[Math.floor(n / 10)] + (n % 10 ? ' ' + ones[n % 10] : '');
+                            if (n < 1000) return ones[Math.floor(n / 100)] + ' Hundred' + (n % 100 ? ' and ' + convert(n % 100) : '');
+                            if (n < 100000) return convert(Math.floor(n / 1000)) + ' Thousand' + (n % 1000 ? ' ' + convert(n % 1000) : '');
+                            if (n < 10000000) return convert(Math.floor(n / 100000)) + ' Lakh' + (n % 100000 ? ' ' + convert(n % 100000) : '');
+                            return convert(Math.floor(n / 10000000)) + ' Crore' + (n % 10000000 ? ' ' + convert(n % 10000000) : '');
+                          };
+                          return convert(amt) + ' Rupees Only';
+                        })()}
+                      </span>
+                    </p>
                   </div>
+
+                  {/* Footer */}
+                  <div className="flex justify-between items-end mt-10 pt-4">
+                    <div className="text-center">
+                      <div className="border-t border-gray-400 mb-1 receipt-footer-line" style={{ width: '160px' }}></div>
+                      <p className="text-xs text-gray-500 receipt-footer-text">Student/Parent Signature</p>
+                    </div>
+                    <div className="text-center">
+                      <div className="border-t border-gray-400 mb-1 receipt-footer-line" style={{ width: '160px' }}></div>
+                      <p className="text-xs text-gray-500 receipt-footer-text">Authorized Signature</p>
+                    </div>
+                  </div>
+
+                  <p className="text-center text-xs text-gray-400 mt-8 receipt-note">This is a computer-generated receipt. No signature is required.</p>
                 </div>
-
-                {/* Receipt Details */}
-                <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm mb-4">
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Receipt No:</span>
-                    <span className="font-semibold text-gray-900">{receiptPayment.receipt_number || '-'}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Date:</span>
-                    <span className="font-semibold text-gray-900">{formatDate(receiptPayment.payment_date)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Student Name:</span>
-                    <span className="font-semibold text-gray-900">{receiptPayment.student_name || '-'}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Admission No:</span>
-                    <span className="font-semibold text-gray-900">{receiptPayment.admission_number || '-'}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Academic Year:</span>
-                    <span className="font-semibold text-gray-900">{receiptPayment.academic_year_name || '-'}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Payment Method:</span>
-                    <span className="font-semibold text-gray-900 capitalize">{receiptPayment.payment_method.replace('_', ' ')}</span>
-                  </div>
-                </div>
-
-                {/* Fee Table */}
-                <table className="w-full border border-gray-300 text-sm mb-4">
-                  <thead>
-                    <tr className="bg-gray-100">
-                      <th className="border border-gray-300 px-3 py-2 text-left">Description</th>
-                      <th className="border border-gray-300 px-3 py-2 text-right w-32">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td className="border border-gray-300 px-3 py-2">
-                        {receiptPayment.fee_type || 'General Fee Payment'}
-                        {receiptPayment.remarks && (
-                          <span className="text-gray-500 text-xs block">({receiptPayment.remarks})</span>
-                        )}
-                      </td>
-                      <td className="border border-gray-300 px-3 py-2 text-right font-semibold">
-                        {formatCurrency(receiptPayment.amount_paid)}
-                      </td>
-                    </tr>
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-gray-50 font-bold">
-                      <td className="border border-gray-300 px-3 py-2">Total Paid</td>
-                      <td className="border border-gray-300 px-3 py-2 text-right text-indigo-700">
-                        {formatCurrency(receiptPayment.amount_paid)}
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-
-                {/* Transaction Info */}
-                {receiptPayment.transaction_id && (
-                  <p className="text-xs text-gray-500 mb-2">
-                    Transaction ID: <span className="font-mono">{receiptPayment.transaction_id}</span>
-                  </p>
-                )}
-                {receiptPayment.razorpay_order_id && (
-                  <p className="text-xs text-gray-500 mb-2">
-                    Razorpay Order: <span className="font-mono">{receiptPayment.razorpay_order_id}</span>
-                  </p>
-                )}
-
-                {/* Amount in Words */}
-                <div className="border-t border-gray-300 pt-3 mb-4">
-                  <p className="text-sm text-gray-700">
-                    <span className="font-medium">Amount in words:</span>{' '}
-                    <span className="italic">
-                      {(() => {
-                        const amt = Math.floor(receiptPayment.amount_paid);
-                        const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
-                          'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
-                        const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
-                        if (amt === 0) return 'Zero Rupees Only';
-                        const convert = (n: number): string => {
-                          if (n < 20) return ones[n];
-                          if (n < 100) return tens[Math.floor(n / 10)] + (n % 10 ? ' ' + ones[n % 10] : '');
-                          if (n < 1000) return ones[Math.floor(n / 100)] + ' Hundred' + (n % 100 ? ' and ' + convert(n % 100) : '');
-                          if (n < 100000) return convert(Math.floor(n / 1000)) + ' Thousand' + (n % 1000 ? ' ' + convert(n % 1000) : '');
-                          if (n < 10000000) return convert(Math.floor(n / 100000)) + ' Lakh' + (n % 100000 ? ' ' + convert(n % 100000) : '');
-                          return convert(Math.floor(n / 10000000)) + ' Crore' + (n % 10000000 ? ' ' + convert(n % 10000000) : '');
-                        };
-                        return convert(amt) + ' Rupees Only';
-                      })()}
-                    </span>
-                  </p>
-                </div>
-
-                {/* Footer */}
-                <div className="flex justify-between items-end mt-8 pt-4">
-                  <div className="text-center">
-                    <div className="border-t border-gray-400 w-40 mb-1"></div>
-                    <p className="text-xs text-gray-500">Student/Parent Signature</p>
-                  </div>
-                  <div className="text-center">
-                    <div className="border-t border-gray-400 w-40 mb-1"></div>
-                    <p className="text-xs text-gray-500">Authorized Signature</p>
-                  </div>
-                </div>
-
-                <p className="text-center text-xs text-gray-400 mt-6">This is a computer-generated receipt. No signature is required.</p>
               </div>
             </div>
           </div>

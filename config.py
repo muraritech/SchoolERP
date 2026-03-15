@@ -33,7 +33,15 @@ class Settings(BaseSettings):
     APP_NAME: str = "School Management ERP"
     APP_VERSION: str = "1.0.0"
     DEBUG: bool = True
-    
+
+    # SMTP / Email Configuration (for Help Desk tickets)
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USER: str = "orugallutechnologiesclient@gmail.com"
+    SMTP_PASSWORD: str = "mbhwpupxwfwwheby"
+    SMTP_FROM_EMAIL: str = "orugallutechnologiesclient@gmail.com"
+    HELPDESK_RECIPIENT_EMAIL: str = "santosh.murarkar@gmail.com"
+
     class Config:
         env_file = ".env"
 

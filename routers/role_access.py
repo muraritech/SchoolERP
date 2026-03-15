@@ -40,6 +40,7 @@ ALL_MENU_PATHS = [
     {"path": "/chat", "label": "AI Chat Assistant", "parent": None},
     {"path": "/students", "label": "Student List", "parent": "Students"},
     {"path": "/students/performance-report", "label": "Performance Report", "parent": "Students"},
+    {"path": "/attendance/daily", "label": "Daily Attendance", "parent": "Attendance"},
     {"path": "/attendance/summary", "label": "Attendance Summary", "parent": "Attendance"},
     {"path": "/attendance/devices", "label": "Devices", "parent": "Attendance"},
     {"path": "/examination/subjects", "label": "Subjects", "parent": "Examination"},

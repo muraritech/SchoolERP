@@ -17,6 +17,7 @@ import ManageExams from './pages/ManageExams/ManageExams';
 import MapExams from './pages/MapExams/MapExams';
 import MarksEntry from './pages/MarksEntry/MarksEntry';
 import Devices from './pages/Devices/Devices';
+import DailyAttendance from './pages/DailyAttendance/DailyAttendance';
 import AttendanceSummary from './pages/AttendanceSummary/AttendanceSummary';
 import SMSSettings from './pages/SMSSettings/SMSSettings';
 import Results from './pages/Results/Results';
@@ -224,6 +225,14 @@ const AppRoutes = () => {
         element={
           <ProtectedRoute>
             <Results />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/attendance/daily"
+        element={
+          <ProtectedRoute>
+            <DailyAttendance />
           </ProtectedRoute>
         }
       />

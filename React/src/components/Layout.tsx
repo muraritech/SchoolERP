@@ -1,9 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import logoImg from '../assets/logo.jpg';
 import schoolSettingsService, { SchoolSettings } from '../services/schoolSettingsService';
+import helpdeskService from '../services/helpdeskService';
 import ChatWidget from './ChatWidget';
+import { HelpDeskButton, NotificationDropdown } from './HelpDesk';
 import {
   FiHome, FiUsers, FiCheckSquare, FiFileText, FiSettings,
   FiChevronDown, FiChevronRight, FiMenu, FiLogOut, FiSearch,
@@ -42,6 +44,8 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
   const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [darkMode, setDarkMode] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('theme') === 'dark';
@@ -55,6 +59,20 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
   useEffect(() => {
     schoolSettingsService.get().then(setSchoolSettings).catch(() => {});
   }, []);
+
+  // Poll unread notification count every 30 seconds
+  const fetchUnreadCount = useCallback(async () => {
+    try {
+      const count = await helpdeskService.getUnreadCount();
+      setUnreadCount(count);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    fetchUnreadCount();
+    const interval = setInterval(fetchUnreadCount, 30000);
+    return () => clearInterval(interval);
+  }, [fetchUnreadCount]);
 
   const schoolName = schoolSettings?.school_name || 'School ERP';
   const schoolLogoUrl = schoolSettings ? schoolSettingsService.getLogoUrl(schoolSettings) : null;
@@ -136,6 +154,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       path: '', label: 'Attendance', icon: FiCheckSquare,
       roles: ['super_admin', 'admin', 'teacher'],
       subItems: [
+        { path: '/attendance/daily', label: 'Daily Attendance', icon: FaClipboardCheck, roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/attendance/summary', label: 'Attendance Summary', icon: FaPoll, roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/attendance/devices', label: 'Devices', icon: FaMobileAlt, roles: ['super_admin', 'admin'] },
       ]
@@ -484,11 +503,28 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                 <FiMaximize className="text-lg" />
               </button>
 
+              {/* Help Desk */}
+              <HelpDeskButton onTicketCreated={fetchUnreadCount} />
+
               {/* Notifications */}
-              <button className="relative p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 hover:text-gray-700 dark:hover:text-gray-200 transition-colors">
-                <FiBell className="text-lg" />
-                <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full" />
-              </button>
+              <div className="relative">
+                <button
+                  onClick={() => setNotifOpen(!notifOpen)}
+                  className="relative p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+                >
+                  <FiBell className="text-lg" />
+                  {unreadCount > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] flex items-center justify-center bg-red-500 text-white text-[10px] font-bold rounded-full px-1 shadow-sm">
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </span>
+                  )}
+                </button>
+                <NotificationDropdown
+                  isOpen={notifOpen}
+                  onClose={() => setNotifOpen(false)}
+                  onCountChange={setUnreadCount}
+                />
+              </div>
 
               {/* Divider */}
               <div className="hidden md:block w-px h-6 bg-gray-200 dark:bg-gray-600 mx-1" />
