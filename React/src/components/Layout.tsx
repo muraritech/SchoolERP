@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import logoImg from '../assets/logo.jpg';
+import schoolSettingsService, { SchoolSettings } from '../services/schoolSettingsService';
 import ChatWidget from './ChatWidget';
 import {
   FiHome, FiUsers, FiCheckSquare, FiFileText, FiSettings,
@@ -33,7 +34,7 @@ interface MenuItem {
 }
 
 const Layout: React.FC<LayoutProps> = ({ children }) => {
-  const { user, logout } = useAuth();
+  const { user, logout, menuAccess } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -48,6 +49,15 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
     return false;
   });
   const sidebarRef = useRef<HTMLDivElement>(null);
+  const [schoolSettings, setSchoolSettings] = useState<SchoolSettings | null>(null);
+
+  // Load school settings
+  useEffect(() => {
+    schoolSettingsService.get().then(setSchoolSettings).catch(() => {});
+  }, []);
+
+  const schoolName = schoolSettings?.school_name || 'School ERP';
+  const schoolLogoUrl = schoolSettings ? schoolSettingsService.getLogoUrl(schoolSettings) : null;
 
   // Apply dark mode class to <html>
   useEffect(() => {
@@ -161,13 +171,31 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         { path: '/settings/payment-gateway', label: 'Payment Gateway', icon: FaCreditCard, roles: ['super_admin', 'admin'] },
         { path: '/settings/sms', label: 'SMS Settings', icon: FaCommentDots, roles: ['super_admin', 'admin'] },
         { path: '/settings/whatsapp', label: 'WhatsApp Settings', icon: FaCommentDots, roles: ['super_admin', 'admin'] },
+        { path: '/settings/school', label: 'School Settings', icon: FaSchool, roles: ['super_admin', 'admin'] },
         { path: '/settings/users', label: 'User Management', icon: FaUsers, roles: ['super_admin'] },
       ]
     },
   ];
 
   const userRole = (user as any)?.role || '';
-  const filteredMenuItems = menuItems.filter(item => item.roles.includes(userRole));
+  const filteredMenuItems = menuItems
+    .filter(item => item.roles.includes(userRole))
+    .map(item => {
+      if (!item.subItems) {
+        // Single item — check if allowed
+        if (menuAccess !== null && !menuAccess.includes(item.path)) return null;
+        return item;
+      }
+      // Parent with sub-items — filter children by role AND menuAccess
+      const filteredSubs = item.subItems.filter(sub => {
+        if (!sub.roles.includes(userRole)) return false;
+        if (menuAccess !== null && !menuAccess.includes(sub.path)) return false;
+        return true;
+      });
+      if (filteredSubs.length === 0) return null; // hide parent if all children blocked
+      return { ...item, subItems: filteredSubs };
+    })
+    .filter(Boolean) as MenuItem[];
 
   const isPathActive = (path: string) => {
     if (!path) return false;
@@ -233,10 +261,10 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         <div className="relative flex items-center h-[57px] px-3 border-b border-white/10">
           <Link to="/dashboard" className="flex items-center gap-3 group w-full overflow-hidden">
             <div className="relative flex-shrink-0 w-9 h-9 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-500/30 group-hover:shadow-indigo-500/50 transition-shadow">
-              <img src={logoImg} alt="Logo" className="w-7 h-7 object-contain rounded" />
+              <img src={schoolLogoUrl || logoImg} alt="Logo" className="w-7 h-7 object-contain rounded" />
             </div>
             <div className={`flex flex-col transition-all duration-200 ${effectiveOpen ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-2 w-0'}`}>
-              <span className="text-sm font-bold text-white tracking-wide whitespace-nowrap">KRISHNAVENI</span>
+              <span className="text-sm font-bold text-white tracking-wide whitespace-nowrap">{schoolName.length > 18 ? schoolName.substring(0, 18) + '…' : schoolName.toUpperCase()}</span>
               <span className="text-[10px] text-indigo-300 font-medium tracking-widest whitespace-nowrap">SCHOOL ERP</span>
             </div>
           </Link>
@@ -331,7 +359,6 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                       >
                         <ul className="pl-3 mt-0.5 space-y-0.5 border-l border-white/10 ml-5">
                           {item.subItems
-                            .filter(sub => sub.roles.includes(userRole))
                             .map((subItem) => {
                               const SubIcon = subItem.icon;
                               const subActive = isPathActive(subItem.path);
@@ -419,9 +446,9 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                 <FiMenu className="text-lg" />
               </button>
               <div className="hidden md:flex items-center gap-2 ml-2">
-                <img src={logoImg} alt="Logo" className="h-9 w-9 object-contain rounded-lg shadow-sm" />
+                <img src={schoolLogoUrl || logoImg} alt="Logo" className="h-9 w-9 object-contain rounded-lg shadow-sm" />
                 <div>
-                  <h2 className="text-sm font-bold text-gray-800 dark:text-gray-100 leading-tight">KRISHNAVENI TALENT HIGH SCHOOL</h2>
+                  <h2 className="text-sm font-bold text-gray-800 dark:text-gray-100 leading-tight">{schoolName.toUpperCase()}</h2>
                   <p className="text-[10px] text-gray-400 dark:text-gray-500 font-medium tracking-wider">SCHOOL MANAGEMENT SYSTEM</p>
                 </div>
               </div>
@@ -503,8 +530,8 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         </main>
       </div>
 
-      {/* Chat Widget */}
-      <ChatWidget />
+      {/* Chat Widget - only show if user has access */}
+      {(menuAccess === null || menuAccess.includes('/chat')) && <ChatWidget />}
 
       {/* Custom scrollbar styles */}
       <style>{`

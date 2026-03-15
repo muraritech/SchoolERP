@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
+import { useReactToPrint } from 'react-to-print';
 import feeService, { FeeStructure, FeePayment, RazorpayOrderResponse } from '../../services/feeService';
 import academicYearService, { AcademicYear } from '../../services/academicYearService';
 import classNameService, { ClassName } from '../../services/classNameService';
+import schoolSettingsService, { SchoolSettings } from '../../services/schoolSettingsService';
 
 declare global {
   interface Window {
@@ -43,6 +45,14 @@ const FeePaymentPage: React.FC = () => {
   const [studentResults, setStudentResults] = useState<StudentOption[]>([]);
   const [selectedStudent, setSelectedStudent] = useState<StudentOption | null>(null);
 
+  // Receipt print
+  const [receiptPayment, setReceiptPayment] = useState<FeePayment | null>(null);
+  const receiptRef = useRef<HTMLDivElement>(null);
+  const handlePrint = useReactToPrint({ contentRef: receiptRef });
+
+  // School settings for receipt header
+  const [schoolInfo, setSchoolInfo] = useState<SchoolSettings | null>(null);
+
   useEffect(() => {
     loadInitialData();
   }, []);
@@ -56,10 +66,12 @@ const FeePaymentPage: React.FC = () => {
 
   const loadInitialData = async () => {
     try {
-      const [years, classes] = await Promise.all([
+      const [years, classes, school] = await Promise.all([
         academicYearService.listAcademicYears(false),
         classNameService.listClassNames(false),
+        schoolSettingsService.get().catch(() => null),
       ]);
+      if (school) setSchoolInfo(school);
       setAcademicYears(years);
       setClassNames(classes);
       const current = years.find(y => y.is_current) || years[0];
@@ -180,7 +192,7 @@ const FeePaymentPage: React.FC = () => {
       key: order.key_id,
       amount: order.amount,
       currency: order.currency,
-      name: 'KRISHNAVENI School',
+      name: schoolInfo?.school_name || 'School',
       description: 'Fee Payment',
       order_id: order.order_id,
       prefill: {
@@ -466,11 +478,12 @@ const FeePaymentPage: React.FC = () => {
                 <th className="px-4 py-3">Method</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Date</th>
+                <th className="px-4 py-3 text-center">Actions</th>
               </tr>
             </thead>
             <tbody>
               {payments.length === 0 ? (
-                <tr><td colSpan={8} className="px-4 py-8 text-center text-gray-500">No payments found</td></tr>
+                <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-500">No payments found</td></tr>
               ) : (
                 payments.map((p, i) => (
                   <tr key={p.id} className={i % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
@@ -490,6 +503,18 @@ const FeePaymentPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-500">{formatDate(p.payment_date)}</td>
+                    <td className="px-4 py-3 text-center">
+                      <button
+                        onClick={() => setReceiptPayment(p)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 rounded text-xs font-medium transition-colors"
+                        title="Print Receipt"
+                      >
+                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                        </svg>
+                        Print
+                      </button>
+                    </td>
                   </tr>
                 ))
               )}
@@ -497,6 +522,175 @@ const FeePaymentPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {/* Receipt Print Modal */}
+      {receiptPayment && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-lg mx-4">
+            <div className="bg-gray-100 px-4 py-3 rounded-t-lg border-b flex justify-between items-center">
+              <h3 className="text-base font-medium text-gray-800">Fee Receipt</h3>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => handlePrint()}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded text-sm font-medium flex items-center gap-1"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                  </svg>
+                  Print
+                </button>
+                <button onClick={() => setReceiptPayment(null)} className="text-gray-500 hover:text-gray-700 text-xl">&times;</button>
+              </div>
+            </div>
+
+            {/* Printable Receipt */}
+            <div ref={receiptRef} className="p-6">
+              <style>{`
+                @media print {
+                  body * { visibility: hidden; }
+                  #fee-receipt, #fee-receipt * { visibility: visible; }
+                  #fee-receipt { position: absolute; left: 0; top: 0; width: 100%; }
+                }
+              `}</style>
+              <div id="fee-receipt">
+                {/* School Header */}
+                <div className="text-center border-b-2 border-gray-800 pb-3 mb-4">
+                  {schoolInfo?.logo_url && (
+                    <img
+                      src={schoolSettingsService.getLogoUrl(schoolInfo) || ''}
+                      alt="Logo"
+                      className="h-14 mx-auto mb-1 object-contain"
+                    />
+                  )}
+                  <h1 className="text-xl font-bold text-gray-900 uppercase">{schoolInfo?.school_name || 'SCHOOL NAME'}</h1>
+                  {schoolInfo?.affiliation && (
+                    <p className="text-xs text-gray-600 mt-0.5">{schoolInfo.affiliation}</p>
+                  )}
+                  {schoolInfo?.address && (
+                    <p className="text-xs text-gray-500">{schoolInfo.address}</p>
+                  )}
+                  <p className="text-xs text-gray-500">
+                    {[schoolInfo?.phone ? `Phone: ${schoolInfo.phone}` : null, schoolInfo?.email ? `Email: ${schoolInfo.email}` : null].filter(Boolean).join(' | ')}
+                  </p>
+                  <div className="mt-2 inline-block bg-gray-800 text-white px-4 py-1 rounded text-sm font-semibold tracking-wide">
+                    FEE RECEIPT
+                  </div>
+                </div>
+
+                {/* Receipt Details */}
+                <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm mb-4">
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Receipt No:</span>
+                    <span className="font-semibold text-gray-900">{receiptPayment.receipt_number || '-'}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Date:</span>
+                    <span className="font-semibold text-gray-900">{formatDate(receiptPayment.payment_date)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Student Name:</span>
+                    <span className="font-semibold text-gray-900">{receiptPayment.student_name || '-'}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Admission No:</span>
+                    <span className="font-semibold text-gray-900">{receiptPayment.admission_number || '-'}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Academic Year:</span>
+                    <span className="font-semibold text-gray-900">{receiptPayment.academic_year_name || '-'}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Payment Method:</span>
+                    <span className="font-semibold text-gray-900 capitalize">{receiptPayment.payment_method.replace('_', ' ')}</span>
+                  </div>
+                </div>
+
+                {/* Fee Table */}
+                <table className="w-full border border-gray-300 text-sm mb-4">
+                  <thead>
+                    <tr className="bg-gray-100">
+                      <th className="border border-gray-300 px-3 py-2 text-left">Description</th>
+                      <th className="border border-gray-300 px-3 py-2 text-right w-32">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td className="border border-gray-300 px-3 py-2">
+                        {receiptPayment.fee_type || 'General Fee Payment'}
+                        {receiptPayment.remarks && (
+                          <span className="text-gray-500 text-xs block">({receiptPayment.remarks})</span>
+                        )}
+                      </td>
+                      <td className="border border-gray-300 px-3 py-2 text-right font-semibold">
+                        {formatCurrency(receiptPayment.amount_paid)}
+                      </td>
+                    </tr>
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-gray-50 font-bold">
+                      <td className="border border-gray-300 px-3 py-2">Total Paid</td>
+                      <td className="border border-gray-300 px-3 py-2 text-right text-indigo-700">
+                        {formatCurrency(receiptPayment.amount_paid)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+
+                {/* Transaction Info */}
+                {receiptPayment.transaction_id && (
+                  <p className="text-xs text-gray-500 mb-2">
+                    Transaction ID: <span className="font-mono">{receiptPayment.transaction_id}</span>
+                  </p>
+                )}
+                {receiptPayment.razorpay_order_id && (
+                  <p className="text-xs text-gray-500 mb-2">
+                    Razorpay Order: <span className="font-mono">{receiptPayment.razorpay_order_id}</span>
+                  </p>
+                )}
+
+                {/* Amount in Words */}
+                <div className="border-t border-gray-300 pt-3 mb-4">
+                  <p className="text-sm text-gray-700">
+                    <span className="font-medium">Amount in words:</span>{' '}
+                    <span className="italic">
+                      {(() => {
+                        const amt = Math.floor(receiptPayment.amount_paid);
+                        const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
+                          'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+                        const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+                        if (amt === 0) return 'Zero Rupees Only';
+                        const convert = (n: number): string => {
+                          if (n < 20) return ones[n];
+                          if (n < 100) return tens[Math.floor(n / 10)] + (n % 10 ? ' ' + ones[n % 10] : '');
+                          if (n < 1000) return ones[Math.floor(n / 100)] + ' Hundred' + (n % 100 ? ' and ' + convert(n % 100) : '');
+                          if (n < 100000) return convert(Math.floor(n / 1000)) + ' Thousand' + (n % 1000 ? ' ' + convert(n % 1000) : '');
+                          if (n < 10000000) return convert(Math.floor(n / 100000)) + ' Lakh' + (n % 100000 ? ' ' + convert(n % 100000) : '');
+                          return convert(Math.floor(n / 10000000)) + ' Crore' + (n % 10000000 ? ' ' + convert(n % 10000000) : '');
+                        };
+                        return convert(amt) + ' Rupees Only';
+                      })()}
+                    </span>
+                  </p>
+                </div>
+
+                {/* Footer */}
+                <div className="flex justify-between items-end mt-8 pt-4">
+                  <div className="text-center">
+                    <div className="border-t border-gray-400 w-40 mb-1"></div>
+                    <p className="text-xs text-gray-500">Student/Parent Signature</p>
+                  </div>
+                  <div className="text-center">
+                    <div className="border-t border-gray-400 w-40 mb-1"></div>
+                    <p className="text-xs text-gray-500">Authorized Signature</p>
+                  </div>
+                </div>
+
+                <p className="text-center text-xs text-gray-400 mt-6">This is a computer-generated receipt. No signature is required.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -532,6 +532,21 @@ class FeePayment(Base):
     created_by_user = relationship("User", foreign_keys=[created_by])
 
 
+class SchoolSettings(Base):
+    """School branding / identity settings."""
+    __tablename__ = "school_settings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    school_name = Column(String(255), nullable=False, default="My School")
+    address = Column(Text, nullable=True)
+    phone = Column(String(50), nullable=True)
+    email = Column(String(255), nullable=True)
+    website = Column(String(255), nullable=True)
+    affiliation = Column(String(255), nullable=True)          # e.g. "Affiliated to CBSE, New Delhi"
+    logo_path = Column(String(500), nullable=True)             # relative path inside uploads/
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
 class PaymentGatewayConfig(Base):
     """Payment gateway configuration (Razorpay etc.)."""
     __tablename__ = "payment_gateway_configs"
