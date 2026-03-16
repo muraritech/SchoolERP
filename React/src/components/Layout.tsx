@@ -292,7 +292,6 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
             </div>
             <div className={`flex flex-col transition-all duration-200 ${effectiveOpen ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-2 w-0'}`}>
               <span className="text-sm font-bold text-white tracking-wide whitespace-nowrap">{schoolName.length > 18 ? schoolName.substring(0, 18) + '…' : schoolName.toUpperCase()}</span>
-              <span className="text-[10px] text-indigo-300 font-medium tracking-widest whitespace-nowrap">SCHOOL ERP</span>
             </div>
           </Link>
         </div>

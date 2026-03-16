@@ -24,7 +24,9 @@ from auth import get_current_user
 from models import (
     User, Student, Class, AttendanceLog, StudentExamMark,
     ExamType, Subject, AcademicYear, GradeCriteria,
-    FeeStructure, FeePayment, ClassName
+    FeeStructure, FeePayment, ClassName,
+    Staff, Department, StaffClassSection, StaffSubject,
+    ClassSection, Section, StaffAttendance,
 )
 
 router = APIRouter(prefix="/api/chat", tags=["Chat Assistant"])
@@ -71,6 +73,39 @@ def detect_intent(message: str) -> ToolCall:
             greeting_type = 'farewell' if re.search(r'^(bye|goodbye|see\s+you|later|good\s*bye|cya)', msg) else \
                             'thanks' if re.search(r'^(thanks?|thank\s*you|thx|ty)', msg) else 'greeting'
             return ToolCall(tool="small_talk", params={"type": greeting_type, "original": message.strip()})
+
+    # --- Staff Details ---
+    staff_patterns = [
+        r'(?:staff|teacher|employee)\s+(?:details?|info|information|profile)\s+(?:of|for|about)\s+(.+)',
+        r'(?:details?|info|profile)\s+(?:of|for)\s+(?:staff|teacher|employee)\s+(.+)',
+        r'(?:show|get|fetch|find)\s+(?:staff|teacher|employee)\s+(?:details?\s+)?(?:of|for)?\s*(.+)',
+        r'(?:who\s+is)\s+(?:staff|teacher|employee)\s+(.+)',
+        r'(?:what|which)\s+(?:subjects?|classes?)\s+(?:does|do|is)\s+(.+?)\s+(?:teach|handle|take)',
+        r'(?:subjects?|classes?)\s+(?:of|for|taught\s+by)\s+(?:staff|teacher)?\s*(.+)',
+        r'(.+?)\s+(?:teaches?|handles?)\s+(?:which|what)\s+(?:subjects?|classes?)',
+    ]
+    for pattern in staff_patterns:
+        m = re.search(pattern, msg)
+        if m and any(kw in msg for kw in ['staff', 'teacher', 'employee', 'teach', 'subject', 'class']):
+            identifier = m.group(1).strip().strip('"\'\n')
+            identifier = re.sub(r'^(of|for|staff|teacher|employee)\s+', '', identifier).strip()
+            if identifier and len(identifier) > 1:
+                return ToolCall(tool="staff_details", params={"identifier": identifier})
+
+    # --- Staff Attendance ---
+    staff_att_patterns = [
+        r'(?:staff|teacher|employee)\s+attendance\s+(?:of|for)\s+(.+?)(?:\s+(?:for|last|past)\s+(\d+)\s+days?)?$',
+        r'attendance\s+(?:of|for)\s+(?:staff|teacher|employee)\s+(.+?)(?:\s+(?:for|last|past)\s+(\d+)\s+days?)?$',
+        r'(?:show|get|fetch)\s+(?:staff|teacher)\s+attendance\s+(?:of|for)?\s*(.+?)(?:\s+(?:for|last|past)\s+(\d+)\s+days?)?$',
+    ]
+    for pattern in staff_att_patterns:
+        m = re.search(pattern, msg)
+        if m and any(kw in msg for kw in ['staff', 'teacher', 'employee']) and 'attendance' in msg:
+            identifier = m.group(1).strip().strip('"\'\n')
+            days = int(m.group(2)) if m.group(2) else 30
+            identifier = re.sub(r'^(of|for|staff|teacher|employee)\s+', '', identifier).strip()
+            if identifier and len(identifier) > 1:
+                return ToolCall(tool="staff_attendance", params={"identifier": identifier, "days": days})
 
     # --- Fee Details ---
     fee_patterns = [
@@ -152,6 +187,11 @@ def detect_intent(message: str) -> ToolCall:
     if re.search(r'(student|find|search)\s*(details?\s*)?(help|info)', msg) or \
        re.search(r'how\s+to\s+(find|search|get)\s+(student|details|info)', msg):
         return ToolCall(tool="student_help", params={})
+
+    # --- Staff Help ---
+    if re.search(r'(staff|teacher|employee)\s*(details?\s*)?(help|info)', msg) or \
+       re.search(r'how\s+to\s+(find|search|get)\s+(staff|teacher)', msg):
+        return ToolCall(tool="staff_help", params={})
 
     # If message looks like an admission number or short name, default to student lookup
     if re.match(r'^[A-Za-z0-9/\-]+$', msg.strip()) and len(msg.strip()) <= 30:
@@ -672,6 +712,290 @@ def tool_fee_details(db: Session, identifier: str) -> ChatResponse:
     )
 
 
+# ==================== STAFF TOOLS ====================
+
+def find_staff(db: Session, identifier: str) -> Optional[Staff]:
+    """Find a staff member by employee ID, name, or RFID."""
+    # Try exact employee_id match
+    staff = db.query(Staff).options(
+        joinedload(Staff.department),
+        joinedload(Staff.class_sections).joinedload(StaffClassSection.class_section).joinedload(ClassSection.class_name),
+        joinedload(Staff.class_sections).joinedload(StaffClassSection.class_section).joinedload(ClassSection.section),
+        joinedload(Staff.subjects).joinedload(StaffSubject.subject),
+    ).filter(
+        Staff.is_active == True,
+        func.lower(Staff.employee_id) == identifier.lower()
+    ).first()
+    if staff:
+        return staff
+
+    # Try RFID
+    staff = db.query(Staff).options(
+        joinedload(Staff.department),
+        joinedload(Staff.class_sections).joinedload(StaffClassSection.class_section).joinedload(ClassSection.class_name),
+        joinedload(Staff.class_sections).joinedload(StaffClassSection.class_section).joinedload(ClassSection.section),
+        joinedload(Staff.subjects).joinedload(StaffSubject.subject),
+    ).filter(
+        Staff.is_active == True,
+        func.lower(Staff.rfid) == identifier.lower()
+    ).first()
+    if staff:
+        return staff
+
+    # Try name search
+    results = db.query(Staff).options(
+        joinedload(Staff.department),
+        joinedload(Staff.class_sections).joinedload(StaffClassSection.class_section).joinedload(ClassSection.class_name),
+        joinedload(Staff.class_sections).joinedload(StaffClassSection.class_section).joinedload(ClassSection.section),
+        joinedload(Staff.subjects).joinedload(StaffSubject.subject),
+    ).filter(
+        Staff.is_active == True,
+        or_(
+            func.lower(Staff.first_name).contains(identifier.lower()),
+            func.lower(Staff.last_name).contains(identifier.lower()),
+            func.lower(Staff.first_name + " " + func.coalesce(Staff.last_name, "")).contains(identifier.lower())
+        )
+    ).limit(10).all()
+
+    if len(results) == 1:
+        return results[0]
+    elif len(results) > 1:
+        return results[0]  # Caller can handle multiples
+    return None
+
+
+def find_staff_multiple(db: Session, identifier: str) -> List[Staff]:
+    """Find all staff matching a name / employee ID."""
+    # Exact employee_id
+    staff = db.query(Staff).options(
+        joinedload(Staff.department),
+        joinedload(Staff.class_sections).joinedload(StaffClassSection.class_section).joinedload(ClassSection.class_name),
+        joinedload(Staff.class_sections).joinedload(StaffClassSection.class_section).joinedload(ClassSection.section),
+        joinedload(Staff.subjects).joinedload(StaffSubject.subject),
+    ).filter(
+        Staff.is_active == True,
+        func.lower(Staff.employee_id) == identifier.lower()
+    ).first()
+    if staff:
+        return [staff]
+
+    # Name search
+    return db.query(Staff).options(
+        joinedload(Staff.department),
+        joinedload(Staff.class_sections).joinedload(StaffClassSection.class_section).joinedload(ClassSection.class_name),
+        joinedload(Staff.class_sections).joinedload(StaffClassSection.class_section).joinedload(ClassSection.section),
+        joinedload(Staff.subjects).joinedload(StaffSubject.subject),
+    ).filter(
+        Staff.is_active == True,
+        or_(
+            func.lower(Staff.first_name).contains(identifier.lower()),
+            func.lower(Staff.last_name).contains(identifier.lower()),
+            func.lower(Staff.first_name + " " + func.coalesce(Staff.last_name, "")).contains(identifier.lower())
+        )
+    ).limit(10).all()
+
+
+def tool_staff_details(db: Session, identifier: str) -> ChatResponse:
+    """Tool: Get staff details including subjects taught and class-sections."""
+    staff_list = find_staff_multiple(db, identifier)
+
+    if not staff_list:
+        return ChatResponse(
+            reply=f"❌ No staff member found matching **\"{identifier}\"**. Please check the name or employee ID and try again.",
+            tool_used="staff_details",
+            suggestions=[
+                "Try: staff details of <employee_id>",
+                "Try: teacher details of <name>",
+            ]
+        )
+
+    if len(staff_list) > 1:
+        lines = [f"🔍 Found **{len(staff_list)} staff members** matching \"{identifier}\":\n"]
+        staff_data = []
+        for i, s in enumerate(staff_list, 1):
+            name = f"{s.first_name} {s.last_name or ''}".strip()
+            dept = s.department.name if s.department else "N/A"
+            lines.append(f"**{i}.** {name} | EmpID: `{s.employee_id or 'N/A'}` | Dept: {dept}")
+            staff_data.append({"id": s.id, "name": name, "employee_id": s.employee_id, "department": dept})
+        lines.append("\n💡 Please specify the exact employee ID or full name for detailed info.")
+        return ChatResponse(
+            reply="\n".join(lines),
+            tool_used="staff_details",
+            data=staff_data,
+            suggestions=[f"staff details of {s.employee_id or s.first_name}" for s in staff_list[:3]]
+        )
+
+    # Single staff member found
+    s = staff_list[0]
+    name = f"{s.first_name} {s.last_name or ''}".strip()
+    dept = s.department.name if s.department else "N/A"
+
+    # Class-Sections
+    cs_list = []
+    for scs in s.class_sections:
+        cs = scs.class_section
+        cn = cs.class_name.name if cs and cs.class_name else "?"
+        sec = cs.section.name if cs and cs.section else "?"
+        cs_list.append(f"{cn} - {sec}")
+
+    # Subjects
+    subj_list = [ss.subject.name for ss in s.subjects if ss.subject]
+
+    details = {
+        "id": s.id,
+        "name": name,
+        "employee_id": s.employee_id,
+        "department": dept,
+        "designation": s.designation or "N/A",
+        "gender": s.gender,
+        "date_of_birth": str(s.date_of_birth) if s.date_of_birth else None,
+        "mobile": s.mobile,
+        "email": s.email,
+        "qualification": s.qualification,
+        "date_of_joining": str(s.date_of_joining) if s.date_of_joining else None,
+        "class_sections": cs_list,
+        "subjects": subj_list,
+    }
+
+    reply_lines = [
+        f"## 👨‍🏫 Staff Profile: {name}",
+        "",
+        f"| Field | Details |",
+        f"|-------|---------|" ,
+        f"| **Employee ID** | {s.employee_id or 'N/A'} |",
+        f"| **Department** | {dept} |",
+        f"| **Designation** | {s.designation or 'N/A'} |",
+        f"| **Gender** | {s.gender or 'N/A'} |",
+        f"| **Date of Birth** | {s.date_of_birth or 'N/A'} |",
+        f"| **Mobile** | {s.mobile or 'N/A'} |",
+        f"| **Email** | {s.email or 'N/A'} |",
+        f"| **Qualification** | {s.qualification or 'N/A'} |",
+        f"| **Date of Joining** | {s.date_of_joining or 'N/A'} |",
+        f"| **Aadhaar** | {s.aadhar_number or 'N/A'} |",
+        f"| **RFID** | {s.rfid or 'N/A'} |",
+        f"| **Address** | {s.address or 'N/A'} |",
+        "",
+    ]
+
+    if cs_list:
+        reply_lines.append("### 📚 Classes & Sections")
+        for cs_name in cs_list:
+            reply_lines.append(f"- {cs_name}")
+        reply_lines.append("")
+    else:
+        reply_lines.append("_No class-section assignments._\n")
+
+    if subj_list:
+        reply_lines.append("### 📖 Subjects")
+        for subj in subj_list:
+            reply_lines.append(f"- {subj}")
+        reply_lines.append("")
+    else:
+        reply_lines.append("_No subject assignments._\n")
+
+    emp_key = s.employee_id or s.first_name
+    return ChatResponse(
+        reply="\n".join(reply_lines),
+        tool_used="staff_details",
+        data=details,
+        suggestions=[
+            f"staff attendance of {emp_key} last 30 days",
+            f"staff details of <another_name>",
+        ]
+    )
+
+
+def tool_staff_attendance(db: Session, identifier: str, days: int = 30) -> ChatResponse:
+    """Tool: Get attendance history for a staff member."""
+    staff = find_staff(db, identifier)
+    if not staff:
+        return ChatResponse(
+            reply=f"❌ No staff member found matching **\"{identifier}\"**. Please check and try again.",
+            tool_used="staff_attendance",
+            suggestions=["Try: staff attendance of <employee_id> last 30 days"]
+        )
+
+    name = f"{staff.first_name} {staff.last_name or ''}".strip()
+    dept = staff.department.name if staff.department else "N/A"
+
+    end_date = date.today()
+    start_date = end_date - timedelta(days=days - 1)
+
+    logs = db.query(StaffAttendance).filter(
+        StaffAttendance.staff_id == staff.id,
+        StaffAttendance.attendance_date >= start_date,
+        StaffAttendance.attendance_date <= end_date
+    ).order_by(StaffAttendance.attendance_date.desc()).all()
+
+    present = sum(1 for l in logs if l.status in ("present", "late"))
+    absent = sum(1 for l in logs if l.status == "absent")
+    late = sum(1 for l in logs if l.status == "late")
+    leave = sum(1 for l in logs if l.status == "leave")
+    total_logged = len(logs)
+
+    # Working days (Mon-Sat)
+    working_days = sum(1 for d in range((end_date - start_date).days + 1)
+                       if (start_date + timedelta(days=d)).weekday() < 6)
+
+    not_marked = max(0, working_days - total_logged)
+    total_absent = absent + not_marked
+    percentage = round((present / working_days * 100), 1) if working_days > 0 else 0
+
+    recent_logs = logs[:15]
+
+    reply_lines = [
+        f"## 📋 Staff Attendance: {name}",
+        f"**Department:** {dept} | **Period:** Last {days} days ({start_date} to {end_date})",
+        "",
+        f"### Summary",
+        f"| Metric | Count |",
+        f"|--------|-------|",
+        f"| Working Days | {working_days} |",
+        f"| ✅ Present | {present} |",
+        f"| ❌ Absent | {total_absent} |",
+        f"| ⏰ Late | {late} |",
+        f"| 🏖️ Leave | {leave} |",
+        f"| 📊 Attendance % | **{percentage}%** |",
+        "",
+    ]
+
+    if recent_logs:
+        reply_lines.append("### Recent Records")
+        reply_lines.append("| Date | Status | Check-in | Check-out |")
+        reply_lines.append("|------|--------|----------|-----------|")
+        for log in recent_logs:
+            status_icon = {"present": "✅", "absent": "❌", "late": "⏰", "half_day": "🔶", "leave": "🏖️"}.get(log.status, "❓")
+            checkin = log.check_in_time.strftime("%I:%M %p") if log.check_in_time else "—"
+            checkout = log.check_out_time.strftime("%I:%M %p") if log.check_out_time else "—"
+            reply_lines.append(f"| {log.attendance_date} | {status_icon} {log.status.title()} | {checkin} | {checkout} |")
+    else:
+        reply_lines.append("_No attendance records found for this period._")
+
+    data = {
+        "staff_id": staff.id,
+        "staff_name": name,
+        "department": dept,
+        "period_days": days,
+        "working_days": working_days,
+        "present": present,
+        "absent": total_absent,
+        "late": late,
+        "leave": leave,
+        "percentage": percentage,
+    }
+
+    emp_key = staff.employee_id or staff.first_name
+    return ChatResponse(
+        reply="\n".join(reply_lines),
+        tool_used="staff_attendance",
+        data=data,
+        suggestions=[
+            f"staff attendance of {emp_key} last 60 days",
+            f"staff details of {emp_key}",
+        ]
+    )
+
+
 def tool_small_talk(talk_type: str, original: str) -> ChatResponse:
     """Tool: Handle greetings, thanks, and farewells."""
     import random
@@ -706,7 +1030,7 @@ def tool_small_talk(talk_type: str, original: str) -> ChatResponse:
             "student details of <admission_no>",
             "fees of <student>",
             "attendance of <student> last 30 days",
-            "marks of <student>",
+            "staff details of <name>",
         ]
     )
 
@@ -716,38 +1040,43 @@ def tool_help() -> ChatResponse:
     return ChatResponse(
         reply=(
             "## 🤖 School Assistant — Available Commands\n\n"
-            "I can help you find information about students. Here's what I can do:\n\n"
+            "I can help you find information about students and staff. Here's what I can do:\n\n"
             "### 1️⃣ Student Details\n"
             "Find student info by name or admission number.\n"
             "- `student details of 1234`\n"
             "- `find John`\n"
             "- `who is Ravi Kumar`\n\n"
-            "### 2️⃣ Attendance History\n"
+            "### 2️⃣ Student Attendance\n"
             "Check attendance records for a student.\n"
             "- `attendance of 1234 last 30 days`\n"
-            "- `attendance history of John`\n"
-            "- `show attendance for 1234 last 7 days`\n\n"
+            "- `attendance history of John`\n\n"
             "### 3️⃣ Marks / Assessment\n"
             "View exam marks and grades for a student.\n"
             "- `marks of 1234`\n"
-            "- `results for John`\n"
-            "- `assessment details of 1234`\n\n"
+            "- `results for John`\n\n"
             "### 4️⃣ Fee Details\n"
             "Check fee status, payments, and dues for a student.\n"
             "- `fee details of 1234`\n"
-            "- `fees of John`\n"
-            "- `payment history of 1234`\n"
-            "- `pending fees of <student>`\n\n"
+            "- `fees of John`\n\n"
+            "### 5️⃣ Staff Details\n"
+            "View staff info, subjects taught, and class-section assignments.\n"
+            "- `staff details of RK`\n"
+            "- `teacher details of <name>`\n"
+            "- `what subjects does <name> teach`\n\n"
+            "### 6️⃣ Staff Attendance\n"
+            "Check attendance records for a staff member.\n"
+            "- `staff attendance of <name> last 30 days`\n"
+            "- `teacher attendance of <employee_id>`\n\n"
             "---\n"
-            "💡 **Tip:** You can use admission numbers or student names in any query!\n"
+            "💡 **Tip:** Use admission numbers, employee IDs, or names in any query!\n"
             "💬 **Tip:** You can also just say hi for a quick chat!"
         ),
         tool_used="help",
         data={"card_type": "text"},
         suggestions=[
             "student details of <admission_no>",
+            "staff details of <name>",
             "attendance of <student> last 30 days",
-            "marks of <student>",
             "fees of <student>",
         ]
     )
@@ -760,12 +1089,14 @@ def tool_help_menu() -> ChatResponse:
             "## 🆘 How can I help you?\n\n"
             "Please choose one of the options below:\n\n"
             "**🎓 Student Details Help** — Learn how to find student information, attendance, marks, and fees\n\n"
-            "**🛠️ Technical Help** — Report a bug, request a feature, or raise a support ticket to the development team"
+            "**�‍🏫 Staff Details Help** — Look up staff details, subjects, classes, and attendance\n\n"
+            "**�🛠️ Technical Help** — Report a bug, request a feature, or raise a support ticket to the development team"
         ),
         tool_used="help_menu",
         data={"card_type": "help_menu"},
         suggestions=[
             "Student Details Help",
+            "Staff Details Help",
             "Technical Help",
         ]
     )
@@ -804,6 +1135,34 @@ def tool_student_help() -> ChatResponse:
             "attendance of <student>",
             "marks of <student>",
             "fees of <student>",
+            "help",
+        ]
+    )
+
+
+def tool_staff_help() -> ChatResponse:
+    """Tool: Show staff-related help."""
+    return ChatResponse(
+        reply=(
+            "## 👨‍🏫 Staff Details Help\n\n"
+            "Here's how to find information about staff members:\n\n"
+            "### 🔍 Search by Name or Employee ID\n"
+            "- `staff details of RK`\n"
+            "- `teacher details of <employee_id>`\n\n"
+            "### 📚 Subjects & Classes\n"
+            "- `what subjects does <name> teach`\n"
+            "- `which classes does <name> handle`\n\n"
+            "### 📋 Staff Attendance\n"
+            "- `staff attendance of <name> last 30 days`\n"
+            "- `teacher attendance of <name>`\n\n"
+            "---\n"
+            "💡 Use staff name or employee ID in any query!"
+        ),
+        tool_used="staff_help",
+        data={"card_type": "text"},
+        suggestions=[
+            "staff details of <name>",
+            "staff attendance of <name> last 30 days",
             "help",
         ]
     )
@@ -850,12 +1209,18 @@ async def chat_message(
         return tool_marks_details(db, intent.params["identifier"])
     elif intent.tool == "fee_details":
         return tool_fee_details(db, intent.params["identifier"])
+    elif intent.tool == "staff_details":
+        return tool_staff_details(db, intent.params["identifier"])
+    elif intent.tool == "staff_attendance":
+        return tool_staff_attendance(db, intent.params["identifier"], intent.params.get("days", 30))
     elif intent.tool == "small_talk":
         return tool_small_talk(intent.params.get("type", "greeting"), intent.params.get("original", ""))
     elif intent.tool == "help_menu":
         return tool_help_menu()
     elif intent.tool == "student_help":
         return tool_student_help()
+    elif intent.tool == "staff_help":
+        return tool_staff_help()
     elif intent.tool == "raise_ticket":
         return tool_raise_ticket()
     else:

@@ -9,7 +9,7 @@ export interface DashboardStats {
   };
   staff: {
     teachers: number;
-    total_users: number;
+    total_staff: number;
   };
   academics: {
     classes: number;

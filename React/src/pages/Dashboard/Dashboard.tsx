@@ -175,7 +175,7 @@ const Dashboard = () => {
             <div>
               <p className="text-emerald-100 text-sm font-medium">Teachers</p>
               <p className="text-3xl font-bold mt-1">{formatNumber(stats.staff.teachers)}</p>
-              <p className="text-emerald-200 text-xs mt-2">{stats.staff.total_users} total staff</p>
+              <p className="text-emerald-200 text-xs mt-2">{stats.staff.total_staff} total staff</p>
             </div>
             <div className="bg-white/20 rounded-2xl p-3">
               <svg className="w-8 h-8" fill="currentColor" viewBox="0 0 24 24">

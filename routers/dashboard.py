@@ -7,7 +7,7 @@ from database import get_db
 from models import (
     Student, Class, User, Role, AcademicYear, ClassSection, ClassName, Section,
     AttendanceLog, Subject, ExamType, StudentExamMark, SubjectClassSection,
-    FeePayment, FeeStructure
+    FeePayment, FeeStructure, Staff, Department
 )
 from auth import get_current_user
 
@@ -60,18 +60,14 @@ async def get_dashboard_stats(
     total_subjects = db.query(func.count(Subject.id)).filter(Subject.is_active == True).scalar() or 0
     total_exams = db.query(func.count(ExamType.id)).filter(ExamType.is_active == True).scalar() or 0
 
-    # ==================== STAFF STATS (single query) ====================
-    teacher_role = db.query(Role.id).filter(Role.name == "teacher").first()
-    staff_stats = db.query(
-        func.count(User.id).label("total_users"),
-        func.sum(case(
-            (and_(User.role_id == teacher_role[0], User.is_active == True), 1) if teacher_role else (literal(False), 1),
-            else_=0
-        )).label("teachers"),
-    ).filter(User.is_active == True).first()
+    # ==================== STAFF STATS (from staff table) ====================
+    total_staff = db.query(func.count(Staff.id)).filter(Staff.is_active == True).scalar() or 0
 
-    total_users = staff_stats.total_users or 0
-    total_teachers = staff_stats.teachers or 0
+    # Teachers = staff whose department name is "Teaching"
+    total_teachers = db.query(func.count(Staff.id)).join(Department).filter(
+        Staff.is_active == True,
+        func.lower(Department.name).like("%teaching%")
+    ).scalar() or 0
 
     # ==================== ATTENDANCE TODAY (aggregate - NO .all()) ====================
     attendance_agg = db.query(
@@ -215,7 +211,7 @@ async def get_dashboard_stats(
         },
         "staff": {
             "teachers": total_teachers,
-            "total_users": total_users
+            "total_staff": total_staff
         },
         "academics": {
             "classes": total_classes,

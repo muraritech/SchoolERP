@@ -1,5 +1,17 @@
 import api from './api';
 
+export interface ClassSectionBrief {
+  id: number;
+  class_name: string;
+  section_name: string;
+}
+
+export interface SubjectBrief {
+  id: number;
+  name: string;
+  code: string;
+}
+
 export interface StaffMember {
   id: number;
   rfid?: string | null;
@@ -21,6 +33,10 @@ export interface StaffMember {
   salary?: number | null;
   photo_data?: string | null;
   is_active: boolean;
+  class_sections: ClassSectionBrief[];
+  subjects: SubjectBrief[];
+  class_section_ids: number[];
+  subject_ids: number[];
   created_at: string;
   updated_at: string;
 }
@@ -43,6 +59,8 @@ export interface StaffCreateRequest {
   rfid?: string;
   employee_id?: string;
   photo_data?: string;
+  class_section_ids?: number[];
+  subject_ids?: number[];
 }
 
 export type StaffUpdateRequest = Partial<StaffCreateRequest> & { is_active?: boolean };

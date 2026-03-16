@@ -654,3 +654,49 @@ class Staff(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     department = relationship("Department", back_populates="staff")
+    class_sections = relationship("StaffClassSection", back_populates="staff", cascade="all, delete-orphan")
+    subjects = relationship("StaffSubject", back_populates="staff", cascade="all, delete-orphan")
+
+
+class StaffClassSection(Base):
+    """Maps staff to class-sections they teach / manage."""
+    __tablename__ = "staff_class_sections"
+
+    id = Column(Integer, primary_key=True, index=True)
+    staff_id = Column(Integer, ForeignKey("staff.id", ondelete="CASCADE"), nullable=False, index=True)
+    class_section_id = Column(Integer, ForeignKey("class_sections.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    staff = relationship("Staff", back_populates="class_sections")
+    class_section = relationship("ClassSection")
+
+
+class StaffSubject(Base):
+    """Maps staff to subjects they teach."""
+    __tablename__ = "staff_subjects"
+
+    id = Column(Integer, primary_key=True, index=True)
+    staff_id = Column(Integer, ForeignKey("staff.id", ondelete="CASCADE"), nullable=False, index=True)
+    subject_id = Column(Integer, ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    staff = relationship("Staff", back_populates="subjects")
+    subject = relationship("Subject")
+
+
+class StaffAttendance(Base):
+    """Daily attendance log for staff members."""
+    __tablename__ = "staff_attendance"
+
+    id = Column(Integer, primary_key=True, index=True)
+    staff_id = Column(Integer, ForeignKey("staff.id", ondelete="CASCADE"), nullable=False, index=True)
+    attendance_date = Column(Date, nullable=False, index=True)
+    check_in_time = Column(DateTime, nullable=True)
+    check_out_time = Column(DateTime, nullable=True)
+    status = Column(String(20), default="present")  # present, absent, late, half_day, leave
+    is_manual_entry = Column(Boolean, default=False)
+    remarks = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    staff = relationship("Staff")

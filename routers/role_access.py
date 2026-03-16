@@ -52,6 +52,8 @@ ALL_MENU_PATHS = [
     {"path": "/fees/structure", "label": "Fee Structure", "parent": "Fee Management"},
     {"path": "/fees/payment", "label": "Fee Payment", "parent": "Fee Management"},
     {"path": "/fees/summary", "label": "Fee Summary", "parent": "Fee Management"},
+    {"path": "/staff/departments", "label": "Departments", "parent": "Staff"},
+    {"path": "/staff/list", "label": "Staff List", "parent": "Staff"},
     {"path": "/settings/classes", "label": "Classes & Sections", "parent": "Settings"},
     {"path": "/settings/grades", "label": "Grades", "parent": "Settings"},
     {"path": "/settings/role-access", "label": "Role Access", "parent": "Settings"},

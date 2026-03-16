@@ -1298,6 +1298,8 @@ class StaffBase(BaseModel):
 class StaffCreate(StaffBase):
     """Staff creation schema."""
     photo_data: Optional[str] = None
+    class_section_ids: Optional[List[int]] = None
+    subject_ids: Optional[List[int]] = None
 
 class StaffUpdate(BaseModel):
     """Staff update schema."""
@@ -1319,6 +1321,20 @@ class StaffUpdate(BaseModel):
     employee_id: Optional[str] = None
     photo_data: Optional[str] = None
     is_active: Optional[bool] = None
+    class_section_ids: Optional[List[int]] = None
+    subject_ids: Optional[List[int]] = None
+
+class StaffClassSectionBrief(BaseModel):
+    """Brief class-section info for staff response."""
+    id: int
+    class_name: str
+    section_name: str
+
+class StaffSubjectBrief(BaseModel):
+    """Brief subject info for staff response."""
+    id: int
+    name: str
+    code: str
 
 class StaffResponse(StaffBase):
     """Staff response schema."""
@@ -1326,6 +1342,10 @@ class StaffResponse(StaffBase):
     is_active: bool
     department_name: Optional[str] = None
     photo_data: Optional[str] = None
+    class_sections: List[StaffClassSectionBrief] = []
+    subjects: List[StaffSubjectBrief] = []
+    class_section_ids: List[int] = []
+    subject_ids: List[int] = []
     created_at: datetime
     updated_at: datetime
 

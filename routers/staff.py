@@ -2,15 +2,51 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from database import get_db
-from models import Staff, Department, User
+from models import Staff, Department, User, StaffClassSection, StaffSubject, ClassSection, Subject
 from schemas import StaffCreate, StaffResponse, StaffUpdate
 from auth import get_current_user, require_role
 
 router = APIRouter(prefix="/api/staff", tags=["Staff"])
 
 
+def _sync_mappings(db: Session, staff_id: int, class_section_ids: Optional[List[int]], subject_ids: Optional[List[int]]):
+    """Replace staff class-section and subject mappings."""
+    if class_section_ids is not None:
+        db.query(StaffClassSection).filter(StaffClassSection.staff_id == staff_id).delete()
+        for cs_id in set(class_section_ids):
+            if db.query(ClassSection).filter(ClassSection.id == cs_id).first():
+                db.add(StaffClassSection(staff_id=staff_id, class_section_id=cs_id))
+    if subject_ids is not None:
+        db.query(StaffSubject).filter(StaffSubject.staff_id == staff_id).delete()
+        for sub_id in set(subject_ids):
+            if db.query(Subject).filter(Subject.id == sub_id).first():
+                db.add(StaffSubject(staff_id=staff_id, subject_id=sub_id))
+
+
 def _staff_to_response(s: Staff) -> dict:
-    """Convert Staff ORM object to response dict with department_name."""
+    """Convert Staff ORM object to response dict with department_name and mappings."""
+    cs_list = []
+    cs_ids = []
+    for sc in (s.class_sections or []):
+        cs = sc.class_section
+        if cs:
+            cs_ids.append(cs.id)
+            cs_list.append({
+                "id": cs.id,
+                "class_name": cs.class_name.name if cs.class_name else "",
+                "section_name": cs.section.name if cs.section else "",
+            })
+    sub_list = []
+    sub_ids = []
+    for ss in (s.subjects or []):
+        subj = ss.subject
+        if subj:
+            sub_ids.append(subj.id)
+            sub_list.append({
+                "id": subj.id,
+                "name": subj.name,
+                "code": subj.code,
+            })
     data = {
         "id": s.id,
         "rfid": s.rfid,
@@ -32,6 +68,10 @@ def _staff_to_response(s: Staff) -> dict:
         "salary": s.salary,
         "photo_data": s.photo_data,
         "is_active": s.is_active,
+        "class_sections": cs_list,
+        "subjects": sub_list,
+        "class_section_ids": cs_ids,
+        "subject_ids": sub_ids,
         "created_at": s.created_at,
         "updated_at": s.updated_at,
     }
@@ -62,8 +102,12 @@ async def create_staff(
         if existing:
             raise HTTPException(status_code=400, detail="Employee ID already exists")
 
-    staff = Staff(**data.model_dump())
+    staff_data = data.model_dump(exclude={"class_section_ids", "subject_ids"})
+    staff = Staff(**staff_data)
     db.add(staff)
+    db.flush()  # get staff.id
+
+    _sync_mappings(db, staff.id, data.class_section_ids, data.subject_ids)
     db.commit()
     db.refresh(staff)
     return _staff_to_response(staff)
@@ -146,9 +190,14 @@ async def update_staff(
         if existing:
             raise HTTPException(status_code=400, detail="Employee ID already exists")
 
+    # Extract mapping fields before setattr loop
+    cs_ids = update_data.pop("class_section_ids", None)
+    sub_ids = update_data.pop("subject_ids", None)
+
     for key, val in update_data.items():
         setattr(staff, key, val)
 
+    _sync_mappings(db, staff_id, cs_ids, sub_ids)
     db.commit()
     db.refresh(staff)
     return _staff_to_response(staff)

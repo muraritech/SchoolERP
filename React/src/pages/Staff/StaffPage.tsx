@@ -1,9 +1,12 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import staffService, { StaffMember, StaffCreateRequest } from '../../services/staffService';
 import departmentService, { Department } from '../../services/departmentService';
+import classSectionService, { ClassSection } from '../../services/classSectionService';
+import subjectService, { Subject } from '../../services/subjectService';
 import {
   FiPlus, FiEdit2, FiTrash2, FiSearch, FiX, FiUser, FiPhone,
   FiMail, FiCalendar, FiMapPin, FiChevronDown, FiAlertTriangle,
+  FiBook, FiGrid, FiEye, FiCamera,
 } from 'react-icons/fi';
 import { FaIdBadge, FaUserTie, FaUsers, FaBuilding } from 'react-icons/fa';
 
@@ -26,11 +29,15 @@ const emptyForm: StaffCreateRequest = {
   salary: undefined,
   rfid: '',
   employee_id: '',
+  class_section_ids: [],
+  subject_ids: [],
 };
 
 const StaffPage: React.FC = () => {
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [classSections, setClassSections] = useState<ClassSection[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -43,16 +50,64 @@ const StaffPage: React.FC = () => {
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
   const [permDeleteConfirm, setPermDeleteConfirm] = useState<number | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [viewStaff, setViewStaff] = useState<StaffMember | null>(null);
+
+  // Camera capture
+  const [showCamera, setShowCamera] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const startCamera = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 } });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        videoRef.current.play();
+      }
+      setShowCamera(true);
+    } catch {
+      setError('Unable to access camera. Please check permissions.');
+    }
+  };
+
+  const capturePhoto = () => {
+    if (!videoRef.current || !canvasRef.current) return;
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0);
+    const base64 = canvas.toDataURL('image/jpeg', 0.85);
+    setPhotoPreview(base64);
+    handleFormChange('photo_data', base64);
+    stopCamera();
+  };
+
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(t => t.stop());
+      streamRef.current = null;
+    }
+    setShowCamera(false);
+  };
 
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
-      const [staffData, deptData] = await Promise.all([
+      const [staffData, deptData, csData, subData] = await Promise.all([
         staffService.list({ department_id: filterDeptId, include_inactive: true }),
         departmentService.list(),
+        classSectionService.listClassSections(),
+        subjectService.listSubjects(),
       ]);
       setStaff(staffData);
       setDepartments(deptData);
+      setClassSections(csData);
+      setSubjects(subData);
     } catch (err: any) {
       setError(err.response?.data?.detail || 'Failed to load data');
     } finally {
@@ -128,6 +183,7 @@ const StaffPage: React.FC = () => {
     setFormData({ ...emptyForm });
     setEditingId(null);
     setPhotoPreview(null);
+    stopCamera();
   };
 
   const handleEdit = (s: StaffMember) => {
@@ -148,6 +204,8 @@ const StaffPage: React.FC = () => {
       salary: s.salary || undefined,
       rfid: s.rfid || '',
       employee_id: s.employee_id || '',
+      class_section_ids: s.class_section_ids || [],
+      subject_ids: s.subject_ids || [],
     });
     setEditingId(s.id);
     setPhotoPreview(s.photo_data || null);
@@ -371,6 +429,13 @@ const StaffPage: React.FC = () => {
                         <td className="px-4 py-3 text-center">
                           <div className="flex items-center justify-center gap-1">
                             <button
+                              onClick={() => setViewStaff(s)}
+                              className="p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 rounded-lg transition-colors"
+                              title="View Details"
+                            >
+                              <FiEye size={15} />
+                            </button>
+                            <button
                               onClick={() => handleEdit(s)}
                               className="p-1.5 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
                               title="Edit"
@@ -417,6 +482,138 @@ const StaffPage: React.FC = () => {
             </div>
           </div>
         </>
+      )}
+
+      {/* ═══════ VIEW STAFF MODAL ═══════ */}
+      {viewStaff && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setViewStaff(null)}>
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            {/* Modal Header */}
+            <div className="sticky top-0 bg-gradient-to-r from-indigo-600 to-indigo-700 rounded-t-2xl px-6 py-4 flex items-center justify-between z-10">
+              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                <FaUserTie /> Staff Details
+              </h2>
+              <button onClick={() => setViewStaff(null)} className="text-white/80 hover:text-white transition-colors">
+                <FiX size={22} />
+              </button>
+            </div>
+
+            <div className="p-6">
+              {/* Top: Photo + Basic Info */}
+              <div className="flex flex-col sm:flex-row gap-6 mb-6">
+                {/* Photo */}
+                <div className="flex-shrink-0">
+                  <div className="w-36 h-36 rounded-xl bg-gray-100 dark:bg-gray-700 overflow-hidden border-2 border-indigo-200 dark:border-indigo-700 flex items-center justify-center shadow-sm">
+                    {viewStaff.photo_data ? (
+                      <img src={viewStaff.photo_data} alt="Staff" className="w-full h-full object-cover" />
+                    ) : (
+                      <FiUser size={50} className="text-gray-300 dark:text-gray-500" />
+                    )}
+                  </div>
+                  <div className="mt-2 text-center">
+                    <span className={`inline-block px-3 py-1 rounded-full text-xs font-semibold ${
+                      viewStaff.is_active
+                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400'
+                        : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400'
+                    }`}>
+                      {viewStaff.is_active ? 'Active' : 'Inactive'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Name & Key Details */}
+                <div className="flex-1 min-w-0">
+                  <h3 className="text-xl font-bold text-gray-800 dark:text-white">
+                    {viewStaff.first_name} {viewStaff.last_name || ''}
+                  </h3>
+                  {viewStaff.designation && (
+                    <p className="text-sm text-indigo-600 dark:text-indigo-400 font-medium mt-0.5">{viewStaff.designation}</p>
+                  )}
+                  <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
+                    {viewStaff.employee_id && (
+                      <div><span className="text-gray-400 dark:text-gray-500">Employee ID:</span> <span className="text-gray-800 dark:text-gray-200 font-medium">{viewStaff.employee_id}</span></div>
+                    )}
+                    {viewStaff.rfid && (
+                      <div><span className="text-gray-400 dark:text-gray-500">RFID:</span> <span className="text-gray-800 dark:text-gray-200 font-mono">{viewStaff.rfid}</span></div>
+                    )}
+                    {viewStaff.department_name && (
+                      <div><span className="text-gray-400 dark:text-gray-500">Department:</span> <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 text-xs font-medium"><FaBuilding size={10} /> {viewStaff.department_name}</span></div>
+                    )}
+                    {viewStaff.gender && (
+                      <div><span className="text-gray-400 dark:text-gray-500">Gender:</span> <span className="text-gray-800 dark:text-gray-200">{viewStaff.gender}</span></div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Personal Details Grid */}
+              <div className="bg-gray-50 dark:bg-gray-700/40 rounded-xl p-4 mb-5">
+                <h4 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">Personal Information</h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-sm">
+                  {[{l:'Father\'s Name',v:viewStaff.father_name},{l:'Mobile',v:viewStaff.mobile},{l:'Email',v:viewStaff.email},{l:'Aadhar',v:viewStaff.aadhar_number},{l:'Date of Birth',v:viewStaff.date_of_birth},{l:'Date of Joining',v:viewStaff.date_of_joining},{l:'Qualification',v:viewStaff.qualification},{l:'Salary',v:viewStaff.salary ? `₹${Number(viewStaff.salary).toLocaleString('en-IN')}` : null},{l:'Address',v:viewStaff.address}].map((item,idx) => (
+                    <div key={idx}>
+                      <p className="text-gray-400 dark:text-gray-500 text-xs">{item.l}</p>
+                      <p className="text-gray-800 dark:text-gray-200 font-medium truncate">{item.v || '—'}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Class/Section Mapping */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-blue-50 dark:bg-blue-900/20 rounded-xl p-4 border border-blue-100 dark:border-blue-800">
+                  <h4 className="text-xs font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                    <FiGrid size={13} /> Assigned Classes &amp; Sections
+                  </h4>
+                  {viewStaff.class_sections && viewStaff.class_sections.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {viewStaff.class_sections.map((cs, idx) => (
+                        <span key={idx} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-gray-800 text-blue-700 dark:text-blue-300 text-xs font-medium shadow-sm border border-blue-100 dark:border-blue-700">
+                          {cs.class_name} — {cs.section_name}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-blue-400 dark:text-blue-500 italic">No classes assigned</p>
+                  )}
+                </div>
+
+                <div className="bg-purple-50 dark:bg-purple-900/20 rounded-xl p-4 border border-purple-100 dark:border-purple-800">
+                  <h4 className="text-xs font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                    <FiBook size={13} /> Assigned Subjects
+                  </h4>
+                  {viewStaff.subjects && viewStaff.subjects.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {viewStaff.subjects.map((sub, idx) => (
+                        <span key={idx} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-gray-800 text-purple-700 dark:text-purple-300 text-xs font-medium shadow-sm border border-purple-100 dark:border-purple-700">
+                          {sub.name} <span className="text-purple-400 dark:text-purple-500">({sub.code})</span>
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-purple-400 dark:text-purple-500 italic">No subjects assigned</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Close Button */}
+              <div className="mt-6 flex justify-end gap-3">
+                <button
+                  onClick={() => { setViewStaff(null); handleEdit(viewStaff); }}
+                  className="px-4 py-2 text-sm bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/50 font-medium transition-colors"
+                >
+                  <FiEdit2 className="inline mr-1.5 -mt-0.5" size={14} /> Edit
+                </button>
+                <button
+                  onClick={() => setViewStaff(null)}
+                  className="px-5 py-2 text-sm bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-600 font-medium transition-colors"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* ═══════ ADD / EDIT STAFF TAB ═══════ */}
@@ -631,6 +828,107 @@ const StaffPage: React.FC = () => {
                     className="w-full px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-700 text-gray-800 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-none"
                   />
                 </div>
+
+                {/* ── Class/Section & Subject Assignment ── */}
+                <div className="border-t border-gray-200 dark:border-gray-700 pt-5 mt-2">
+                  <h3 className="text-sm font-semibold text-gray-800 dark:text-white flex items-center gap-2 mb-4">
+                    <FiGrid className="text-indigo-500" size={16} />
+                    Class / Section &amp; Subject Assignment
+                  </h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Class-Section multi-select */}
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                        Assigned Classes &amp; Sections
+                      </label>
+                      <div className="border border-gray-300 dark:border-gray-600 rounded-lg max-h-44 overflow-y-auto bg-white dark:bg-gray-700">
+                        {classSections.length === 0 ? (
+                          <p className="p-3 text-xs text-gray-400">No class-sections available</p>
+                        ) : (
+                          classSections.map(cs => {
+                            const checked = (formData.class_section_ids || []).includes(cs.id);
+                            return (
+                              <label
+                                key={cs.id}
+                                className={`flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors text-sm ${
+                                  checked ? 'bg-indigo-50 dark:bg-indigo-900/30' : ''
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => {
+                                    const current = formData.class_section_ids || [];
+                                    const next = checked
+                                      ? current.filter(id => id !== cs.id)
+                                      : [...current, cs.id];
+                                    handleFormChange('class_section_ids', next);
+                                  }}
+                                  className="rounded text-indigo-600 focus:ring-indigo-500"
+                                />
+                                <span className="text-gray-800 dark:text-gray-200">
+                                  {cs.class_name} — {cs.section_name}
+                                </span>
+                              </label>
+                            );
+                          })
+                        )}
+                      </div>
+                      {(formData.class_section_ids || []).length > 0 && (
+                        <p className="text-xs text-indigo-600 dark:text-indigo-400 mt-1">
+                          {(formData.class_section_ids || []).length} selected
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Subject multi-select */}
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                        <FiBook className="inline -mt-0.5 mr-1" size={13} />
+                        Assigned Subjects
+                      </label>
+                      <div className="border border-gray-300 dark:border-gray-600 rounded-lg max-h-44 overflow-y-auto bg-white dark:bg-gray-700">
+                        {subjects.length === 0 ? (
+                          <p className="p-3 text-xs text-gray-400">No subjects available</p>
+                        ) : (
+                          subjects.map(sub => {
+                            const checked = (formData.subject_ids || []).includes(sub.id);
+                            return (
+                              <label
+                                key={sub.id}
+                                className={`flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors text-sm ${
+                                  checked ? 'bg-indigo-50 dark:bg-indigo-900/30' : ''
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => {
+                                    const current = formData.subject_ids || [];
+                                    const next = checked
+                                      ? current.filter(id => id !== sub.id)
+                                      : [...current, sub.id];
+                                    handleFormChange('subject_ids', next);
+                                  }}
+                                  className="rounded text-indigo-600 focus:ring-indigo-500"
+                                />
+                                <span className="text-gray-800 dark:text-gray-200">
+                                  {sub.name}
+                                  <span className="text-gray-400 ml-1 text-xs">({sub.code})</span>
+                                </span>
+                              </label>
+                            );
+                          })
+                        )}
+                      </div>
+                      {(formData.subject_ids || []).length > 0 && (
+                        <p className="text-xs text-indigo-600 dark:text-indigo-400 mt-1">
+                          {(formData.subject_ids || []).length} selected
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
 
               {/* ── Right Column: Photo ── */}
@@ -638,26 +936,61 @@ const StaffPage: React.FC = () => {
                 <div className="bg-gray-50 dark:bg-gray-700/50 rounded-xl p-5 border border-gray-200 dark:border-gray-600">
                   <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">Staff Photo</h3>
                   <div className="flex flex-col items-center gap-3">
-                    <div className="w-32 h-32 rounded-xl bg-gray-200 dark:bg-gray-600 overflow-hidden flex items-center justify-center border-2 border-dashed border-gray-300 dark:border-gray-500">
-                      {photoPreview ? (
-                        <img src={photoPreview} alt="Preview" className="w-full h-full object-cover" />
-                      ) : (
-                        <FiUser size={40} className="text-gray-400 dark:text-gray-500" />
-                      )}
-                    </div>
-                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-lg text-xs font-medium hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors">
-                      <FiPlus size={14} /> Upload Photo
-                      <input type="file" accept="image/*" onChange={handlePhotoChange} className="hidden" />
-                    </label>
-                    <p className="text-xs text-gray-400">Max 2MB, JPG/PNG</p>
-                    {photoPreview && (
-                      <button
-                        type="button"
-                        onClick={() => { setPhotoPreview(null); handleFormChange('photo_data', undefined); }}
-                        className="text-xs text-red-500 hover:text-red-700"
-                      >
-                        Remove Photo
-                      </button>
+                    {/* Camera Preview */}
+                    {showCamera ? (
+                      <div className="w-full">
+                        <video ref={videoRef} autoPlay playsInline muted className="w-full rounded-xl bg-black" style={{maxHeight:'220px',objectFit:'cover'}} />
+                        <canvas ref={canvasRef} className="hidden" />
+                        <div className="flex gap-2 mt-2 justify-center">
+                          <button
+                            type="button"
+                            onClick={capturePhoto}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-xs font-medium transition-colors"
+                          >
+                            <FiCamera size={14} /> Capture
+                          </button>
+                          <button
+                            type="button"
+                            onClick={stopCamera}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg text-xs font-medium transition-colors hover:bg-gray-300 dark:hover:bg-gray-500"
+                          >
+                            <FiX size={14} /> Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="w-32 h-32 rounded-xl bg-gray-200 dark:bg-gray-600 overflow-hidden flex items-center justify-center border-2 border-dashed border-gray-300 dark:border-gray-500">
+                          {photoPreview ? (
+                            <img src={photoPreview} alt="Preview" className="w-full h-full object-cover" />
+                          ) : (
+                            <FiUser size={40} className="text-gray-400 dark:text-gray-500" />
+                          )}
+                        </div>
+                        <div className="flex gap-2">
+                          <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-lg text-xs font-medium hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors">
+                            <FiPlus size={14} /> Upload
+                            <input type="file" accept="image/*" onChange={handlePhotoChange} className="hidden" />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={startCamera}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-lg text-xs font-medium hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors"
+                          >
+                            <FiCamera size={14} /> Camera
+                          </button>
+                        </div>
+                        <p className="text-xs text-gray-400">Max 2MB, JPG/PNG</p>
+                        {photoPreview && (
+                          <button
+                            type="button"
+                            onClick={() => { setPhotoPreview(null); handleFormChange('photo_data', undefined); }}
+                            className="text-xs text-red-500 hover:text-red-700"
+                          >
+                            Remove Photo
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
