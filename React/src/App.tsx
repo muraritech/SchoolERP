@@ -31,6 +31,7 @@ import WhatsAppSettings from './pages/WhatsAppSettings/WhatsAppSettings';
 import SchoolSettingsPage from './pages/Settings/SchoolSettings';
 import Departments from './pages/Staff/Departments';
 import StaffPage from './pages/Staff/StaffPage';
+import StaffAttendancePage from './pages/Staff/StaffAttendancePage';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated, isLoading, menuAccess } = useAuth();
@@ -51,12 +52,20 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   // Enforce per-user menu access restrictions
   // menuAccess === null means no restrictions (use role defaults)
   // menuAccess === string[] means only those paths are allowed
-  if (menuAccess !== null) {
+  const allowedPaths = Array.isArray(menuAccess) ? menuAccess : null;
+
+  if (allowedPaths) {
     const currentPath = location.pathname;
+    const accessAliases: Record<string, string[]> = {
+      '/staff/attendance': ['/staff/list'],
+      '/staff/list': ['/staff/attendance'],
+    };
+    const aliasAllowed = (accessAliases[currentPath] || []).some(p => allowedPaths.includes(p));
     // Allow dashboard always as a fallback landing page
     const isAllowed =
       currentPath === '/dashboard' ||
-      menuAccess.some(p => currentPath === p || currentPath.startsWith(p + '/'));
+      allowedPaths.some(p => currentPath === p || currentPath.startsWith(p + '/')) ||
+      aliasAllowed;
     if (!isAllowed) {
       return <Layout><Navigate to="/unauthorized" replace /></Layout>;
     }
@@ -342,7 +351,14 @@ const AppRoutes = () => {
           </ProtectedRoute>
         }
       />
-
+      <Route
+        path="/staff/attendance"
+        element={
+          <ProtectedRoute>
+            <StaffAttendancePage />
+          </ProtectedRoute>
+        }
+      />
       {/* Default redirect */}
       <Route path="/" element={<Navigate to="/dashboard" replace />} />
       <Route path="*" element={<Navigate to="/dashboard" replace />} />

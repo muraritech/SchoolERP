@@ -193,11 +193,13 @@ const Devices: React.FC = () => {
 
       {/* Error Message */}
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg flex justify-between items-center">
-          <span>{error}</span>
-          <button onClick={() => setError(null)} className="text-red-500 hover:text-red-700">
-            ×
-          </button>
+        <div className="fixed top-4 right-4 left-4 md:left-auto md:w-full md:max-w-md z-[70] pointer-events-none">
+          <div className="pointer-events-auto bg-red-50 border border-red-200 border-l-4 border-l-red-500 text-red-700 px-4 py-3 rounded-xl shadow-lg flex justify-between items-start gap-3">
+            <span className="text-sm font-medium">{error}</span>
+            <button onClick={() => setError(null)} className="text-red-500 hover:text-red-700 shrink-0">
+              ×
+            </button>
+          </div>
         </div>
       )}
 

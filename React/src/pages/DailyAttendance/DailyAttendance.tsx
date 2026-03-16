@@ -508,7 +508,7 @@ const DailyAttendance: React.FC = () => {
               className="w-full border border-gray-300 rounded-lg px-3 py-2"
             >
               <option value="">All Status</option>
-              <option value="present">Present</option>
+              <option value="present">Present (incl. Late)</option>
               <option value="absent">Absent</option>
               <option value="late">Late</option>
             </select>

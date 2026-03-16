@@ -225,7 +225,7 @@ class Student(Base):
     # Legacy relationships (kept for backward compatibility but nullable)
     user_id = Column(Integer, ForeignKey("users.id"), unique=True, nullable=True)
     parent_id = Column(Integer, ForeignKey("parents.id"), nullable=True)
-    roll_number = Column(String(20), nullable=True, index=True)  # Legacy field
+    roll_number = Column(String(20), nullable=True, index=True)  # Legacy field - NOT UNIQUE (multiple students can not have assignment yet)
     
     # Status
     is_active = Column(Boolean, default=True)

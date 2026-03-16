@@ -285,9 +285,10 @@ const AttendanceSummary = () => {
   // Calculate stats from backend summary
   const calculateStats = () => {
     if (summaryStats) {
+      const effectivePresent = summaryStats.present + summaryStats.late;
       return {
         total: totalRecords,
-        present: summaryStats.present,
+        present: effectivePresent,
         absent: summaryStats.absent,
         late: summaryStats.late,
         percentage: Math.round(summaryStats.percentage)
@@ -486,7 +487,7 @@ const AttendanceSummary = () => {
         </div>
         <div className="bg-white rounded-xl shadow-sm p-5 border-l-4 border-green-500">
           <div className="text-3xl font-bold text-green-600">{stats.present}</div>
-          <div className="text-sm text-gray-500 mt-1">Present</div>
+          <div className="text-sm text-gray-500 mt-1">Present (incl. Late)</div>
         </div>
         <div className="bg-white rounded-xl shadow-sm p-5 border-l-4 border-red-500">
           <div className="text-3xl font-bold text-red-600">{stats.absent}</div>

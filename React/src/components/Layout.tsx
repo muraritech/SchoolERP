@@ -177,6 +177,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       subItems: [
         { path: '/staff/departments', label: 'Departments', icon: FaBuilding, roles: ['super_admin', 'admin'] },
         { path: '/staff/list', label: 'Staff List', icon: FaUsers, roles: ['super_admin', 'admin'] },
+        { path: '/staff/attendance', label: 'Staff Attendance', icon: FaClipboardCheck, roles: ['super_admin', 'admin'] },
       ]
     },
     {

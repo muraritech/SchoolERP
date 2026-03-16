@@ -208,43 +208,91 @@ async def get_classes(
     ]
 
 
-@router.post("/", response_model=StudentResponse, status_code=status.HTTP_201_CREATED, summary="Create Student")
+@router.post("/", status_code=status.HTTP_201_CREATED, summary="Create Student")
 async def create_student(
     student_data: StudentCreate,
     current_user: User = Depends(require_role("admin", "super_admin")),
     db: Session = Depends(get_db)
 ):
     """Create a new student (Admin/Super Admin only)."""
-    # Check if admission number already exists
-    existing = db.query(Student).filter(Student.admission_number == student_data.admission_number).first()
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Student with admission number '{student_data.admission_number}' already exists"
-        )
-    
-    # Validate class if provided
-    if student_data.class_id:
-        class_exists = db.query(Class).filter(Class.id == student_data.class_id).first()
-        if not class_exists:
+    try:
+        aadhaar_number = student_data.aadhaar_number.strip() if student_data.aadhaar_number else None
+        rfid_id = student_data.rfid_id.strip() if student_data.rfid_id else None
+        pen = student_data.pen.strip() if student_data.pen else None
+        mobile_number = student_data.mobile_number.strip() if student_data.mobile_number else None
+
+        # Check if admission number already exists
+        existing = db.query(Student).filter(Student.admission_number == student_data.admission_number).first()
+        if existing:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Class with id {student_data.class_id} not found"
+                detail=f"Student with admission number '{student_data.admission_number}' already exists"
             )
-    
-    data = student_data.model_dump()
-    # Generate thumbnail if photo_data is provided
-    if data.get('photo_data'):
-        data['photo_thumbnail'] = generate_thumbnail(data['photo_data'])
-    
-    new_student = Student(**data)
-    db.add(new_student)
-    db.commit()
-    db.refresh(new_student)
-    
-    # Reload with relationships
-    student = db.query(Student).options(joinedload(Student.class_info)).filter(Student.id == new_student.id).first()
-    return StudentResponse(**build_student_response(student, include_photo=True))
+
+        if aadhaar_number:
+            existing_aadhaar = db.query(Student).filter(Student.aadhaar_number == aadhaar_number).first()
+            if existing_aadhaar:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Student with Aadhaar number '{aadhaar_number}' already exists"
+                )
+
+        if rfid_id:
+            existing_rfid = db.query(Student).filter(Student.rfid_id == rfid_id).first()
+            if existing_rfid:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Student with RFID '{rfid_id}' already exists"
+                )
+
+        if pen:
+            existing_pen = db.query(Student).filter(Student.pen == pen).first()
+            if existing_pen:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Student with PEN '{pen}' already exists"
+                )
+
+        if mobile_number and len(mobile_number) > 10:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Mobile number should not allow more than 10 digits"
+            )
+        
+        # Validate class if provided
+        if student_data.class_id:
+            class_exists = db.query(Class).filter(Class.id == student_data.class_id).first()
+            if not class_exists:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Class with id {student_data.class_id} not found"
+                )
+        
+        data = student_data.model_dump()
+        data['aadhaar_number'] = aadhaar_number
+        data['rfid_id'] = rfid_id
+        data['pen'] = pen
+        data['mobile_number'] = mobile_number
+        # Generate thumbnail if photo_data is provided
+        if data.get('photo_data'):
+            data['photo_thumbnail'] = generate_thumbnail(data['photo_data'])
+        
+        new_student = Student(**data)
+        db.add(new_student)
+        db.commit()
+        db.refresh(new_student)
+        
+        # Return student data
+        response = build_student_response(new_student)
+        return response
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to create student: {str(e)}"
+        )
 
 
 @router.get("/{student_id}", response_model=StudentResponse, summary="Get Student Details")
@@ -279,6 +327,60 @@ async def update_student(
         )
     
     update_data = student_data.model_dump(exclude_unset=True)
+
+    if "aadhaar_number" in update_data:
+        update_data["aadhaar_number"] = update_data["aadhaar_number"].strip() if update_data["aadhaar_number"] else None
+
+    if "rfid_id" in update_data:
+        update_data["rfid_id"] = update_data["rfid_id"].strip() if update_data["rfid_id"] else None
+
+    if "pen" in update_data:
+        update_data["pen"] = update_data["pen"].strip() if update_data["pen"] else None
+
+    if "mobile_number" in update_data:
+        update_data["mobile_number"] = update_data["mobile_number"].strip() if update_data["mobile_number"] else None
+
+    if update_data.get("aadhaar_number"):
+        existing_aadhaar = (
+            db.query(Student)
+            .filter(Student.aadhaar_number == update_data["aadhaar_number"], Student.id != student_id)
+            .first()
+        )
+        if existing_aadhaar:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Student with Aadhaar number '{update_data['aadhaar_number']}' already exists"
+            )
+
+    if update_data.get("rfid_id"):
+        existing_rfid = (
+            db.query(Student)
+            .filter(Student.rfid_id == update_data["rfid_id"], Student.id != student_id)
+            .first()
+        )
+        if existing_rfid:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Student with RFID '{update_data['rfid_id']}' already exists"
+            )
+
+    if update_data.get("pen"):
+        existing_pen = (
+            db.query(Student)
+            .filter(Student.pen == update_data["pen"], Student.id != student_id)
+            .first()
+        )
+        if existing_pen:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Student with PEN '{update_data['pen']}' already exists"
+            )
+
+    if update_data.get("mobile_number") and len(update_data["mobile_number"]) > 10:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mobile number should not allow more than 10 digits"
+        )
     
     # Validate class if being updated
     if "class_id" in update_data and update_data["class_id"]:
@@ -375,6 +477,36 @@ async def import_students_csv(
                 if existing:
                     skipped_count += 1
                     continue  # Skip silently for existing students
+
+                aadhaar_number = safe_str(row.get('Adhar Card Number'), 20)
+                rfid_id = safe_str(row.get('Enter RFID / FACE / Finger print ID number'), 50)
+                pen = safe_str(row.get('PEN'), 50)
+                mobile_number = safe_str(row.get('Mobile Number'), 15)
+                if aadhaar_number:
+                    existing_aadhaar = db.query(Student).filter(Student.aadhaar_number == aadhaar_number).first()
+                    if existing_aadhaar:
+                        skipped_count += 1
+                        errors.append(f"Row {row_num}: Aadhaar number '{aadhaar_number}' already exists")
+                        continue
+
+                if rfid_id:
+                    existing_rfid = db.query(Student).filter(Student.rfid_id == rfid_id).first()
+                    if existing_rfid:
+                        skipped_count += 1
+                        errors.append(f"Row {row_num}: RFID '{rfid_id}' already exists")
+                        continue
+
+                if pen:
+                    existing_pen = db.query(Student).filter(Student.pen == pen).first()
+                    if existing_pen:
+                        skipped_count += 1
+                        errors.append(f"Row {row_num}: PEN '{pen}' already exists")
+                        continue
+
+                if mobile_number and len(mobile_number) > 10:
+                    skipped_count += 1
+                    errors.append(f"Row {row_num}: Mobile number should not allow more than 10 digits")
+                    continue
                 
                 # Get class and section from CSV
                 class_name_str = row.get('* Class Name', '').strip()
@@ -476,14 +608,15 @@ async def import_students_csv(
                 student = Student(
                     admission_number=admission_no,
                     roll_number=admission_no,  # Use admission number as roll number
-                    rfid_id=safe_str(row.get('Enter RFID / FACE / Finger print ID number'), 50),
+                    rfid_id=rfid_id,
                     first_name=safe_str(row.get('Student Name'), 100) or '',
                     surname=safe_str(row.get('Student Surname'), 100),
                     father_guardian_name=safe_str(row.get('Fathers or Guardians Name'), 200),
-                    mobile_number=safe_str(row.get('Mobile Number'), 15),
+                    mobile_number=mobile_number,
                     session_timings=safe_str(row.get('* Sessions (Student Timings)'), 100),
                     class_id=class_id,
-                    aadhaar_number=safe_str(row.get('Adhar Card Number'), 20),
+                    aadhaar_number=aadhaar_number,
+                    pen=pen,
                     parent_login_username=safe_str(row.get('Login Username For Parent'), 100),
                     parent_login_password=safe_str(row.get('Login Password For Parent'), 255),
                     mother_name=safe_str(row.get('Mothers Name'), 200),

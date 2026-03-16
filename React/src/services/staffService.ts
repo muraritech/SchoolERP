@@ -65,6 +65,111 @@ export interface StaffCreateRequest {
 
 export type StaffUpdateRequest = Partial<StaffCreateRequest> & { is_active?: boolean };
 
+export interface StaffAttendanceRecord {
+  staff_id: number;
+  staff_name: string;
+  employee_id?: string | null;
+  rfid?: string | null;
+  department_name?: string | null;
+  attendance_date: string;
+  check_in_time?: string | null;
+  check_out_time?: string | null;
+  status: string;
+  is_manual_entry: boolean;
+  remarks?: string | null;
+  attendance_id?: number | null;
+}
+
+export interface StaffAttendanceDailyResponse {
+  data: StaffAttendanceRecord[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  summary: {
+    present: number;
+    absent: number;
+    late: number;
+    not_marked: number;
+    percentage: number;
+  };
+}
+
+export interface StaffAttendanceDay {
+  date: string;
+  status: string;
+  check_in_time?: string | null;
+  check_out_time?: string | null;
+  is_manual_entry: boolean;
+  remarks?: string | null;
+  attendance_id?: number | null;
+}
+
+export interface StaffAttendanceMonthlyTotals {
+  present_days: number;
+  absent_days: number;
+  late_days: number;
+  half_day_days: number;
+  leave_days: number;
+  not_marked_days: number;
+  attendance_percentage: number;
+  salary: number;
+  deduction: number;
+  net_salary: number;
+}
+
+export interface StaffAttendanceMonthlyRow {
+  staff_id: number;
+  staff_name: string;
+  employee_id?: string | null;
+  department_name?: string | null;
+  days: StaffAttendanceDay[];
+  totals: StaffAttendanceMonthlyTotals;
+}
+
+export interface StaffAttendanceMonthlyResponse {
+  data: StaffAttendanceMonthlyRow[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  summary: {
+    present_days: number;
+    absent_days: number;
+    late_days: number;
+    half_day_days: number;
+    leave_days: number;
+    not_marked_days: number;
+    average_attendance: number;
+    days_in_month: number;
+    month: string;
+  };
+}
+
+export interface StaffAttendanceManualRequest {
+  staff_id: number;
+  attendance_date: string;
+  status: 'present' | 'absent' | 'late' | 'half_day' | 'leave';
+  check_in_time?: string;
+  check_out_time?: string;
+  remarks?: string;
+  update_existing?: boolean;
+}
+
+export interface StaffRFIDScanRequest {
+  rfid_id: string;
+  scan_time?: string;
+}
+
+export interface StaffRFIDScanResponse {
+  success: boolean;
+  message: string;
+  staff_id?: number;
+  staff_name?: string;
+  attendance_id?: number;
+  status?: string;
+}
+
 const staffService = {
   list: async (params?: {
     department_id?: number;
@@ -96,6 +201,38 @@ const staffService = {
 
   permanentDelete: async (id: number): Promise<void> => {
     await api.delete(`/staff/${id}/permanent`);
+  },
+
+  getDailyAttendance: async (params: {
+    attendance_date?: string;
+    status_filter?: string;
+    search?: string;
+    page?: number;
+    page_size?: number;
+  }): Promise<StaffAttendanceDailyResponse> => {
+    const res = await api.get<StaffAttendanceDailyResponse>('/staff/attendance/daily', { params });
+    return res.data;
+  },
+
+  markAttendance: async (data: StaffAttendanceManualRequest): Promise<{ message: string; attendance_id: number; staff_id: number; status: string }> => {
+    const res = await api.post('/staff/attendance/manual', data);
+    return res.data;
+  },
+
+  getMonthlyAttendance: async (params: {
+    month?: string;
+    status_filter?: string;
+    search?: string;
+    page?: number;
+    page_size?: number;
+  }): Promise<StaffAttendanceMonthlyResponse> => {
+    const res = await api.get<StaffAttendanceMonthlyResponse>('/staff/attendance/monthly', { params });
+    return res.data;
+  },
+
+  processRFIDScan: async (data: StaffRFIDScanRequest): Promise<StaffRFIDScanResponse> => {
+    const res = await api.post<StaffRFIDScanResponse>('/staff/attendance/scan', data);
+    return res.data;
   },
 };
 

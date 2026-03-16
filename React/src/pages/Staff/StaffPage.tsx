@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import staffService, { StaffMember, StaffCreateRequest } from '../../services/staffService';
 import departmentService, { Department } from '../../services/departmentService';
 import classSectionService, { ClassSection } from '../../services/classSectionService';
@@ -34,6 +35,8 @@ const emptyForm: StaffCreateRequest = {
 };
 
 const StaffPage: React.FC = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [classSections, setClassSections] = useState<ClassSection[]>([]);
@@ -118,6 +121,15 @@ const StaffPage: React.FC = () => {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    const tabParam = new URLSearchParams(location.search).get('tab');
+    if (tabParam === 'add') {
+      setActiveTab('add');
+    } else {
+      setActiveTab('list');
+    }
+  }, [location.pathname, location.search]);
 
   const clearAlerts = () => { setError(''); setSuccess(''); };
 
@@ -237,6 +249,8 @@ const StaffPage: React.FC = () => {
     setTimeout(() => setSuccess(''), 3000);
   };
 
+  
+
   const filtered = staff.filter(s => {
     const q = searchTerm.toLowerCase();
     if (!q) return true;
@@ -272,7 +286,7 @@ const StaffPage: React.FC = () => {
         </div>
         <div className="flex gap-2">
           <button
-            onClick={() => { setActiveTab('list'); resetForm(); }}
+            onClick={() => { setActiveTab('list'); resetForm(); navigate('/staff/list'); }}
             className={`px-4 py-2 text-sm rounded-lg font-medium transition-colors ${
               activeTab === 'list'
                 ? 'bg-indigo-600 text-white shadow-sm'
@@ -282,7 +296,7 @@ const StaffPage: React.FC = () => {
             <FaUsers className="inline mr-1.5 -mt-0.5" /> Staff List
           </button>
           <button
-            onClick={() => { setActiveTab('add'); resetForm(); }}
+            onClick={() => { setActiveTab('add'); resetForm(); navigate('/staff/list?tab=add'); }}
             className={`px-4 py-2 text-sm rounded-lg font-medium transition-colors ${
               activeTab === 'add'
                 ? 'bg-indigo-600 text-white shadow-sm'
@@ -290,6 +304,12 @@ const StaffPage: React.FC = () => {
             }`}
           >
             <FiPlus className="inline mr-1.5 -mt-0.5" /> Add Staff
+          </button>
+          <button
+            onClick={() => { clearAlerts(); navigate('/staff/attendance'); }}
+            className="px-4 py-2 text-sm rounded-lg font-medium transition-colors bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-300 border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-600"
+          >
+            Staff Attendance
           </button>
         </div>
       </div>
@@ -301,6 +321,7 @@ const StaffPage: React.FC = () => {
           <button onClick={() => setError('')}><FiX size={16} className="text-red-500" /></button>
         </div>
       )}
+
       {success && (
         <div className="mb-4 bg-emerald-50 dark:bg-emerald-900/30 border-l-4 border-emerald-500 p-3 rounded">
           <span className="text-emerald-700 dark:text-emerald-300 text-sm">{success}</span>

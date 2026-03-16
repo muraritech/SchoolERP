@@ -354,6 +354,7 @@ class StudentBase(BaseModel):
     blood_group: Optional[str] = None
     caste: Optional[str] = None
     aadhaar_number: Optional[str] = None
+    pen: Optional[str] = None
     photo_data: Optional[str] = None  # Base64 encoded photo
     photo_thumbnail: Optional[str] = None  # Base64 thumbnail (auto-generated)
     
@@ -1351,3 +1352,104 @@ class StaffResponse(StaffBase):
 
     class Config:
         from_attributes = True
+
+
+class StaffAttendanceManualCreate(BaseModel):
+    """Manual attendance create/update payload for staff."""
+    staff_id: int
+    attendance_date: date
+    status: str = "present"
+    check_in_time: Optional[str] = None  # HH:MM
+    check_out_time: Optional[str] = None  # HH:MM
+    remarks: Optional[str] = None
+    update_existing: bool = True
+
+
+class StaffAttendanceDailyRecord(BaseModel):
+    """Daily staff attendance row."""
+    staff_id: int
+    staff_name: str
+    employee_id: Optional[str] = None
+    rfid: Optional[str] = None
+    department_name: Optional[str] = None
+    attendance_date: date
+    check_in_time: Optional[datetime] = None
+    check_out_time: Optional[datetime] = None
+    status: str
+    is_manual_entry: bool
+    remarks: Optional[str] = None
+    attendance_id: Optional[int] = None
+
+
+class StaffRFIDScanRequest(BaseModel):
+    """RFID scan payload for staff attendance."""
+    rfid_id: str
+    scan_time: Optional[datetime] = None
+
+
+class StaffRFIDScanResponse(BaseModel):
+    """RFID scan result for staff attendance."""
+    success: bool
+    message: str
+    staff_id: Optional[int] = None
+    staff_name: Optional[str] = None
+    attendance_id: Optional[int] = None
+    status: Optional[str] = None
+
+
+class StaffAttendanceDay(BaseModel):
+    """Single day entry for monthly staff attendance."""
+    date: date
+    status: str
+    check_in_time: Optional[datetime] = None
+    check_out_time: Optional[datetime] = None
+    is_manual_entry: bool = False
+    remarks: Optional[str] = None
+    attendance_id: Optional[int] = None
+
+
+class StaffAttendanceMonthlyTotals(BaseModel):
+    """Totals for a staff member in a month."""
+    present_days: int
+    absent_days: int
+    late_days: int
+    half_day_days: int
+    leave_days: int
+    not_marked_days: int
+    attendance_percentage: float
+    salary: float = 0
+    deduction: float = 0
+    net_salary: float = 0
+
+
+class StaffAttendanceMonthlySummary(BaseModel):
+    """Overall monthly summary across staff."""
+    present_days: int
+    absent_days: int
+    late_days: int
+    half_day_days: int
+    leave_days: int
+    not_marked_days: int
+    average_attendance: float
+    days_in_month: int
+    month: str
+
+
+class StaffAttendanceMonthlyRow(BaseModel):
+    """Monthly attendance row for one staff member."""
+    staff_id: int
+    staff_name: str
+    employee_id: Optional[str] = None
+    department_name: Optional[str] = None
+    days: List[StaffAttendanceDay]
+    totals: StaffAttendanceMonthlyTotals
+
+
+class StaffAttendanceMonthlyResponse(BaseModel):
+    """Paginated monthly attendance response for staff."""
+    data: List[StaffAttendanceMonthlyRow]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    summary: StaffAttendanceMonthlySummary

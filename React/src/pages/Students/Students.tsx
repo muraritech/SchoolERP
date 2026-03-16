@@ -166,14 +166,79 @@ const Students: React.FC = () => {
     setFilters({ ...filters, page });
   };
 
+  const handleNameChange = (field: 'first_name' | 'surname', label: string, value: string) => {
+    if (/\d/.test(value)) {
+      setError(`${label} should not contain numbers`);
+      return;
+    }
+
+    setFormData(prev => ({ ...prev, [field]: value }));
+  };
+
+  const handleNumericChange = (
+    field: 'mobile_number' | 'aadhaar_number',
+    label: string,
+    value: string,
+    maxLength?: number
+  ) => {
+    if (/[^\d]/.test(value)) {
+      setError(`${label} should contain numbers only`);
+    }
+
+    const digitsOnly = value.replace(/\D/g, '');
+
+    if (maxLength && digitsOnly.length > maxLength) {
+      setError(`${label} should not allow more than ${maxLength} digits`);
+    }
+
+    setFormData(prev => ({
+      ...prev,
+      [field]: maxLength ? digitsOnly.slice(0, maxLength) : digitsOnly,
+    }));
+  };
+
+  const validateStudentForm = () => {
+    if (/\d/.test(formData.first_name)) {
+      setError('First name should not contain numbers');
+      return false;
+    }
+
+    if (formData.surname && /\d/.test(formData.surname)) {
+      setError('Surname should not contain numbers');
+      return false;
+    }
+
+    if (formData.mobile_number && /[^\d]/.test(formData.mobile_number)) {
+      setError('Mobile number should contain numbers only');
+      return false;
+    }
+
+    if (formData.mobile_number && formData.mobile_number.length > 10) {
+      setError('Mobile number should not allow more than 10 digits');
+      return false;
+    }
+
+    if (formData.aadhaar_number && formData.aadhaar_number.length > 12) {
+      setError('Aadhaar number should not allow more than 12 digits');
+      return false;
+    }
+
+    return true;
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+
+    if (!validateStudentForm()) {
+      return;
+    }
+
     setLoading(true);
 
     try {
       await studentService.createStudent(formData);
-      setSuccess('Student created successfully!');
+      setSuccess('Student saved successfully!');
       setShowModal(false);
       resetForm();
       loadStudents();
@@ -189,6 +254,11 @@ const Students: React.FC = () => {
     if (!editingStudent) return;
     
     setError('');
+
+    if (!validateStudentForm()) {
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -211,7 +281,7 @@ const Students: React.FC = () => {
         session_timings: formData.session_timings,
         photo_data: formData.photo_data || undefined,
       });
-      setSuccess('Student updated successfully!');
+      setSuccess('Student saved successfully!');
       setShowModal(false);
       setEditingStudent(null);
       resetForm();
@@ -526,16 +596,24 @@ const Students: React.FC = () => {
       </div>
 
       {/* Messages */}
-      {error && (
-        <div className="bg-red-50 border-l-4 border-red-500 p-4 mb-4 rounded">
-          <p className="text-red-700 text-sm">{error}</p>
-          <button onClick={() => setError('')} className="text-red-500 text-xs mt-1 underline">Dismiss</button>
-        </div>
-      )}
-      {success && (
-        <div className="bg-green-50 border-l-4 border-green-500 p-4 mb-4 rounded">
-          <p className="text-green-700 text-sm">{success}</p>
-          <button onClick={() => setSuccess('')} className="text-green-500 text-xs mt-1 underline">Dismiss</button>
+      {(error || success) && (
+        <div className="fixed top-4 right-4 left-4 md:left-auto md:w-full md:max-w-md z-[70] space-y-3 pointer-events-none">
+          {error && (
+            <div className="pointer-events-auto bg-red-50 border border-red-200 border-l-4 border-l-red-500 p-4 rounded-xl shadow-lg">
+              <div className="flex items-start justify-between gap-4">
+                <p className="text-red-700 text-sm font-medium">{error}</p>
+                <button onClick={() => setError('')} className="text-red-500 text-xs underline shrink-0">Dismiss</button>
+              </div>
+            </div>
+          )}
+          {success && (
+            <div className="pointer-events-auto bg-green-50 border border-green-200 border-l-4 border-l-green-500 p-4 rounded-xl shadow-lg">
+              <div className="flex items-start justify-between gap-4">
+                <p className="text-green-700 text-sm font-medium">{success}</p>
+                <button onClick={() => setSuccess('')} className="text-green-500 text-xs underline shrink-0">Dismiss</button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -863,7 +941,7 @@ const Students: React.FC = () => {
                       type="text"
                       required
                       value={formData.first_name}
-                      onChange={(e) => setFormData({ ...formData, first_name: e.target.value })}
+                      onChange={(e) => handleNameChange('first_name', 'First name', e.target.value)}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
                       placeholder="Student's first name"
                     />
@@ -873,7 +951,7 @@ const Students: React.FC = () => {
                     <input
                       type="text"
                       value={formData.surname}
-                      onChange={(e) => setFormData({ ...formData, surname: e.target.value })}
+                      onChange={(e) => handleNameChange('surname', 'Surname', e.target.value)}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
                       placeholder="Student's surname"
                     />
@@ -938,8 +1016,10 @@ const Students: React.FC = () => {
                     <label className="block text-sm font-medium text-gray-700 mb-1">Mobile Number</label>
                     <input
                       type="text"
+                      inputMode="numeric"
+                      maxLength={10}
                       value={formData.mobile_number}
-                      onChange={(e) => setFormData({ ...formData, mobile_number: e.target.value })}
+                      onChange={(e) => handleNumericChange('mobile_number', 'Mobile number', e.target.value, 10)}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
                       placeholder="Primary mobile number"
                     />
@@ -958,8 +1038,10 @@ const Students: React.FC = () => {
                     <label className="block text-sm font-medium text-gray-700 mb-1">Aadhaar Number</label>
                     <input
                       type="text"
+                      inputMode="numeric"
+                      maxLength={12}
                       value={formData.aadhaar_number}
-                      onChange={(e) => setFormData({ ...formData, aadhaar_number: e.target.value })}
+                      onChange={(e) => handleNumericChange('aadhaar_number', 'Aadhaar number', e.target.value, 12)}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
                       placeholder="12-digit Aadhaar"
                     />

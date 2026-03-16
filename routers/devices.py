@@ -38,18 +38,36 @@ async def create_device(
     db: Session = Depends(get_db)
 ):
     """Create a new attendance device."""
+    # Normalize incoming identifiers before uniqueness checks
+    normalized_serial = device_data.serial_number.strip() if device_data.serial_number else None
+    normalized_ip = device_data.ip_address.strip()
+
     # Check if serial number already exists
-    if device_data.serial_number:
+    if normalized_serial:
         existing = db.query(AttendanceDevice).filter(
-            AttendanceDevice.serial_number == device_data.serial_number
+            AttendanceDevice.serial_number == normalized_serial
         ).first()
         if existing:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Device with this serial number already exists"
             )
+
+    # Check if IP address already exists
+    existing_ip = db.query(AttendanceDevice).filter(
+        AttendanceDevice.ip_address == normalized_ip
+    ).first()
+    if existing_ip:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Device with this IP address already exists"
+        )
+
+    device_payload = device_data.model_dump()
+    device_payload["serial_number"] = normalized_serial
+    device_payload["ip_address"] = normalized_ip
     
-    device = AttendanceDevice(**device_data.model_dump())
+    device = AttendanceDevice(**device_payload)
     db.add(device)
     db.commit()
     db.refresh(device)
@@ -101,6 +119,37 @@ async def update_device(
         )
     
     update_data = device_data.model_dump(exclude_unset=True)
+
+    if "serial_number" in update_data:
+        serial_number = update_data["serial_number"]
+        normalized_serial = serial_number.strip() if serial_number else None
+        update_data["serial_number"] = normalized_serial
+
+        if normalized_serial:
+            existing_serial = db.query(AttendanceDevice).filter(
+                AttendanceDevice.serial_number == normalized_serial,
+                AttendanceDevice.id != device_id
+            ).first()
+            if existing_serial:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Device with this serial number already exists"
+                )
+
+    if "ip_address" in update_data and update_data["ip_address"] is not None:
+        normalized_ip = update_data["ip_address"].strip()
+        update_data["ip_address"] = normalized_ip
+
+        existing_ip = db.query(AttendanceDevice).filter(
+            AttendanceDevice.ip_address == normalized_ip,
+            AttendanceDevice.id != device_id
+        ).first()
+        if existing_ip:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Device with this IP address already exists"
+            )
+
     for field, value in update_data.items():
         setattr(device, field, value)
     

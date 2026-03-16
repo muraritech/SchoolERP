@@ -395,10 +395,9 @@ async def get_daily_attendance(
     summary_total_absent = summary_absent_marked + summary_not_marked
     summary_percentage = round((summary_present + summary_late) / total_students * 100, 1) if total_students > 0 else 0
     
-    # ===== Apply pagination =====
+    # Build candidate students first; apply status filter before pagination
     students_query = students_query.order_by(Student.first_name)
-    offset = (page - 1) * page_size
-    students = students_query.offset(offset).limit(page_size).all()
+    students = students_query.all()
     
     # Get attendance logs for the date
     student_ids = [s.id for s in students]
@@ -412,21 +411,24 @@ async def get_daily_attendance(
     attendance_logs = logs_query.all()
     attendance_by_student = {log.student_id: log for log in attendance_logs}
     
-    results = []
+    filtered_results = []
     for student in students:
         log = attendance_by_student.get(student.id)
         
         student_status = log.status if log else "absent"
         
         if status_filter:
-            if status_filter == "absent" and log and log.status != "absent":
-                continue
-            elif status_filter != "absent" and not log:
-                continue
-            elif status_filter != "absent" and log and log.status != status_filter:
-                continue
+            if status_filter == "absent":
+                if log and log.status != "absent":
+                    continue
+            elif status_filter == "present":
+                if not log or log.status not in ["present", "late"]:
+                    continue
+            else:
+                if not log or log.status != status_filter:
+                    continue
         
-        results.append({
+        filtered_results.append({
             "student_id": student.id,
             "student_name": f"{student.first_name} {student.surname or ''}".strip(),
             "admission_number": student.admission_number,
@@ -444,12 +446,15 @@ async def get_daily_attendance(
             "sms_sent": log.sms_sent if log and hasattr(log, 'sms_sent') else False,
             "whatsapp_sent": log.whatsapp_sent if log and hasattr(log, 'whatsapp_sent') else False,
         })
-    
-    total_pages = (total_students + page_size - 1) // page_size
+
+    filtered_total = len(filtered_results)
+    offset = (page - 1) * page_size
+    paginated_results = filtered_results[offset:offset + page_size]
+    total_pages = (filtered_total + page_size - 1) // page_size if filtered_total > 0 else 1
     
     return {
-        "data": results,
-        "total": total_students,
+        "data": paginated_results,
+        "total": filtered_total,
         "page": page,
         "page_size": page_size,
         "total_pages": total_pages,
