@@ -159,7 +159,7 @@ const StaffPage: React.FC = () => {
       if (!payload.date_of_birth) delete payload.date_of_birth;
       if (!payload.date_of_joining) delete payload.date_of_joining;
       if (!payload.department_id) delete payload.department_id;
-      if (!payload.salary) delete payload.salary;
+      if (payload.salary === null || payload.salary === undefined || payload.salary === '') delete payload.salary;
 
       if (editingId) {
         await staffService.update(editingId, payload);
