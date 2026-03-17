@@ -175,7 +175,7 @@ const Dashboard = () => {
             <div>
               <p className="text-emerald-100 text-sm font-medium">Teachers</p>
               <p className="text-3xl font-bold mt-1">{formatNumber(stats.staff.teachers)}</p>
-              <p className="text-emerald-200 text-xs mt-2">{stats.staff.total_users} total staff</p>
+              <p className="text-emerald-200 text-xs mt-2">{stats.staff.total_staff} total staff</p>
             </div>
             <div className="bg-white/20 rounded-2xl p-3">
               <svg className="w-8 h-8" fill="currentColor" viewBox="0 0 24 24">
@@ -305,7 +305,7 @@ const Dashboard = () => {
                   ))}
                 </Pie>
                 <Tooltip
-                  formatter={(value: number, name: string) => [value, name]}
+                  formatter={(value, name) => [value, name]}
                   contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
                 />
               </PieChart>
@@ -332,7 +332,13 @@ const Dashboard = () => {
           <h3 className="text-base font-semibold text-gray-900 mb-4">Class-wise Student Distribution</h3>
           {stats.charts.class_wise_students.length > 0 ? (
             <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={stats.charts.class_wise_students} barSize={32}>
+              <BarChart data={[...stats.charts.class_wise_students].sort((a, b) => {
+                const extractNum = (s: string) => { const m = s.match(/\d+/); return m ? parseInt(m[0]) : 0; };
+                const numA = extractNum(a.class_name);
+                const numB = extractNum(b.class_name);
+                if (numA !== numB) return numA - numB;
+                return a.class_name.localeCompare(b.class_name);
+              })} barSize={32}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F3F4F6" />
                 <XAxis
                   dataKey="class_name"
@@ -347,7 +353,7 @@ const Dashboard = () => {
                 />
                 <Tooltip
                   contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
-                  formatter={(value: number) => [value, 'Students']}
+                  formatter={(value) => [value, 'Students']}
                 />
                 <Bar dataKey="count" fill="#6366F1" radius={[6, 6, 0, 0]} />
               </BarChart>
@@ -374,7 +380,7 @@ const Dashboard = () => {
                   cy="50%"
                   outerRadius={75}
                   dataKey="value"
-                  label={({ label, percent }) => `${label} ${(percent * 100).toFixed(0)}%`}
+                  label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
                   labelLine={false}
                   strokeWidth={0}
                 >

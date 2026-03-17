@@ -310,6 +310,7 @@ class ExaminationSchedule(Base):
     exam_type = relationship("ExamType", back_populates="examination_schedules")
     academic_year = relationship("AcademicYear")
     class_sections = relationship("ExaminationScheduleClassSection", back_populates="examination_schedule", cascade="all, delete-orphan")
+    subjects = relationship("ExaminationScheduleSubject", back_populates="examination_schedule", cascade="all, delete-orphan")
 
 
 class ExaminationScheduleClassSection(Base):
@@ -324,6 +325,25 @@ class ExaminationScheduleClassSection(Base):
     # Relationships
     examination_schedule = relationship("ExaminationSchedule", back_populates="class_sections")
     class_section = relationship("ClassSection")
+
+
+class ExaminationScheduleSubject(Base):
+    """Association table mapping Examination Schedules to Subjects with exam dates."""
+    __tablename__ = "examination_schedule_subjects"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    examination_schedule_id = Column(Integer, ForeignKey("examination_schedules.id"), nullable=False)
+    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False)
+    exam_date = Column(Date, nullable=False)
+    start_time = Column(String(10), nullable=True)  # e.g., "09:00"
+    end_time = Column(String(10), nullable=True)   # e.g., "12:00"
+    max_marks = Column(Float, default=100)
+    display_order = Column(Integer, default=0)  # Sequence number for ordering subjects
+    created_at = Column(DateTime, default=datetime.utcnow)
+    
+    # Relationships
+    examination_schedule = relationship("ExaminationSchedule", back_populates="subjects")
+    subject = relationship("Subject")
 
 
 # ==================== STUDENT EXAM MARKS ====================
@@ -611,3 +631,92 @@ class NotificationRead(Base):
     notification_id = Column(Integer, ForeignKey("app_notifications.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     read_at = Column(DateTime, default=datetime.utcnow)
+
+
+# ==================== STAFF MANAGEMENT ====================
+class Department(Base):
+    """Departments for staff grouping (e.g., High School, Primary, Administration)."""
+    __tablename__ = "departments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), unique=True, nullable=False, index=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    staff = relationship("Staff", back_populates="department")
+
+
+class Staff(Base):
+    """Staff members (teachers, admin, non-teaching, etc.)."""
+    __tablename__ = "staff"
+
+    id = Column(Integer, primary_key=True, index=True)
+    rfid = Column(String(50), unique=True, nullable=True, index=True)
+    employee_id = Column(String(50), unique=True, nullable=True, index=True)
+    first_name = Column(String(100), nullable=False)
+    last_name = Column(String(100), nullable=True)
+    father_name = Column(String(100), nullable=True)
+    gender = Column(String(10), nullable=True)  # Male, Female, Other
+    date_of_birth = Column(Date, nullable=True)
+    mobile = Column(String(15), nullable=True)
+    email = Column(String(100), nullable=True)
+    aadhar_number = Column(String(20), nullable=True)
+    address = Column(String(500), nullable=True)
+    qualification = Column(String(200), nullable=True)
+    designation = Column(String(100), nullable=True)
+    department_id = Column(Integer, ForeignKey("departments.id"), nullable=True)
+    date_of_joining = Column(Date, nullable=True)
+    salary = Column(Float, nullable=True)
+    photo_data = Column(Text, nullable=True)  # Base64 encoded photo
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    department = relationship("Department", back_populates="staff")
+    class_sections = relationship("StaffClassSection", back_populates="staff", cascade="all, delete-orphan")
+    subjects = relationship("StaffSubject", back_populates="staff", cascade="all, delete-orphan")
+
+
+class StaffClassSection(Base):
+    """Maps staff to class-sections they teach / manage."""
+    __tablename__ = "staff_class_sections"
+
+    id = Column(Integer, primary_key=True, index=True)
+    staff_id = Column(Integer, ForeignKey("staff.id", ondelete="CASCADE"), nullable=False, index=True)
+    class_section_id = Column(Integer, ForeignKey("class_sections.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    staff = relationship("Staff", back_populates="class_sections")
+    class_section = relationship("ClassSection")
+
+
+class StaffSubject(Base):
+    """Maps staff to subjects they teach."""
+    __tablename__ = "staff_subjects"
+
+    id = Column(Integer, primary_key=True, index=True)
+    staff_id = Column(Integer, ForeignKey("staff.id", ondelete="CASCADE"), nullable=False, index=True)
+    subject_id = Column(Integer, ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    staff = relationship("Staff", back_populates="subjects")
+    subject = relationship("Subject")
+
+
+class StaffAttendance(Base):
+    """Daily attendance log for staff members."""
+    __tablename__ = "staff_attendance"
+
+    id = Column(Integer, primary_key=True, index=True)
+    staff_id = Column(Integer, ForeignKey("staff.id", ondelete="CASCADE"), nullable=False, index=True)
+    attendance_date = Column(Date, nullable=False, index=True)
+    check_in_time = Column(DateTime, nullable=True)
+    check_out_time = Column(DateTime, nullable=True)
+    status = Column(String(20), default="present")  # present, absent, late, half_day, leave
+    is_manual_entry = Column(Boolean, default=False)
+    remarks = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    staff = relationship("Staff")

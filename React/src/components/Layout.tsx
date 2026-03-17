@@ -17,7 +17,7 @@ import {
   FaMapMarkerAlt, FaPencilAlt, FaPoll, FaSchool, FaBullseye,
   FaTachometerAlt, FaUserShield, FaSignOutAlt, FaCog, FaUsers,
   FaMoneyBillWave, FaFileInvoiceDollar, FaReceipt, FaHandHoldingUsd,
-  FaCreditCard,
+  FaCreditCard, FaUserTie, FaBuilding,
 } from 'react-icons/fa';
 import { IconType } from 'react-icons';
 
@@ -154,7 +154,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       path: '', label: 'Attendance', icon: FiCheckSquare,
       roles: ['super_admin', 'admin', 'teacher'],
       subItems: [
-        { path: '/attendance/daily', label: 'Daily Attendance', icon: FaClipboardCheck, roles: ['super_admin', 'admin', 'teacher'] },
+        { path: '/attendance/daily', label: 'Manual Attendance', icon: FaClipboardCheck, roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/attendance/summary', label: 'Attendance Summary', icon: FaPoll, roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/attendance/devices', label: 'Devices', icon: FaMobileAlt, roles: ['super_admin', 'admin'] },
       ]
@@ -169,6 +169,14 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         { path: '/examination/map-exams', label: 'Map Exams', icon: FaMapMarkerAlt, roles: ['super_admin', 'admin'] },
         { path: '/examination/marks-entry', label: 'Marks Entry', icon: FaPencilAlt, roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/examination/results', label: 'Results', icon: FaChartBar, roles: ['super_admin', 'admin', 'teacher'] },
+      ]
+    },
+    {
+      path: '', label: 'Staff', icon: FaUserTie,
+      roles: ['super_admin', 'admin'],
+      subItems: [
+        { path: '/staff/departments', label: 'Departments', icon: FaBuilding, roles: ['super_admin', 'admin'] },
+        { path: '/staff/list', label: 'Staff List', icon: FaUsers, roles: ['super_admin', 'admin'] },
       ]
     },
     {
@@ -284,7 +292,6 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
             </div>
             <div className={`flex flex-col transition-all duration-200 ${effectiveOpen ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-2 w-0'}`}>
               <span className="text-sm font-bold text-white tracking-wide whitespace-nowrap">{schoolName.length > 18 ? schoolName.substring(0, 18) + '…' : schoolName.toUpperCase()}</span>
-              <span className="text-[10px] text-indigo-300 font-medium tracking-widest whitespace-nowrap">SCHOOL ERP</span>
             </div>
           </Link>
         </div>

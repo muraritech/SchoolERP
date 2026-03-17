@@ -29,6 +29,8 @@ import PaymentGatewaySettings from './pages/Settings/PaymentGateway';
 import UserManagement from './pages/Settings/UserManagement';
 import WhatsAppSettings from './pages/WhatsAppSettings/WhatsAppSettings';
 import SchoolSettingsPage from './pages/Settings/SchoolSettings';
+import Departments from './pages/Staff/Departments';
+import StaffPage from './pages/Staff/StaffPage';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated, isLoading, menuAccess } = useAuth();
@@ -321,6 +323,22 @@ const AppRoutes = () => {
         element={
           <ProtectedRoute>
             <SchoolSettingsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/staff/departments"
+        element={
+          <ProtectedRoute>
+            <Departments />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/staff/list"
+        element={
+          <ProtectedRoute>
+            <StaffPage />
           </ProtectedRoute>
         }
       />

@@ -1,6 +1,15 @@
 import axios, { AxiosInstance } from 'axios';
 
-const API_BASE_URL = 'http://localhost:8000/api';
+// Runtime config from config.js, fallback to env variable or default
+declare global {
+  interface Window {
+    APP_CONFIG?: {
+      API_URL?: string;
+    };
+  }
+}
+
+const API_BASE_URL = window.APP_CONFIG?.API_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
 const api: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,

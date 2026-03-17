@@ -3,7 +3,7 @@ import {
   FiMessageSquare, FiX, FiSend, FiMinimize2, FiMaximize2,
   FiUser, FiCpu, FiChevronDown, FiHelpCircle,
 } from 'react-icons/fi';
-import { FaRobot, FaUserGraduate, FaMoneyBillWave, FaClipboardList, FaCalendarCheck } from 'react-icons/fa';
+import { FaRobot, FaUserGraduate, FaMoneyBillWave, FaClipboardList, FaCalendarCheck, FaChalkboardTeacher } from 'react-icons/fa';
 import chatService, { ChatResponse } from '../services/chatService';
 import { TicketModal } from './HelpDesk';
 
@@ -24,6 +24,7 @@ const WELCOME_MSG = `Hello! I'm your School ERP assistant. I can help you with:
 **2.** 📋 **Attendance History** — Check attendance for any period
 **3.** 📝 **Marks & Assessment** — View exam results and grades
 **4.** 💰 **Fee Details** — Check fee status, payments & dues
+**5.** 👨‍🏫 **Staff Details** — Subjects, classes & attendance
 
 Just type your query below or try one of the suggestions!`;
 
@@ -42,6 +43,7 @@ const ChatWidget: React.FC = () => {
         'attendance of <student> last 30 days',
         'marks of <student>',
         'fees of <student>',
+        'staff details of <name>',
       ],
     },
   ]);
@@ -394,6 +396,130 @@ const ChatWidget: React.FC = () => {
     );
   };
 
+  /** Staff profile adaptive card */
+  const renderStaffCard = (data: any) => {
+    if (!data || !data.name) return null;
+    const fields = [
+      { label: 'Employee ID', value: data.employee_id },
+      { label: 'Department', value: data.department },
+      { label: 'Designation', value: data.designation },
+      { label: 'Gender', value: data.gender },
+      { label: 'Date of Birth', value: data.date_of_birth },
+      { label: 'Mobile', value: data.mobile },
+      { label: 'Email', value: data.email },
+      { label: 'Qualification', value: data.qualification },
+      { label: 'Date of Joining', value: data.date_of_joining },
+    ].filter(f => f.value && f.value !== 'None' && f.value !== 'N/A');
+
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 bg-gradient-to-r from-teal-500/20 to-emerald-500/20 rounded-lg px-3 py-2">
+          <FaChalkboardTeacher className="text-teal-400 text-base" />
+          <div>
+            <div className="font-bold text-white text-sm">{data.name}</div>
+            <div className="text-[10px] text-gray-400">{data.department} • {data.employee_id || 'No ID'}</div>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+          {fields.map((f, i) => (
+            <div key={i} className="text-[11px]">
+              <span className="text-gray-500">{f.label}:</span>{' '}
+              <span className="text-gray-200">{f.value}</span>
+            </div>
+          ))}
+        </div>
+        {/* Class-Sections */}
+        {data.class_sections && data.class_sections.length > 0 && (
+          <div>
+            <div className="text-[10px] text-gray-400 font-medium mb-1 px-1">📚 Classes & Sections</div>
+            <div className="flex flex-wrap gap-1">
+              {data.class_sections.map((cs: string, i: number) => (
+                <span key={i} className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/20">{cs}</span>
+              ))}
+            </div>
+          </div>
+        )}
+        {/* Subjects */}
+        {data.subjects && data.subjects.length > 0 && (
+          <div>
+            <div className="text-[10px] text-gray-400 font-medium mb-1 px-1">📖 Subjects</div>
+            <div className="flex flex-wrap gap-1">
+              {data.subjects.map((subj: string, i: number) => (
+                <span key={i} className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/20">{subj}</span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  /** Staff list card (multiple matches) */
+  const renderStaffListCard = (data: any[], content: string) => {
+    if (!data || !Array.isArray(data)) return renderTextCard(content);
+    return (
+      <div className="space-y-2">
+        <div className="text-xs text-gray-400">🔍 Found <strong className="text-white">{data.length}</strong> staff members:</div>
+        <div className="space-y-1">
+          {data.map((s: any, i: number) => (
+            <div key={i} className="flex items-center gap-2 bg-white/5 rounded-lg px-2.5 py-1.5 text-[11px] border border-white/5">
+              <FaChalkboardTeacher className="text-teal-400 text-xs flex-shrink-0" />
+              <div className="flex-1 min-w-0">
+                <span className="text-white font-medium">{s.name}</span>
+                <span className="text-gray-500 ml-2">ID: {s.employee_id || 'N/A'}</span>
+                {s.department && <span className="text-gray-500 ml-2">• {s.department}</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="text-[10px] text-gray-500 italic">💡 Specify the exact employee ID or full name for detailed info.</div>
+      </div>
+    );
+  };
+
+  /** Staff attendance adaptive card */
+  const renderStaffAttendanceCard = (data: any, content: string) => {
+    if (!data || !data.staff_name) return renderTextCard(content);
+    const pctColor = data.percentage >= 75 ? 'text-green-400' : data.percentage >= 50 ? 'text-yellow-400' : 'text-red-400';
+    const pctBg = data.percentage >= 75 ? 'bg-green-500' : data.percentage >= 50 ? 'bg-yellow-500' : 'bg-red-500';
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center gap-2 bg-gradient-to-r from-teal-500/20 to-cyan-500/20 rounded-lg px-3 py-2">
+          <FaChalkboardTeacher className="text-teal-400 text-base" />
+          <div>
+            <div className="font-bold text-white text-sm">{data.staff_name}</div>
+            <div className="text-[10px] text-gray-400">{data.department} • Last {data.period_days} days</div>
+          </div>
+        </div>
+        {/* Progress bar */}
+        <div className="px-1">
+          <div className="flex justify-between text-[10px] mb-1">
+            <span className="text-gray-400">Attendance</span>
+            <span className={`font-bold ${pctColor}`}>{data.percentage}%</span>
+          </div>
+          <div className="w-full bg-white/10 rounded-full h-2">
+            <div className={`${pctBg} h-2 rounded-full transition-all`} style={{ width: `${Math.min(data.percentage, 100)}%` }} />
+          </div>
+        </div>
+        {/* Stats row */}
+        <div className="grid grid-cols-5 gap-1">
+          {[
+            { label: 'Working', value: data.working_days, color: 'text-blue-400' },
+            { label: 'Present', value: data.present, color: 'text-green-400' },
+            { label: 'Absent', value: data.absent, color: 'text-red-400' },
+            { label: 'Late', value: data.late, color: 'text-yellow-400' },
+            { label: 'Leave', value: data.leave, color: 'text-cyan-400' },
+          ].map((s, i) => (
+            <div key={i} className="bg-white/5 rounded-lg px-2 py-1.5 text-center">
+              <div className={`text-sm font-bold ${s.color}`}>{s.value}</div>
+              <div className="text-[9px] text-gray-500">{s.label}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
   /** Help menu card — two prominent options */
   const renderHelpMenuCard = () => {
     return (
@@ -413,6 +539,19 @@ const ChatWidget: React.FC = () => {
           <div className="text-left flex-1">
             <div className="text-sm font-semibold text-white group-hover:text-indigo-300 transition-colors">Student Details Help</div>
             <div className="text-[10px] text-gray-500">Search students, attendance, marks & fees</div>
+          </div>
+          <FiChevronDown className="text-gray-500 -rotate-90 text-xs" />
+        </button>
+        <button
+          onClick={() => handleSend('Staff Details Help')}
+          className="w-full flex items-center gap-3 bg-gradient-to-r from-teal-500/20 to-emerald-500/20 hover:from-teal-500/30 hover:to-emerald-500/30 border border-teal-500/20 hover:border-teal-500/40 rounded-xl px-4 py-3 transition-all duration-200 group"
+        >
+          <div className="w-9 h-9 rounded-lg bg-teal-500/20 flex items-center justify-center">
+            <FaChalkboardTeacher className="text-teal-400 text-sm" />
+          </div>
+          <div className="text-left flex-1">
+            <div className="text-sm font-semibold text-white group-hover:text-teal-300 transition-colors">Staff Details Help</div>
+            <div className="text-[10px] text-gray-500">Search staff, subjects, classes & attendance</div>
           </div>
           <FiChevronDown className="text-gray-500 -rotate-90 text-xs" />
         </button>
@@ -494,6 +633,21 @@ const ChatWidget: React.FC = () => {
     // Marks card
     if (tool_used === 'marks_details' && data && data.exams) {
       return renderMarksCard(data, content);
+    }
+
+    // Staff details card (single)
+    if (tool_used === 'staff_details' && data && !Array.isArray(data) && data.name) {
+      return renderStaffCard(data);
+    }
+
+    // Staff list card (multiple)
+    if (tool_used === 'staff_details' && data && Array.isArray(data)) {
+      return renderStaffListCard(data, content);
+    }
+
+    // Staff attendance card
+    if (tool_used === 'staff_attendance' && data && data.staff_name) {
+      return renderStaffAttendanceCard(data, content);
     }
 
     // Default: text card
@@ -636,7 +790,7 @@ const ChatWidget: React.FC = () => {
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder="Ask about students, attendance, marks, fees..."
+                  placeholder="Ask about students, staff, attendance, marks, fees..."
                   disabled={isLoading}
                   className="w-full bg-white/5 text-sm text-white placeholder-gray-500 rounded-xl pl-4 pr-10 py-2.5 border border-white/10 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/30 outline-none transition-all disabled:opacity-50"
                 />

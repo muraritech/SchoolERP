@@ -204,3 +204,33 @@ async def get_subject_class_sections(
     ).all()
     
     return {"class_section_ids": [m.class_section_id for m in mappings]}
+
+
+@router.post("/by-class-sections", summary="Get Subjects by Class Section IDs")
+async def get_subjects_by_class_sections(
+    data: SubjectClassSectionAssign,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get list of subjects that are assigned to any of the given class section IDs."""
+    if not data.class_section_ids:
+        return []
+    
+    # Get unique subject IDs linked to these class sections
+    mappings = db.query(SubjectClassSection).filter(
+        SubjectClassSection.class_section_id.in_(data.class_section_ids),
+        SubjectClassSection.is_active == True
+    ).all()
+    
+    subject_ids = list(set([m.subject_id for m in mappings]))
+    
+    # Get subjects
+    subjects = db.query(Subject).options(
+        joinedload(Subject.class_section_subjects).joinedload(SubjectClassSection.class_section).joinedload(ClassSection.class_name),
+        joinedload(Subject.class_section_subjects).joinedload(SubjectClassSection.class_section).joinedload(ClassSection.section)
+    ).filter(
+        Subject.id.in_(subject_ids),
+        Subject.is_active == True
+    ).order_by(Subject.name).all()
+    
+    return [get_subject_with_class_sections(s, db) for s in subjects]

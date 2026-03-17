@@ -6,6 +6,27 @@ export interface ExaminationScheduleClassSection {
   section_name: string;
 }
 
+export interface ExaminationScheduleSubject {
+  id: number;
+  subject_id: number;
+  subject_name: string;
+  subject_code: string;
+  exam_date: string;
+  start_time: string | null;
+  end_time: string | null;
+  max_marks: number;
+  display_order: number;
+}
+
+export interface ExaminationScheduleSubjectInput {
+  subject_id: number;
+  exam_date: string;
+  start_time?: string | null;
+  end_time?: string | null;
+  max_marks?: number;
+  display_order?: number;
+}
+
 export interface ExaminationSchedule {
   id: number;
   exam_type_id: number;
@@ -16,6 +37,7 @@ export interface ExaminationSchedule {
   to_date: string;
   is_active: boolean;
   class_sections: ExaminationScheduleClassSection[];
+  subjects: ExaminationScheduleSubject[];
   created_at: string;
   updated_at: string;
 }
@@ -26,6 +48,7 @@ export interface ExaminationScheduleCreate {
   from_date: string;
   to_date: string;
   class_section_ids: number[];
+  subjects?: ExaminationScheduleSubjectInput[];
 }
 
 export interface ExaminationScheduleUpdate {
@@ -34,6 +57,7 @@ export interface ExaminationScheduleUpdate {
   from_date?: string;
   to_date?: string;
   class_section_ids?: number[];
+  subjects?: ExaminationScheduleSubjectInput[];
   is_active?: boolean;
 }
 

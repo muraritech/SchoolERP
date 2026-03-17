@@ -667,6 +667,29 @@ class ExaminationScheduleClassSectionInfo(BaseModel):
     section_name: str
 
 
+class ExaminationScheduleSubjectInfo(BaseModel):
+    """Subject info for examination schedule response."""
+    id: int
+    subject_id: int
+    subject_name: str
+    subject_code: str
+    exam_date: date
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    max_marks: float = 100
+    display_order: int = 0
+
+
+class ExaminationScheduleSubjectInput(BaseModel):
+    """Subject input for creating/updating examination schedule."""
+    subject_id: int
+    exam_date: date
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    max_marks: float = 100
+    display_order: int = 0
+
+
 class ExaminationScheduleBase(BaseModel):
     """Base examination schedule schema."""
     exam_type_id: int
@@ -678,6 +701,7 @@ class ExaminationScheduleBase(BaseModel):
 class ExaminationScheduleCreate(ExaminationScheduleBase):
     """Examination schedule creation schema."""
     class_section_ids: List[int]
+    subjects: Optional[List[ExaminationScheduleSubjectInput]] = []
 
 
 class ExaminationScheduleUpdate(BaseModel):
@@ -687,6 +711,7 @@ class ExaminationScheduleUpdate(BaseModel):
     from_date: Optional[date] = None
     to_date: Optional[date] = None
     class_section_ids: Optional[List[int]] = None
+    subjects: Optional[List[ExaminationScheduleSubjectInput]] = None
     is_active: Optional[bool] = None
 
 
@@ -701,6 +726,7 @@ class ExaminationScheduleResponse(BaseModel):
     to_date: date
     is_active: bool
     class_sections: List[ExaminationScheduleClassSectionInfo] = []
+    subjects: List[ExaminationScheduleSubjectInfo] = []
     created_at: datetime
     updated_at: datetime
     
@@ -1243,6 +1269,109 @@ class PaymentGatewayConfigResponse(BaseModel):
     key_id_masked: str
     is_test_mode: bool
     is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# ==================== DEPARTMENT SCHEMAS ====================
+class DepartmentBase(BaseModel):
+    """Base department schema."""
+    name: str
+
+class DepartmentCreate(DepartmentBase):
+    """Department creation schema."""
+    pass
+
+class DepartmentUpdate(BaseModel):
+    """Department update schema."""
+    name: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class DepartmentResponse(DepartmentBase):
+    """Department response schema."""
+    id: int
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# ==================== STAFF SCHEMAS ====================
+class StaffBase(BaseModel):
+    """Base staff schema."""
+    first_name: str
+    last_name: Optional[str] = None
+    father_name: Optional[str] = None
+    gender: Optional[str] = None
+    date_of_birth: Optional[date] = None
+    mobile: Optional[str] = None
+    email: Optional[str] = None
+    aadhar_number: Optional[str] = None
+    address: Optional[str] = None
+    qualification: Optional[str] = None
+    designation: Optional[str] = None
+    department_id: Optional[int] = None
+    date_of_joining: Optional[date] = None
+    salary: Optional[float] = None
+    rfid: Optional[str] = None
+    employee_id: Optional[str] = None
+
+class StaffCreate(StaffBase):
+    """Staff creation schema."""
+    photo_data: Optional[str] = None
+    class_section_ids: Optional[List[int]] = None
+    subject_ids: Optional[List[int]] = None
+
+class StaffUpdate(BaseModel):
+    """Staff update schema."""
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    father_name: Optional[str] = None
+    gender: Optional[str] = None
+    date_of_birth: Optional[date] = None
+    mobile: Optional[str] = None
+    email: Optional[str] = None
+    aadhar_number: Optional[str] = None
+    address: Optional[str] = None
+    qualification: Optional[str] = None
+    designation: Optional[str] = None
+    department_id: Optional[int] = None
+    date_of_joining: Optional[date] = None
+    salary: Optional[float] = None
+    rfid: Optional[str] = None
+    employee_id: Optional[str] = None
+    photo_data: Optional[str] = None
+    is_active: Optional[bool] = None
+    class_section_ids: Optional[List[int]] = None
+    subject_ids: Optional[List[int]] = None
+
+class StaffClassSectionBrief(BaseModel):
+    """Brief class-section info for staff response."""
+    id: int
+    class_name: str
+    section_name: str
+
+class StaffSubjectBrief(BaseModel):
+    """Brief subject info for staff response."""
+    id: int
+    name: str
+    code: str
+
+class StaffResponse(StaffBase):
+    """Staff response schema."""
+    id: int
+    is_active: bool
+    department_name: Optional[str] = None
+    photo_data: Optional[str] = None
+    class_sections: List[StaffClassSectionBrief] = []
+    subjects: List[StaffSubjectBrief] = []
+    class_section_ids: List[int] = []
+    subject_ids: List[int] = []
     created_at: datetime
     updated_at: datetime
 

@@ -321,7 +321,7 @@ const DailyAttendance: React.FC = () => {
       {/* Header */}
       <div className="flex justify-between items-center">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Daily Attendance</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Manual Attendance</h1>
           <p className="text-gray-500">Track and manage student attendance</p>
         </div>
         <div className="flex gap-3 flex-wrap">
