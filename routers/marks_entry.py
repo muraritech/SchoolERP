@@ -54,13 +54,21 @@ async def get_marks_entry_grid(
     subjects = []
     
     # Find examination schedule for this exam type and class section
-    exam_schedule = db.query(ExaminationSchedule).join(
+    exam_schedule_query = db.query(ExaminationSchedule).join(
         ExaminationScheduleClassSection,
         ExaminationSchedule.id == ExaminationScheduleClassSection.examination_schedule_id
     ).filter(
         ExaminationSchedule.exam_type_id == exam_type_id,
         ExaminationScheduleClassSection.class_section_id == class_section_id,
         ExaminationSchedule.is_active == True
+    )
+    if academic_year_id:
+        exam_schedule_query = exam_schedule_query.filter(
+            ExaminationSchedule.academic_year_id == academic_year_id
+        )
+    exam_schedule = exam_schedule_query.order_by(
+        ExaminationSchedule.from_date.desc(),
+        ExaminationSchedule.created_at.desc()
     ).first()
     
     if exam_schedule:
