@@ -33,6 +33,7 @@ const DailyAttendance: React.FC = () => {
   const [selectedClass, setSelectedClass] = useState<string>('');
   const [selectedSection, setSelectedSection] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
+  const [searchText, setSearchText] = useState<string>('');
   
   // Available classes from class-sections API
   const [classOptions, setClassOptions] = useState<ClassOption[]>([]);
@@ -74,6 +75,7 @@ const DailyAttendance: React.FC = () => {
         class_name: selectedClass || undefined,
         section_name: selectedSection || undefined,
         status_filter: statusFilter || undefined,
+        search: searchText || undefined,
       });
       setAttendanceRecords(response.data);
       setError(null);
@@ -83,7 +85,7 @@ const DailyAttendance: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [selectedDate, selectedClass, selectedSection, statusFilter]);
+  }, [selectedDate, selectedClass, selectedSection, statusFilter, searchText]);
 
   const fetchClassSections = useCallback(async () => {
     try {
@@ -451,7 +453,7 @@ const DailyAttendance: React.FC = () => {
 
       {/* Filters */}
       <div className="bg-white rounded-lg shadow-sm p-4">
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-5 gap-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Date</label>
             <input
@@ -512,6 +514,21 @@ const DailyAttendance: React.FC = () => {
               <option value="absent">Absent</option>
               <option value="late">Late</option>
             </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Search Student</label>
+            <div className="relative">
+              <input
+                type="text"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Name, Admission #, RFID"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 pl-9"
+              />
+              <svg className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+            </div>
           </div>
         </div>
       </div>

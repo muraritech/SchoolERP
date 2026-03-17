@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query, BackgroundTasks
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func, and_, case
+from sqlalchemy import func, and_, or_, case
 from database import get_db
 from models import AttendanceLog, AttendanceDevice, Student, Class, User, SMSConfig, SMSLog, SMSTemplate
 from schemas import (
@@ -350,6 +350,7 @@ async def get_daily_attendance(
     class_name: Optional[str] = Query(None, description="Filter by class name"),
     section_name: Optional[str] = Query(None, description="Filter by section name"),
     status_filter: Optional[str] = Query(None, description="Filter by status (present, absent, late)"),
+    search: Optional[str] = Query(None, description="Search by student name, admission number or RFID"),
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(20, ge=1, le=100, description="Items per page"),
     current_user: User = Depends(get_current_user),
@@ -368,6 +369,17 @@ async def get_daily_attendance(
         students_query = students_query.join(Class).filter(Class.class_name == class_name)
         if section_name:
             students_query = students_query.filter(Class.section_name == section_name)
+    
+    if search:
+        search_term = f"%{search}%"
+        students_query = students_query.filter(
+            or_(
+                Student.first_name.ilike(search_term),
+                Student.surname.ilike(search_term),
+                Student.admission_number.ilike(search_term),
+                Student.rfid_id.ilike(search_term),
+            )
+        )
     
     # Get total count before pagination
     total_students = students_query.count()
@@ -1014,6 +1026,7 @@ async def get_weekly_attendance_summary(
     week_start_date: date = Query(..., description="Monday of the week"),
     class_name: Optional[str] = Query(None, description="Filter by class name"),
     section_name: Optional[str] = Query(None, description="Filter by section name"),
+    search: Optional[str] = Query(None, description="Search by student name, admission number or RFID"),
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(20, ge=1, le=100, description="Items per page"),
     current_user: User = Depends(get_current_user),
@@ -1035,6 +1048,17 @@ async def get_weekly_attendance_summary(
         students_query = students_query.join(Class).filter(Class.class_name == class_name)
         if section_name:
             students_query = students_query.filter(Class.section_name == section_name)
+    
+    if search:
+        search_term = f"%{search}%"
+        students_query = students_query.filter(
+            or_(
+                Student.first_name.ilike(search_term),
+                Student.surname.ilike(search_term),
+                Student.admission_number.ilike(search_term),
+                Student.rfid_id.ilike(search_term),
+            )
+        )
     
     # Get total count
     total_students = students_query.count()
@@ -1143,6 +1167,7 @@ async def get_monthly_attendance_summary(
     month: int = Query(..., description="Month (1-12)"),
     class_name: Optional[str] = Query(None, description="Filter by class name"),
     section_name: Optional[str] = Query(None, description="Filter by section name"),
+    search: Optional[str] = Query(None, description="Search by student name, admission number or RFID"),
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(20, ge=1, le=100, description="Items per page"),
     current_user: User = Depends(get_current_user),
@@ -1175,6 +1200,17 @@ async def get_monthly_attendance_summary(
         students_query = students_query.join(Class).filter(Class.class_name == class_name)
         if section_name:
             students_query = students_query.filter(Class.section_name == section_name)
+    
+    if search:
+        search_term = f"%{search}%"
+        students_query = students_query.filter(
+            or_(
+                Student.first_name.ilike(search_term),
+                Student.surname.ilike(search_term),
+                Student.admission_number.ilike(search_term),
+                Student.rfid_id.ilike(search_term),
+            )
+        )
     
     # Get total count
     total_students = students_query.count()
@@ -1275,6 +1311,7 @@ async def get_yearly_attendance_summary(
     year: int = Query(..., description="Academic year"),
     class_name: Optional[str] = Query(None, description="Filter by class name"),
     section_name: Optional[str] = Query(None, description="Filter by section name"),
+    search: Optional[str] = Query(None, description="Search by student name, admission number or RFID"),
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(20, ge=1, le=100, description="Items per page"),
     current_user: User = Depends(get_current_user),
@@ -1306,6 +1343,17 @@ async def get_yearly_attendance_summary(
         students_query = students_query.join(Class).filter(Class.class_name == class_name)
         if section_name:
             students_query = students_query.filter(Class.section_name == section_name)
+    
+    if search:
+        search_term = f"%{search}%"
+        students_query = students_query.filter(
+            or_(
+                Student.first_name.ilike(search_term),
+                Student.surname.ilike(search_term),
+                Student.admission_number.ilike(search_term),
+                Student.rfid_id.ilike(search_term),
+            )
+        )
     
     # Get total count
     total_students = students_query.count()
@@ -1403,6 +1451,7 @@ async def get_yearly_attendance_summary(
 async def get_overall_attendance_summary(
     class_name: Optional[str] = Query(None, description="Filter by class name"),
     section_name: Optional[str] = Query(None, description="Filter by section name"),
+    search: Optional[str] = Query(None, description="Search by student name, admission number or RFID"),
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(20, ge=1, le=100, description="Items per page"),
     current_user: User = Depends(get_current_user),
@@ -1418,6 +1467,17 @@ async def get_overall_attendance_summary(
         students_query = students_query.join(Class).filter(Class.class_name == class_name)
         if section_name:
             students_query = students_query.filter(Class.section_name == section_name)
+    
+    if search:
+        search_term = f"%{search}%"
+        students_query = students_query.filter(
+            or_(
+                Student.first_name.ilike(search_term),
+                Student.surname.ilike(search_term),
+                Student.admission_number.ilike(search_term),
+                Student.rfid_id.ilike(search_term),
+            )
+        )
     
     # Get total count
     total_students = students_query.count()

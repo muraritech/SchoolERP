@@ -136,6 +136,7 @@ export interface AttendanceFilters {
   class_name?: string;
   section_name?: string;
   status_filter?: string;
+  search?: string;
   page?: number;
   page_size?: number;
 }
@@ -263,11 +264,13 @@ const attendanceService = {
     className?: string,
     sectionName?: string,
     page: number = 1,
-    pageSize: number = 20
+    pageSize: number = 20,
+    search?: string
   ): Promise<PaginatedResponse<WeeklyAttendanceSummary>> => {
     const params: Record<string, any> = { week_start_date: weekStartDate, page, page_size: pageSize };
     if (className) params.class_name = className;
     if (sectionName) params.section_name = sectionName;
+    if (search) params.search = search;
     const response = await api.get('/attendance/summary/weekly', { params });
     return response.data;
   },
@@ -279,11 +282,13 @@ const attendanceService = {
     className?: string,
     sectionName?: string,
     page: number = 1,
-    pageSize: number = 20
+    pageSize: number = 20,
+    search?: string
   ): Promise<PaginatedResponse<MonthlyAttendanceSummary>> => {
     const params: Record<string, any> = { year, month, page, page_size: pageSize };
     if (className) params.class_name = className;
     if (sectionName) params.section_name = sectionName;
+    if (search) params.search = search;
     const response = await api.get('/attendance/summary/monthly', { params });
     return response.data;
   },
@@ -294,11 +299,13 @@ const attendanceService = {
     className?: string,
     sectionName?: string,
     page: number = 1,
-    pageSize: number = 20
+    pageSize: number = 20,
+    search?: string
   ): Promise<PaginatedResponse<YearlyAttendanceSummary>> => {
     const params: Record<string, any> = { year, page, page_size: pageSize };
     if (className) params.class_name = className;
     if (sectionName) params.section_name = sectionName;
+    if (search) params.search = search;
     const response = await api.get('/attendance/summary/yearly', { params });
     return response.data;
   },
@@ -308,11 +315,13 @@ const attendanceService = {
     className?: string,
     sectionName?: string,
     page: number = 1,
-    pageSize: number = 20
+    pageSize: number = 20,
+    search?: string
   ): Promise<PaginatedResponse<OverallAttendanceSummary>> => {
     const params: Record<string, any> = { page, page_size: pageSize };
     if (className) params.class_name = className;
     if (sectionName) params.section_name = sectionName;
+    if (search) params.search = search;
     const response = await api.get('/attendance/summary/overall', { params });
     return response.data;
   },

@@ -40,6 +40,7 @@ const AttendanceSummary = () => {
   });
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedSection, setSelectedSection] = useState('');
+  const [searchText, setSearchText] = useState('');
   const [classes, setClasses] = useState<ClassOption[]>([]);
   const [uniqueClasses, setUniqueClasses] = useState<string[]>([]);
   const [filteredSections, setFilteredSections] = useState<string[]>([]);
@@ -97,12 +98,12 @@ const AttendanceSummary = () => {
   // Reset page when view or filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection]);
+  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection, searchText]);
 
   // Load data when view, filters, or page change
   useEffect(() => {
     loadData();
-  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection, currentPage]);
+  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection, searchText, currentPage]);
 
   const loadClasses = async () => {
     try {
@@ -126,6 +127,7 @@ const AttendanceSummary = () => {
             attendance_date: selectedDate,
             class_name: selectedClass || undefined,
             section_name: selectedSection || undefined,
+            search: searchText || undefined,
             page: currentPage,
             page_size: pageSize
           });
@@ -140,7 +142,8 @@ const AttendanceSummary = () => {
             selectedClass || undefined,
             selectedSection || undefined,
             currentPage,
-            pageSize
+            pageSize,
+            searchText || undefined
           );
           setWeeklyData(weekly.data);
           setTotalPages(weekly.total_pages);
@@ -154,7 +157,8 @@ const AttendanceSummary = () => {
             selectedClass || undefined,
             selectedSection || undefined,
             currentPage,
-            pageSize
+            pageSize,
+            searchText || undefined
           );
           setMonthlyData(monthly.data);
           setTotalPages(monthly.total_pages);
@@ -167,7 +171,8 @@ const AttendanceSummary = () => {
             selectedClass || undefined,
             selectedSection || undefined,
             currentPage,
-            pageSize
+            pageSize,
+            searchText || undefined
           );
           setYearlyData(yearly.data);
           setTotalPages(yearly.total_pages);
@@ -179,7 +184,8 @@ const AttendanceSummary = () => {
             selectedClass || undefined,
             selectedSection || undefined,
             currentPage,
-            pageSize
+            pageSize,
+            searchText || undefined
           );
           setOverallData(overall.data);
           setTotalPages(overall.total_pages);
@@ -322,7 +328,7 @@ const AttendanceSummary = () => {
 
       {/* View Type Selector & Filters */}
       <div className="bg-white rounded-xl shadow-sm p-5 mb-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-7 gap-4">
           {/* View Type Dropdown */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">Attendance Type</label>
@@ -415,6 +421,25 @@ const AttendanceSummary = () => {
               <option value="">All Sections</option>
               {filteredSections.map(s => <option key={s} value={s}>{s}</option>)}
             </select>
+          </div>
+
+          {/* Student Search */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Search Student</label>
+            <div className="relative">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                <svg className="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+              </div>
+              <input
+                type="text"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Name, Adm No, RFID..."
+                className="w-full pl-9 pr-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 shadow-sm"
+              />
+            </div>
           </div>
 
           {/* Refresh Button */}
