@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import or_
 from database import get_db
 from models import SMSConfig, SMSLog, SMSTemplate, Student, User
 from schemas import (
@@ -489,7 +490,7 @@ async def list_sms_logs(
     query = db.query(SMSLog).options(
         joinedload(SMSLog.config),
         joinedload(SMSLog.student)
-    ).filter(~SMSLog.message_type.ilike("whatsapp_%"))
+    ).filter(or_(SMSLog.message_type.is_(None), ~SMSLog.message_type.ilike("whatsapp_%")))
     
     if status_filter:
         query = query.filter(SMSLog.status == status_filter)
