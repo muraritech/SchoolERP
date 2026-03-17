@@ -1,0 +1,209 @@
+"""
+ZKTeco ADMS Push Protocol Receiver
+====================================
+Implements the ``/iclock/cdata`` and ``/iclock/getrequest`` endpoints that
+ZKTeco devices use to push attendance data.
+
+Protocol overview:
+1. Device sends GET  /iclock/cdata?SN=xxx  -> server returns config or "OK"
+2. Device sends POST /iclock/cdata?SN=xxx&table=ATTLOG&Stamp=xxx -> attendance rows
+3. Device sends GET  /iclock/getrequest?SN=xxx -> server returns pending commands
+
+Configure your ZKTeco device to push to:
+    http://<your-server>:8000/iclock/cdata
+"""
+import logging
+from datetime import datetime
+from typing import Optional
+from fastapi import APIRouter, Request, Query
+from services.device_listener import device_listener_manager, process_rfid_scan
+from database import SessionLocal
+from models import AttendanceDevice
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(tags=["ZKTeco Push Receiver"])
+
+
+def _resolve_device(serial_number: str) -> Optional[int]:
+    """
+    Look up a device by serial number.  First check the in-memory registry,
+    then fall back to the database.  Auto-registers in memory on DB hit.
+    """
+    device_id = device_listener_manager.get_push_device_id(serial_number)
+    if device_id is not None:
+        return device_id
+
+    # Fallback: look up in DB
+    db = SessionLocal()
+    try:
+        device = (
+            db.query(AttendanceDevice)
+            .filter(AttendanceDevice.serial_number == serial_number,
+                    AttendanceDevice.is_active == True)
+            .first()
+        )
+        if device:
+            device_listener_manager.register_push_device(serial_number, device.id)
+            # Update status
+            device.status = "connected"
+            device.last_heartbeat_at = datetime.utcnow()
+            device.last_connected_at = datetime.utcnow()
+            db.commit()
+            return device.id
+    except Exception:
+        db.rollback()
+        logger.exception(f"[Push] DB lookup failed for SN={serial_number}")
+    finally:
+        db.close()
+
+    return None
+
+
+@router.get("/iclock/cdata")
+async def iclock_cdata_get(
+    SN: str = Query(default="", alias="SN"),
+    options: str = Query(default="", alias="options"),
+    pushver: str = Query(default="", alias="pushver"),
+    language: str = Query(default="", alias="language"),
+):
+    """
+    ZKTeco device handshake / registration.
+    Device sends this on boot to register with the server.
+    """
+    if not SN:
+        return "UNKNOWN Device"
+
+    device_id = _resolve_device(SN)
+    if device_id is None:
+        logger.warning(f"[Push] Unknown device SN={SN} (not in our DB)")
+        # Still accept it -- log for diagnostics
+        return "OK"
+
+    logger.info(f"[Push] Device handshake: SN={SN}, device_id={device_id}, pushver={pushver}")
+
+    # Return server configuration for the device
+    # The device expects key=value pairs separated by \n
+    config_lines = [
+        "GET OPTION FROM: " + SN,
+        "ATTLOGStamp=0",
+        "OPERLOGStamp=0",
+        "ATTPHOTOStamp=0",
+        "ErrorDelay=60",
+        "Delay=5",
+        "TransTimes=00:00;23:59",
+        "TransInterval=1",
+        "TransFlag=TransData AttLog\tOpLog",
+        "ServerVer=2.4.1",
+        "PushProtVer=2.4.1",
+    ]
+    return "\n".join(config_lines)
+
+
+@router.post("/iclock/cdata")
+async def iclock_cdata_post(
+    request: Request,
+    SN: str = Query(default="", alias="SN"),
+    table: str = Query(default="", alias="table"),
+    Stamp: str = Query(default="", alias="Stamp"),
+):
+    """
+    Receive attendance data pushed from a ZKTeco device.
+    The device POSTs rows of attendance transactions.
+
+    Body format (one record per line, tab-separated):
+        <card_no>\t<timestamp>\t<verify_type>\t<in_out_mode>\t<work_code>
+    """
+    body = await request.body()
+    body_text = body.decode("utf-8", errors="ignore").strip()
+
+    device_id = _resolve_device(SN)
+    logger.info(
+        f"[Push] POST cdata: SN={SN}, table={table}, device_id={device_id}, "
+        f"body_len={len(body_text)}"
+    )
+
+    if table.upper() == "ATTLOG" and body_text:
+        processed = 0
+        for line in body_text.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            # Parse ATTLOG format:  card_no \t datetime \t verify \t inout \t workcode
+            parts = line.split("\t")
+            if len(parts) >= 2:
+                card_no = parts[0].strip()
+                timestamp_str = parts[1].strip()
+
+                # Parse timestamp
+                scan_time = None
+                for fmt in ("%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S",
+                            "%d-%m-%Y %H:%M:%S", "%m/%d/%Y %H:%M:%S"):
+                    try:
+                        scan_time = datetime.strptime(timestamp_str, fmt)
+                        break
+                    except ValueError:
+                        continue
+
+                if scan_time is None:
+                    scan_time = datetime.now()
+                    logger.warning(
+                        f"[Push] Could not parse timestamp '{timestamp_str}', "
+                        f"using current time"
+                    )
+
+                result = process_rfid_scan(card_no, device_id, scan_time)
+                logger.info(f"[Push] Processed: card={card_no}, result={result}")
+                processed += 1
+            else:
+                logger.warning(f"[Push] Unparseable ATTLOG line: {line}")
+
+        logger.info(f"[Push] Processed {processed} transaction(s) from SN={SN}")
+    elif table.upper() == "OPERLOG":
+        logger.info(f"[Push] OPERLOG from SN={SN}: {body_text[:200]}")
+    else:
+        logger.info(f"[Push] Unknown table '{table}' from SN={SN}: {body_text[:200]}")
+
+    return "OK"
+
+
+@router.get("/iclock/getrequest")
+async def iclock_getrequest(
+    SN: str = Query(default="", alias="SN"),
+):
+    """
+    ZKTeco device polls this endpoint for pending commands.
+    Returning empty or 'OK' means no commands.
+    """
+    if not SN:
+        return "UNKNOWN Device"
+
+    device_id = _resolve_device(SN)
+    if device_id is not None:
+        # Update heartbeat on every poll
+        db = SessionLocal()
+        try:
+            device = (
+                db.query(AttendanceDevice)
+                .filter(AttendanceDevice.id == device_id)
+                .first()
+            )
+            if device:
+                device.status = "connected"
+                device.last_heartbeat_at = datetime.utcnow()
+                db.commit()
+        except Exception:
+            db.rollback()
+        finally:
+            db.close()
+
+    # Return OK (no pending commands)
+    return "OK"
+
+
+@router.get("/iclock/devicecmd")
+async def iclock_devicecmd(
+    SN: str = Query(default="", alias="SN"),
+):
+    """Device command endpoint -- returns OK for now."""
+    return "OK"
