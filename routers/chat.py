@@ -1107,8 +1107,8 @@ def tool_help_menu() -> ChatResponse:
             "## 🆘 How can I help you?\n\n"
             "Please choose one of the options below:\n\n"
             "**🎓 Student Details Help** — Learn how to find student information, attendance, marks, and fees\n\n"
-            "**�‍🏫 Staff Details Help** — Look up staff details, subjects, classes, and attendance\n\n"
-            "**�🛠️ Technical Help** — Report a bug, request a feature, or raise a support ticket to the development team"
+            "**👨‍🏫 Staff Details Help** — Look up staff details, subjects, classes, and attendance\n\n"
+            "**🛠️ Technical Help** — Report a bug, request a feature, or raise a support ticket to the development team"
         ),
         tool_used="help_menu",
         data={"card_type": "help_menu"},
