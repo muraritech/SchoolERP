@@ -667,6 +667,29 @@ class ExaminationScheduleClassSectionInfo(BaseModel):
     section_name: str
 
 
+class ExaminationScheduleSubjectInfo(BaseModel):
+    """Subject info for examination schedule response."""
+    id: int
+    subject_id: int
+    subject_name: str
+    subject_code: str
+    exam_date: date
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    max_marks: float = 100
+    display_order: int = 0
+
+
+class ExaminationScheduleSubjectInput(BaseModel):
+    """Subject input for creating/updating examination schedule."""
+    subject_id: int
+    exam_date: date
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    max_marks: float = 100
+    display_order: int = 0
+
+
 class ExaminationScheduleBase(BaseModel):
     """Base examination schedule schema."""
     exam_type_id: int
@@ -678,6 +701,7 @@ class ExaminationScheduleBase(BaseModel):
 class ExaminationScheduleCreate(ExaminationScheduleBase):
     """Examination schedule creation schema."""
     class_section_ids: List[int]
+    subjects: Optional[List[ExaminationScheduleSubjectInput]] = []
 
 
 class ExaminationScheduleUpdate(BaseModel):
@@ -687,6 +711,7 @@ class ExaminationScheduleUpdate(BaseModel):
     from_date: Optional[date] = None
     to_date: Optional[date] = None
     class_section_ids: Optional[List[int]] = None
+    subjects: Optional[List[ExaminationScheduleSubjectInput]] = None
     is_active: Optional[bool] = None
 
 
@@ -701,6 +726,7 @@ class ExaminationScheduleResponse(BaseModel):
     to_date: date
     is_active: bool
     class_sections: List[ExaminationScheduleClassSectionInfo] = []
+    subjects: List[ExaminationScheduleSubjectInfo] = []
     created_at: datetime
     updated_at: datetime
     

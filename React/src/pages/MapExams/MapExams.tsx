@@ -1,12 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import examinationScheduleService, { ExaminationSchedule, ExaminationScheduleCreate } from '../../services/examinationScheduleService';
+import examinationScheduleService, { ExaminationSchedule, ExaminationScheduleCreate, ExaminationScheduleSubjectInput } from '../../services/examinationScheduleService';
 import examTypeService, { ExamType } from '../../services/examTypeService';
 import academicYearService, { AcademicYear } from '../../services/academicYearService';
 import classSectionService, { ClassSection } from '../../services/classSectionService';
+import subjectService, { Subject } from '../../services/subjectService';
 
 interface ClassGroup {
   class_name: string;
   sections: { id: number; section_name: string }[];
+}
+
+interface SubjectScheduleEntry {
+  subject_id: number;
+  subject_name: string;
+  subject_code: string;
+  exam_date: string;
+  start_time: string;
+  end_time: string;
+  max_marks: number;
+  display_order: number;
 }
 
 const MapExams: React.FC = () => {
@@ -34,6 +46,11 @@ const MapExams: React.FC = () => {
   const [toDate, setToDate] = useState('');
   const [selectedClassSections, setSelectedClassSections] = useState<number[]>([]);
 
+  // Subject scheduling state
+  const [availableSubjects, setAvailableSubjects] = useState<Subject[]>([]);
+  const [subjectSchedules, setSubjectSchedules] = useState<SubjectScheduleEntry[]>([]);
+  const [loadingSubjects, setLoadingSubjects] = useState(false);
+
   // Filtered exam types based on selected academic year
   const [filteredExamTypes, setFilteredExamTypes] = useState<ExamType[]>([]);
 
@@ -56,6 +73,34 @@ const MapExams: React.FC = () => {
       setFilteredExamTypes(examTypes);
     }
   }, [selectedAcademicYearId, examTypes]);
+
+  // Function to fetch subjects for given class section IDs
+  const fetchSubjectsForClassSections = async (classSectionIds: number[]) => {
+    if (classSectionIds.length === 0) {
+      setAvailableSubjects([]);
+      return;
+    }
+    
+    try {
+      setLoadingSubjects(true);
+      const subjects = await subjectService.getSubjectsByClassSections(classSectionIds);
+      setAvailableSubjects(subjects);
+    } catch (err) {
+      console.error('Failed to fetch subjects:', err);
+      setAvailableSubjects([]);
+    } finally {
+      setLoadingSubjects(false);
+    }
+  };
+
+  // Fetch subjects when class sections change or modal opens
+  useEffect(() => {
+    if (showModal && selectedClassSections.length > 0) {
+      fetchSubjectsForClassSections(selectedClassSections);
+    } else if (!showModal) {
+      setAvailableSubjects([]);
+    }
+  }, [selectedClassSections, showModal]);
 
   const fetchInitialData = async () => {
     try {
@@ -166,16 +211,38 @@ const MapExams: React.FC = () => {
       return;
     }
 
+    // Validate subject schedules have exam dates if subjects are added
+    if (subjectSchedules.length > 0) {
+      const invalidSubjects = subjectSchedules.filter(s => !s.exam_date);
+      if (invalidSubjects.length > 0) {
+        setError('Please set exam date for all subjects');
+        return;
+      }
+    }
+
     try {
       setSaving(true);
       setError('');
+
+      // Convert subject schedules to API format - only include subjects with valid exam dates
+      const subjectsData: ExaminationScheduleSubjectInput[] = subjectSchedules
+        .filter(s => s.exam_date) // Only include subjects with exam dates
+        .map(s => ({
+          subject_id: s.subject_id,
+          exam_date: s.exam_date,
+          start_time: s.start_time || null,
+          end_time: s.end_time || null,
+          max_marks: s.max_marks,
+          display_order: s.display_order
+        }));
 
       const data: ExaminationScheduleCreate = {
         exam_type_id: selectedExamTypeId,
         academic_year_id: selectedAcademicYearId,
         from_date: fromDate,
         to_date: toDate,
-        class_section_ids: selectedClassSections
+        class_section_ids: selectedClassSections,
+        subjects: subjectsData
       };
 
       if (editingSchedule) {
@@ -207,6 +274,25 @@ const MapExams: React.FC = () => {
     const csIds = schedule.class_sections.map(cs => cs.id);
     setSelectedClassSections(csIds);
     
+    // Load subject schedules
+    if (schedule.subjects && schedule.subjects.length > 0) {
+      const subjectEntries: SubjectScheduleEntry[] = schedule.subjects.map(s => ({
+        subject_id: s.subject_id,
+        subject_name: s.subject_name,
+        subject_code: s.subject_code,
+        exam_date: s.exam_date,
+        start_time: s.start_time || '',
+        end_time: s.end_time || '',
+        max_marks: s.max_marks,
+        display_order: s.display_order || 0
+      }));
+      // Sort by display_order
+      subjectEntries.sort((a, b) => a.display_order - b.display_order);
+      setSubjectSchedules(subjectEntries);
+    } else {
+      setSubjectSchedules([]);
+    }
+    
     setShowModal(true);
   };
 
@@ -235,7 +321,43 @@ const MapExams: React.FC = () => {
     setFromDate('');
     setToDate('');
     setSelectedClassSections([]);
+    setSubjectSchedules([]);
+    setAvailableSubjects([]);
     setError('');
+  };
+
+  // Subject scheduling functions
+  const addSubjectSchedule = (subject: Subject) => {
+    // Check if already added
+    if (subjectSchedules.some(s => s.subject_id === subject.id)) {
+      return;
+    }
+    
+    // Auto-assign next sequence number
+    const nextOrder = subjectSchedules.length > 0 
+      ? Math.max(...subjectSchedules.map(s => s.display_order)) + 1 
+      : 1;
+    
+    setSubjectSchedules(prev => [...prev, {
+      subject_id: subject.id,
+      subject_name: subject.name,
+      subject_code: subject.code,
+      exam_date: fromDate || '',
+      start_time: '',
+      end_time: '',
+      max_marks: 100,
+      display_order: nextOrder
+    }]);
+  };
+
+  const removeSubjectSchedule = (subjectId: number) => {
+    setSubjectSchedules(prev => prev.filter(s => s.subject_id !== subjectId));
+  };
+
+  const updateSubjectSchedule = (subjectId: number, field: keyof SubjectScheduleEntry, value: string | number) => {
+    setSubjectSchedules(prev => prev.map(s => 
+      s.subject_id === subjectId ? { ...s, [field]: value } : s
+    ));
   };
 
   const formatDate = (dateString: string) => {
@@ -273,6 +395,23 @@ const MapExams: React.FC = () => {
         <span className="text-orange-500">{sections.join(' ')}</span>
       </div>
     ));
+  };
+
+  const formatSubjects = (schedule: ExaminationSchedule): React.ReactNode => {
+    if (!schedule.subjects || schedule.subjects.length === 0) {
+      return <span className="text-gray-400">-</span>;
+    }
+    
+    return (
+      <div className="space-y-1">
+        {schedule.subjects.map((subject, idx) => (
+          <div key={idx} className="text-xs">
+            <span className="font-medium text-indigo-600">{subject.subject_name}</span>
+            <span className="text-gray-500 ml-1">({formatDate(subject.exam_date)})</span>
+          </div>
+        ))}
+      </div>
+    );
   };
 
   const filteredSchedules = schedules.filter(
@@ -362,6 +501,7 @@ const MapExams: React.FC = () => {
               <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Sr.No</th>
               <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Exam Name</th>
               <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Classes & Sections</th>
+              <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Subjects</th>
               <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">From Date</th>
               <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">To Date</th>
               <th className="px-4 py-3 text-left text-sm font-medium text-gray-700">Created Date</th>
@@ -371,7 +511,7 @@ const MapExams: React.FC = () => {
           <tbody>
             {filteredSchedules.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-gray-500">
+                <td colSpan={8} className="px-4 py-8 text-center text-gray-500">
                   No examination schedules found. Click "ADD Examination" to create one.
                 </td>
               </tr>
@@ -389,6 +529,9 @@ const MapExams: React.FC = () => {
                   </td>
                   <td className="px-4 py-3 text-sm">
                     {formatClassSections(schedule)}
+                  </td>
+                  <td className="px-4 py-3 text-sm">
+                    {formatSubjects(schedule)}
                   </td>
                   <td className="px-4 py-3 text-sm text-gray-700">
                     {formatDate(schedule.from_date)}
@@ -483,11 +626,11 @@ const MapExams: React.FC = () => {
         <div className="fixed inset-0 z-50 overflow-y-auto">
           <div className="flex items-start justify-center min-h-screen pt-4 px-4 pb-20">
             <div className="fixed inset-0 bg-gray-500 bg-opacity-75" onClick={() => setShowModal(false)}></div>
-            <div className="relative bg-white rounded-lg shadow-xl w-full max-w-2xl mx-auto mt-10 z-10">
+            <div className="relative bg-white rounded-lg shadow-xl w-full max-w-4xl mx-auto mt-10 z-10">
               {/* Modal Header */}
               <div className="bg-gray-100 px-6 py-4 rounded-t-lg border-b border-gray-200">
                 <h3 className="text-lg font-normal text-gray-700 tracking-wide">
-                  ADD EXAMINATION SETUP
+                  {editingSchedule ? 'EDIT EXAMINATION SETUP' : 'ADD EXAMINATION SETUP'}
                 </h3>
               </div>
               <div className="h-0.5 bg-teal-500"></div>
@@ -610,6 +753,155 @@ const MapExams: React.FC = () => {
                         <p className="text-gray-500 text-sm">No classes available. Please add classes first.</p>
                       )}
                     </div>
+                  </div>
+
+                  {/* Subject Scheduling Section - Always show after class selection section */}
+                  <div className="mb-4">
+                    <div className="flex justify-between items-center mb-2">
+                      <label className="block text-sm text-gray-600">
+                        Subject Schedule
+                      </label>
+                      {loadingSubjects && (
+                        <span className="text-xs text-gray-500">Loading subjects...</span>
+                      )}
+                    </div>
+                    
+                    {selectedClassSections.length === 0 ? (
+                      <p className="text-gray-500 text-sm text-center py-4 bg-gray-50 rounded border border-gray-200">
+                        Please select at least one class section above to add subjects.
+                      </p>
+                    ) : (
+                      <>
+                        {/* Add Subject Dropdown */}
+                        <div className="mb-3">
+                          <select
+                            value=""
+                            onChange={(e) => {
+                              const subjectId = parseInt(e.target.value);
+                              const subject = availableSubjects.find(s => s.id === subjectId);
+                              if (subject) {
+                                addSubjectSchedule(subject);
+                              }
+                            }}
+                            className="w-full px-3 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none bg-white"
+                            disabled={loadingSubjects || availableSubjects.length === 0}
+                          >
+                            <option value="">-- Add Subject --</option>
+                            {availableSubjects
+                              .filter(s => !subjectSchedules.some(ss => ss.subject_id === s.id))
+                              .map(subject => (
+                                <option key={subject.id} value={subject.id}>
+                                  {subject.name} ({subject.code})
+                                </option>
+                              ))
+                            }
+                          </select>
+                        </div>
+
+                        {/* Subject Schedule Table */}
+                        {subjectSchedules.length > 0 && (
+                          <div className="border border-gray-200 rounded overflow-hidden">
+                            <table className="min-w-full divide-y divide-gray-200">
+                              <thead className="bg-gray-50">
+                                <tr>
+                                  <th className="px-2 py-2 text-left text-xs font-medium text-gray-500 uppercase w-16">Seq</th>
+                                  <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Subject</th>
+                                  <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Exam Date</th>
+                                  <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Start Time</th>
+                                  <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">End Time</th>
+                                  <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Max Marks</th>
+                                  <th className="px-3 py-2 text-center text-xs font-medium text-gray-500 uppercase">Action</th>
+                                </tr>
+                              </thead>
+                              <tbody className="bg-white divide-y divide-gray-200">
+                                {[...subjectSchedules].sort((a, b) => a.display_order - b.display_order).map((schedule) => (
+                                  <tr key={schedule.subject_id}>
+                                    <td className="px-2 py-2">
+                                      <input
+                                        type="number"
+                                        value={schedule.display_order}
+                                        min={1}
+                                        onChange={(e) => updateSubjectSchedule(schedule.subject_id, 'display_order', parseInt(e.target.value) || 1)}
+                                        className="w-14 px-2 py-1 text-sm text-center border border-gray-300 rounded focus:ring-1 focus:ring-indigo-500 focus:border-transparent outline-none"
+                                      />
+                                    </td>
+                                    <td className="px-3 py-2 text-sm">
+                                      <span className="font-medium text-gray-900">{schedule.subject_name}</span>
+                                      <span className="text-gray-500 ml-1">({schedule.subject_code})</span>
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      <input
+                                        type="date"
+                                        value={schedule.exam_date}
+                                        min={fromDate}
+                                        max={toDate}
+                                        onChange={(e) => updateSubjectSchedule(schedule.subject_id, 'exam_date', e.target.value)}
+                                        className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-indigo-500 focus:border-transparent outline-none"
+                                      />
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      <input
+                                        type="time"
+                                        value={schedule.start_time}
+                                        onChange={(e) => updateSubjectSchedule(schedule.subject_id, 'start_time', e.target.value)}
+                                        className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-indigo-500 focus:border-transparent outline-none"
+                                      />
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      <input
+                                        type="time"
+                                        value={schedule.end_time}
+                                        onChange={(e) => updateSubjectSchedule(schedule.subject_id, 'end_time', e.target.value)}
+                                        className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-indigo-500 focus:border-transparent outline-none"
+                                      />
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      <input
+                                        type="number"
+                                        value={schedule.max_marks}
+                                        min={0}
+                                        onChange={(e) => updateSubjectSchedule(schedule.subject_id, 'max_marks', parseInt(e.target.value) || 0)}
+                                        className="w-20 px-2 py-1 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-indigo-500 focus:border-transparent outline-none"
+                                      />
+                                    </td>
+                                    <td className="px-3 py-2 text-center">
+                                      <button
+                                        type="button"
+                                        onClick={() => removeSubjectSchedule(schedule.subject_id)}
+                                        className="text-red-500 hover:text-red-700"
+                                        title="Remove"
+                                      >
+                                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                        </svg>
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+
+                        {subjectSchedules.length === 0 && availableSubjects.length > 0 && !loadingSubjects && (
+                          <p className="text-gray-500 text-sm text-center py-4 bg-gray-50 rounded border border-gray-200">
+                            No subjects added. Select a subject from the dropdown above.
+                          </p>
+                        )}
+
+                        {availableSubjects.length === 0 && !loadingSubjects && (
+                          <p className="text-gray-500 text-sm text-center py-4 bg-gray-50 rounded border border-gray-200">
+                            No subjects mapped to the selected classes. Please map subjects to classes first.
+                          </p>
+                        )}
+
+                        {loadingSubjects && (
+                          <p className="text-gray-500 text-sm text-center py-4 bg-gray-50 rounded border border-gray-200">
+                            Loading available subjects...
+                          </p>
+                        )}
+                      </>
+                    )}
                   </div>
                 </div>
 

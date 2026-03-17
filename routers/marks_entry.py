@@ -5,7 +5,8 @@ from typing import List, Optional
 from database import get_db
 from models import (
     StudentExamMark, Student, Subject, ExamType, AcademicYear, 
-    ClassSection, ClassName, Section, SubjectClassSection, Class
+    ClassSection, ClassName, Section, SubjectClassSection, Class,
+    ExaminationSchedule, ExaminationScheduleClassSection, ExaminationScheduleSubject
 )
 from schemas import (
     MarksEntryRequest, MarksEntryGridResponse, SubjectColumnInfo, 
@@ -49,23 +50,53 @@ async def get_marks_entry_grid(
         if academic_year:
             academic_year_name = academic_year.name
     
-    # Get subjects mapped to this class section
-    subject_mappings = db.query(SubjectClassSection).options(
-        joinedload(SubjectClassSection.subject)
-    ).filter(
-        SubjectClassSection.class_section_id == class_section_id,
-        SubjectClassSection.is_active == True
-    ).all()
-    
+    # Get subjects - first check if there's an examination schedule with subjects defined
     subjects = []
-    for mapping in subject_mappings:
-        if mapping.subject and mapping.subject.is_active:
-            subjects.append(SubjectColumnInfo(
-                subject_id=mapping.subject.id,
-                subject_name=mapping.subject.name,
-                max_marks=50,
-                min_marks=18
-            ))
+    
+    # Find examination schedule for this exam type and class section
+    exam_schedule = db.query(ExaminationSchedule).join(
+        ExaminationScheduleClassSection,
+        ExaminationSchedule.id == ExaminationScheduleClassSection.examination_schedule_id
+    ).filter(
+        ExaminationSchedule.exam_type_id == exam_type_id,
+        ExaminationScheduleClassSection.class_section_id == class_section_id,
+        ExaminationSchedule.is_active == True
+    ).first()
+    
+    if exam_schedule:
+        # Get subjects from examination schedule, ordered by display_order
+        schedule_subjects = db.query(ExaminationScheduleSubject).options(
+            joinedload(ExaminationScheduleSubject.subject)
+        ).filter(
+            ExaminationScheduleSubject.examination_schedule_id == exam_schedule.id
+        ).order_by(ExaminationScheduleSubject.display_order).all()
+        
+        for ess in schedule_subjects:
+            if ess.subject and ess.subject.is_active:
+                subjects.append(SubjectColumnInfo(
+                    subject_id=ess.subject.id,
+                    subject_name=ess.subject.name,
+                    max_marks=ess.max_marks,
+                    min_marks=18
+                ))
+    
+    # If no subjects from schedule, fall back to class section subject mappings
+    if not subjects:
+        subject_mappings = db.query(SubjectClassSection).options(
+            joinedload(SubjectClassSection.subject)
+        ).filter(
+            SubjectClassSection.class_section_id == class_section_id,
+            SubjectClassSection.is_active == True
+        ).all()
+        
+        for mapping in subject_mappings:
+            if mapping.subject and mapping.subject.is_active:
+                subjects.append(SubjectColumnInfo(
+                    subject_id=mapping.subject.id,
+                    subject_name=mapping.subject.name,
+                    max_marks=50,
+                    min_marks=18
+                ))
     
     # Get students in this class section
     # Match by class_name and section_name from Class table

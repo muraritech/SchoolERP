@@ -154,7 +154,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       path: '', label: 'Attendance', icon: FiCheckSquare,
       roles: ['super_admin', 'admin', 'teacher'],
       subItems: [
-        { path: '/attendance/daily', label: 'Daily Attendance', icon: FaClipboardCheck, roles: ['super_admin', 'admin', 'teacher'] },
+        { path: '/attendance/daily', label: 'Manual Attendance', icon: FaClipboardCheck, roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/attendance/summary', label: 'Attendance Summary', icon: FaPoll, roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/attendance/devices', label: 'Devices', icon: FaMobileAlt, roles: ['super_admin', 'admin'] },
       ]

@@ -310,6 +310,7 @@ class ExaminationSchedule(Base):
     exam_type = relationship("ExamType", back_populates="examination_schedules")
     academic_year = relationship("AcademicYear")
     class_sections = relationship("ExaminationScheduleClassSection", back_populates="examination_schedule", cascade="all, delete-orphan")
+    subjects = relationship("ExaminationScheduleSubject", back_populates="examination_schedule", cascade="all, delete-orphan")
 
 
 class ExaminationScheduleClassSection(Base):
@@ -324,6 +325,25 @@ class ExaminationScheduleClassSection(Base):
     # Relationships
     examination_schedule = relationship("ExaminationSchedule", back_populates="class_sections")
     class_section = relationship("ClassSection")
+
+
+class ExaminationScheduleSubject(Base):
+    """Association table mapping Examination Schedules to Subjects with exam dates."""
+    __tablename__ = "examination_schedule_subjects"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    examination_schedule_id = Column(Integer, ForeignKey("examination_schedules.id"), nullable=False)
+    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False)
+    exam_date = Column(Date, nullable=False)
+    start_time = Column(String(10), nullable=True)  # e.g., "09:00"
+    end_time = Column(String(10), nullable=True)   # e.g., "12:00"
+    max_marks = Column(Float, default=100)
+    display_order = Column(Integer, default=0)  # Sequence number for ordering subjects
+    created_at = Column(DateTime, default=datetime.utcnow)
+    
+    # Relationships
+    examination_schedule = relationship("ExaminationSchedule", back_populates="subjects")
+    subject = relationship("Subject")
 
 
 # ==================== STUDENT EXAM MARKS ====================

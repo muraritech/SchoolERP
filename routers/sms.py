@@ -64,8 +64,8 @@ async def list_sms_configs(
     current_user: User = Depends(require_role(["super_admin", "admin"])),
     db: Session = Depends(get_db)
 ):
-    """List all SMS configurations."""
-    query = db.query(SMSConfig)
+    """List all SMS configurations (excluding WhatsApp)."""
+    query = db.query(SMSConfig).filter(~SMSConfig.provider_name.ilike("%whatsapp%"))
     if is_active is not None:
         query = query.filter(SMSConfig.is_active == is_active)
     configs = query.order_by(SMSConfig.provider_name).all()
@@ -169,8 +169,8 @@ async def list_sms_templates(
     current_user: User = Depends(require_role(["super_admin", "admin"])),
     db: Session = Depends(get_db)
 ):
-    """List all SMS templates."""
-    query = db.query(SMSTemplate)
+    """List all SMS templates (excluding WhatsApp)."""
+    query = db.query(SMSTemplate).filter(~SMSTemplate.template_type.ilike("whatsapp_%"))
     if template_type:
         query = query.filter(SMSTemplate.template_type == template_type)
     if is_active is not None:
@@ -485,11 +485,11 @@ async def list_sms_logs(
     current_user: User = Depends(require_role(["super_admin", "admin"])),
     db: Session = Depends(get_db)
 ):
-    """List SMS logs with pagination."""
+    """List SMS logs with pagination (excluding WhatsApp)."""
     query = db.query(SMSLog).options(
         joinedload(SMSLog.config),
         joinedload(SMSLog.student)
-    )
+    ).filter(~SMSLog.message_type.ilike("whatsapp_%"))
     
     if status_filter:
         query = query.filter(SMSLog.status == status_filter)
@@ -526,19 +526,20 @@ async def get_sms_stats(
     current_user: User = Depends(require_role(["super_admin", "admin"])),
     db: Session = Depends(get_db)
 ):
-    """Get SMS sending statistics."""
+    """Get SMS sending statistics (excluding WhatsApp)."""
     from sqlalchemy import func
     
-    total = db.query(func.count(SMSLog.id)).scalar()
-    sent = db.query(func.count(SMSLog.id)).filter(SMSLog.status == "sent").scalar()
-    failed = db.query(func.count(SMSLog.id)).filter(SMSLog.status == "failed").scalar()
-    pending = db.query(func.count(SMSLog.id)).filter(SMSLog.status == "pending").scalar()
+    base_filter = ~SMSLog.message_type.ilike("whatsapp_%")
+    total = db.query(func.count(SMSLog.id)).filter(base_filter).scalar()
+    sent = db.query(func.count(SMSLog.id)).filter(base_filter, SMSLog.status == "sent").scalar()
+    failed = db.query(func.count(SMSLog.id)).filter(base_filter, SMSLog.status == "failed").scalar()
+    pending = db.query(func.count(SMSLog.id)).filter(base_filter, SMSLog.status == "pending").scalar()
     
     # Stats by message type
     type_stats = db.query(
         SMSLog.message_type,
         func.count(SMSLog.id)
-    ).group_by(SMSLog.message_type).all()
+    ).filter(base_filter).group_by(SMSLog.message_type).all()
     
     return {
         "total": total,

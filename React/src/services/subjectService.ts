@@ -59,6 +59,13 @@ const subjectService = {
     const response = await api.get<{ class_section_ids: number[] }>(`/subjects/${subjectId}/class-sections`);
     return response.data.class_section_ids;
   },
+
+  getSubjectsByClassSections: async (classSectionIds: number[]): Promise<Subject[]> => {
+    const response = await api.post<Subject[]>('/subjects/by-class-sections', {
+      class_section_ids: classSectionIds
+    });
+    return response.data;
+  },
 };
 
 export default subjectService;
