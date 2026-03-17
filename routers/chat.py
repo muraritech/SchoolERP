@@ -907,14 +907,32 @@ def tool_staff_details(db: Session, identifier: str) -> ChatResponse:
 
 def tool_staff_attendance(db: Session, identifier: str, days: int = 30) -> ChatResponse:
     """Tool: Get attendance history for a staff member."""
-    staff = find_staff(db, identifier)
-    if not staff:
+    staff_list = find_staff_multiple(db, identifier)
+
+    if not staff_list:
         return ChatResponse(
             reply=f"❌ No staff member found matching **\"{identifier}\"**. Please check and try again.",
             tool_used="staff_attendance",
             suggestions=["Try: staff attendance of <employee_id> last 30 days"]
         )
 
+    if len(staff_list) > 1:
+        lines = [f"🔍 Found **{len(staff_list)} staff members** matching \"{identifier}\":\n"]
+        staff_data = []
+        for i, s in enumerate(staff_list, 1):
+            name = f"{s.first_name} {s.last_name or ''}".strip()
+            dept = s.department.name if s.department else "N/A"
+            lines.append(f"**{i}.** {name} | EmpID: `{s.employee_id or 'N/A'}` | Dept: {dept}")
+            staff_data.append({"id": s.id, "name": name, "employee_id": s.employee_id, "department": dept})
+        lines.append("\n💡 Please specify the exact employee ID or full name to view attendance.")
+        return ChatResponse(
+            reply="\n".join(lines),
+            tool_used="staff_attendance",
+            data=staff_data,
+            suggestions=[f"staff attendance of {s.employee_id or s.first_name} last {days} days" for s in staff_list[:3]]
+        )
+
+    staff = staff_list[0]
     name = f"{staff.first_name} {staff.last_name or ''}".strip()
     dept = staff.department.name if staff.department else "N/A"
 
