@@ -5,6 +5,7 @@ const Devices: React.FC = () => {
   const [devices, setDevices] = useState<AttendanceDevice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [editingDevice, setEditingDevice] = useState<AttendanceDevice | null>(null);
   const [connecting, setConnecting] = useState<number | null>(null);
@@ -57,6 +58,24 @@ const Devices: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setValidationError(null);
+    // Uniqueness check for serial number and IP address (only for create, not edit)
+    if (!editingDevice) {
+      const serialExists = devices.some(
+        (d) => d.serial_number && d.serial_number.trim() !== '' && d.serial_number === formData.serial_number
+      );
+      if (serialExists) {
+        setValidationError('Serial number must be unique.');
+        return;
+      }
+      const ipExists = devices.some(
+        (d) => d.ip_address && d.ip_address.trim() !== '' && d.ip_address === formData.ip_address
+      );
+      if (ipExists) {
+        setValidationError('IP address must be unique.');
+        return;
+      }
+    }
     try {
       if (editingDevice) {
         const updateData: DeviceUpdate = {
@@ -192,10 +211,10 @@ const Devices: React.FC = () => {
       </div>
 
       {/* Error Message */}
-      {error && (
+      {(error || validationError) && (
         <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg flex justify-between items-center">
-          <span>{error}</span>
-          <button onClick={() => setError(null)} className="text-red-500 hover:text-red-700">
+          <span>{validationError || error}</span>
+          <button onClick={() => { setError(null); setValidationError(null); }} className="text-red-500 hover:text-red-700">
             ×
           </button>
         </div>
