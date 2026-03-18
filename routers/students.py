@@ -216,12 +216,30 @@ async def create_student(
 ):
     """Create a new student (Admin/Super Admin only)."""
     # Check if admission number already exists
-    existing = db.query(Student).filter(Student.admission_number == student_data.admission_number).first()
-    if existing:
+    existing_adm = db.query(Student).filter(Student.admission_number == student_data.admission_number).first()
+    if existing_adm:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Student with admission number '{student_data.admission_number}' already exists"
         )
+
+    # Check if PEN already exists (if provided)
+    if student_data.pen:
+        existing_pen = db.query(Student).filter(Student.pen == student_data.pen).first()
+        if existing_pen:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Student with PEN '{student_data.pen}' already exists"
+            )
+
+    # Check if Aadhaar number already exists (if provided)
+    if student_data.aadhaar_number:
+        existing_aadhaar = db.query(Student).filter(Student.aadhaar_number == student_data.aadhaar_number).first()
+        if existing_aadhaar:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Student with Aadhaar number '{student_data.aadhaar_number}' already exists"
+            )
     
     # Validate class if provided
     if student_data.class_id:
