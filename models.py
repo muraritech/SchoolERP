@@ -720,3 +720,27 @@ class StaffAttendance(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     staff = relationship("Staff")
+
+
+class StaffSalaryRecord(Base):
+    """Monthly salary record for staff (computed from attendance)."""
+    __tablename__ = "staff_salary_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    staff_id = Column(Integer, ForeignKey("staff.id", ondelete="CASCADE"), nullable=False, index=True)
+    month = Column(Integer, nullable=False)        # 1-12
+    year = Column(Integer, nullable=False)
+    total_working_days = Column(Integer, nullable=False)
+    days_present = Column(Integer, nullable=False, default=0)
+    days_absent = Column(Integer, nullable=False, default=0)
+    days_late = Column(Integer, nullable=False, default=0)
+    days_half_day = Column(Integer, nullable=False, default=0)
+    days_leave = Column(Integer, nullable=False, default=0)
+    base_salary = Column(Float, nullable=False)            # from Staff.salary at time of calc
+    deduction = Column(Float, nullable=False, default=0)   # absent-based deduction
+    net_salary = Column(Float, nullable=False)
+    remarks = Column(String(500), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    staff = relationship("Staff")

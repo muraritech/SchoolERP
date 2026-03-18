@@ -13,14 +13,82 @@ Communication strategies:
 """
 import asyncio
 import logging
+import threading
+from collections import deque
 from datetime import datetime, date, time
 from typing import Dict, List, Optional
 from sqlalchemy.orm import Session, joinedload
 from database import SessionLocal
-from models import AttendanceDevice, AttendanceLog, Student, Class
+from models import AttendanceDevice, AttendanceLog, Student, Staff, Class
 import socket
 
 logger = logging.getLogger(__name__)
+
+
+# ======================================================================
+# Diagnostic Logger  (scan-only, no attendance marking)
+# ======================================================================
+class DiagnosticLogger:
+    """In-memory buffer for live scan logs when a device is in diagnostic mode."""
+
+    def __init__(self, max_logs: int = 200):
+        self._lock = threading.Lock()
+        self._active: set = set()          # device_ids in diagnostic mode
+        self._logs: Dict[int, deque] = {}  # device_id -> recent scan entries
+        self._counter = 0
+        self._max_logs = max_logs
+
+    # -- mode control --
+    def start(self, device_id: int):
+        with self._lock:
+            self._active.add(device_id)
+            if device_id not in self._logs:
+                self._logs[device_id] = deque(maxlen=self._max_logs)
+
+    def stop(self, device_id: int):
+        with self._lock:
+            self._active.discard(device_id)
+
+    def is_active(self, device_id: int) -> bool:
+        return device_id in self._active
+
+    # -- logging --
+    def log_scan(self, device_id: int, rfid_id: str,
+                 scan_time: Optional[datetime] = None,
+                 raw_line: str = "",
+                 owner_name: str = "", owner_id: Optional[int] = None,
+                 owner_type: str = "") -> dict:
+        with self._lock:
+            self._counter += 1
+            now = datetime.now()
+            entry = {
+                "id": self._counter,
+                "device_id": device_id,
+                "rfid_id": rfid_id,
+                "scan_time": (scan_time or now).isoformat(),
+                "raw_line": raw_line,
+                "owner_name": owner_name,
+                "owner_id": owner_id,
+                "owner_type": owner_type,
+                "logged_at": now.isoformat(),
+            }
+            if device_id not in self._logs:
+                self._logs[device_id] = deque(maxlen=self._max_logs)
+            self._logs[device_id].append(entry)
+            return entry
+
+    def get_logs(self, device_id: int, since_id: int = 0) -> list:
+        with self._lock:
+            logs = self._logs.get(device_id, deque())
+            return [e for e in logs if e["id"] > since_id]
+
+    def clear_logs(self, device_id: int):
+        with self._lock:
+            if device_id in self._logs:
+                self._logs[device_id].clear()
+
+
+diagnostic_logger = DiagnosticLogger()
 
 
 # ======================================================================
@@ -324,7 +392,29 @@ class RawTCPListener:
                                 logger.info(
                                     f"[RawTCP] Scan on {self.device_name}: '{rfid}'"
                                 )
-                                process_rfid_scan(rfid, self.device_id)
+                                if diagnostic_logger.is_active(self.device_id):
+                                    owner_name, owner_id, owner_type = "", None, ""
+                                    db_d = SessionLocal()
+                                    try:
+                                        stu = db_d.query(Student).filter(Student.rfid_id == rfid).first()
+                                        if stu:
+                                            owner_name = f"{stu.first_name} {stu.surname or ''}".strip()
+                                            owner_id, owner_type = stu.id, "Student"
+                                        else:
+                                            stf = db_d.query(Staff).filter(Staff.rfid == rfid).first()
+                                            if stf:
+                                                owner_name = f"{stf.first_name} {stf.last_name or ''}".strip()
+                                                owner_id, owner_type = stf.id, "Staff"
+                                    finally:
+                                        db_d.close()
+                                    diagnostic_logger.log_scan(
+                                        self.device_id, rfid,
+                                        owner_name=owner_name,
+                                        owner_id=owner_id,
+                                        owner_type=owner_type,
+                                    )
+                                else:
+                                    process_rfid_scan(rfid, self.device_id)
 
             except asyncio.CancelledError:
                 break

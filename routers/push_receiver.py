@@ -16,9 +16,9 @@ import logging
 from datetime import datetime
 from typing import Optional
 from fastapi import APIRouter, Request, Query
-from services.device_listener import device_listener_manager, process_rfid_scan
+from services.device_listener import device_listener_manager, process_rfid_scan, diagnostic_logger
 from database import SessionLocal
-from models import AttendanceDevice
+from models import AttendanceDevice, Student, Staff
 
 logger = logging.getLogger(__name__)
 
@@ -152,8 +152,33 @@ async def iclock_cdata_post(
                         f"using current time"
                     )
 
-                result = process_rfid_scan(card_no, device_id, scan_time)
-                logger.info(f"[Push] Processed: card={card_no}, result={result}")
+                # If device is in diagnostic mode, log only — no attendance
+                if diagnostic_logger.is_active(device_id):
+                    owner_name, owner_id, owner_type = "", None, ""
+                    db_diag = SessionLocal()
+                    try:
+                        stu = db_diag.query(Student).filter(Student.rfid_id == card_no).first()
+                        if stu:
+                            owner_name = f"{stu.first_name} {stu.surname or ''}".strip()
+                            owner_id, owner_type = stu.id, "Student"
+                        else:
+                            stf = db_diag.query(Staff).filter(Staff.rfid == card_no).first()
+                            if stf:
+                                owner_name = f"{stf.first_name} {stf.last_name or ''}".strip()
+                                owner_id, owner_type = stf.id, "Staff"
+                    finally:
+                        db_diag.close()
+                    diagnostic_logger.log_scan(
+                        device_id, card_no, scan_time,
+                        raw_line=line,
+                        owner_name=owner_name,
+                        owner_id=owner_id,
+                        owner_type=owner_type,
+                    )
+                    logger.info(f"[Push][Diag] Logged scan: card={card_no}, owner={owner_name or 'unknown'}")
+                else:
+                    result = process_rfid_scan(card_no, device_id, scan_time)
+                    logger.info(f"[Push] Processed: card={card_no}, result={result}")
                 processed += 1
             else:
                 logger.warning(f"[Push] Unparseable ATTLOG line: {line}")

@@ -354,6 +354,7 @@ class StudentBase(BaseModel):
     blood_group: Optional[str] = None
     caste: Optional[str] = None
     aadhaar_number: Optional[str] = None
+    pen: Optional[str] = None  # Permanent Education Number
     photo_data: Optional[str] = None  # Base64 encoded photo
     photo_thumbnail: Optional[str] = None  # Base64 thumbnail (auto-generated)
     
@@ -1377,3 +1378,41 @@ class StaffResponse(StaffBase):
 
     class Config:
         from_attributes = True
+
+
+# ==================== STAFF SALARY SCHEMAS ====================
+class StaffSalaryCalculateRequest(BaseModel):
+    """Request to calculate salary for staff."""
+    month: int
+    year: int
+    total_working_days: int
+    staff_ids: Optional[List[int]] = None  # None = all active staff
+
+class StaffSalaryDetail(BaseModel):
+    """Salary detail for one staff member."""
+    id: Optional[int] = None
+    staff_id: int
+    staff_name: str
+    employee_id: Optional[str] = None
+    designation: Optional[str] = None
+    department_name: Optional[str] = None
+    month: int
+    year: int
+    total_working_days: int
+    days_present: int
+    days_absent: int
+    days_late: int
+    days_half_day: int
+    days_leave: int
+    base_salary: float
+    deduction: float
+    net_salary: float
+    remarks: Optional[str] = None
+
+class StaffSalaryResponse(BaseModel):
+    """Response for salary calculation."""
+    month: int
+    year: int
+    total_working_days: int
+    staff_salaries: List[StaffSalaryDetail]
+    summary: dict  # total_base, total_deduction, total_net

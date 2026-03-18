@@ -138,14 +138,7 @@ const Students: React.FC = () => {
 
   const loadClasses = async () => {
     try {
-      const classSections = await classSectionService.listClassSections();
-      // Map to ClassInfo format for the enrollment dropdown
-      const classList: ClassInfo[] = classSections.map(cs => ({
-        id: cs.id,
-        class_name: cs.class_name,
-        section_name: cs.section_name,
-        display_name: `${cs.class_name} - ${cs.section_name}`
-      }));
+      const classList = await studentService.getClasses();
       setClasses(classList);
     } catch (err) {
       console.error('Failed to load classes:', err);
@@ -238,13 +231,30 @@ const Students: React.FC = () => {
 
     setLoading(true);
     try {
-      await studentService.createStudent(formData);
+      // Clean form data: convert empty strings to undefined/null for optional fields
+      const cleanedData: Record<string, any> = {};
+      for (const [key, value] of Object.entries(formData)) {
+        if (value === '' || value === undefined) {
+          // Omit empty strings and undefined values so backend uses defaults (None)
+          continue;
+        }
+        cleanedData[key] = value;
+      }
+      // Ensure required fields are always present
+      cleanedData.admission_number = formData.admission_number;
+      cleanedData.first_name = formData.first_name;
+      await studentService.createStudent(cleanedData as StudentCreate);
       setSuccess('Student created successfully!');
       setShowModal(false);
       resetForm();
       loadStudents();
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to create student');
+      const detail = err.response?.data?.detail;
+      if (Array.isArray(detail)) {
+        setError(detail.map((e: any) => e.msg || JSON.stringify(e)).join('; '));
+      } else {
+        setError(detail || 'Failed to create student');
+      }
     } finally {
       setLoading(false);
     }
@@ -283,7 +293,12 @@ const Students: React.FC = () => {
       resetForm();
       loadStudents();
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to update student');
+      const detail = err.response?.data?.detail;
+      if (Array.isArray(detail)) {
+        setError(detail.map((e: any) => e.msg || JSON.stringify(e)).join('; '));
+      } else {
+        setError(detail || 'Failed to update student');
+      }
     } finally {
       setLoading(false);
     }
@@ -1037,7 +1052,7 @@ const Students: React.FC = () => {
                       type="text"
                       value={formData.mobile_number}
                       onChange={(e) => {
-                        if (/[a-zA-Z]/.test(e.target.value)) {
+                        if (e.target.value && /[^0-9]/.test(e.target.value)) {
                           setValidationError('Mobile number must contain only digits.');
                           return;
                         }
