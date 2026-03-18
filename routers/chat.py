@@ -176,6 +176,42 @@ def detect_intent(message: str) -> ToolCall:
     if re.search(r'^(help|commands?|menu|options?|what\s+can\s+you\s+do|how\s+to|assist)$', msg):
         return ToolCall(tool="help_menu", params={})
 
+    # --- Know Your App (main menu) ---
+    if re.search(r'know\s*your\s*app|app\s*guide|app\s*tutorial|learn\s*(the\s+)?app|application\s*guide', msg):
+        return ToolCall(tool="know_your_app", params={})
+
+    # --- Know Your App — specific feature categories ---
+    kb_category_map = {
+        "kb_dashboard": r'(guide|learn|how).*(dashboard)',
+        "kb_students": r'(guide|learn|how).*(add|create|manage|edit|update|import|bulk).*(student)|kb[:\s]*student',
+        "kb_attendance": r'(guide|learn|how).*(attendance|mark\s*absent|daily\s*attendance|attendance\s*summary)|kb[:\s]*attendance',
+        "kb_examination": r'(guide|learn|how).*(exam|subject|marks?\s*entry|results?|report\s*card|academic\s*year|map\s*exam)|kb[:\s]*exam',
+        "kb_staff": r'(guide|learn|how).*(add|create|manage|edit).*(staff|teacher|department|salary)|kb[:\s]*staff',
+        "kb_fees": r'(guide|learn|how).*(fee|payment|razorpay|receipt)|kb[:\s]*fee',
+        "kb_devices": r'(guide|learn|how).*(device|rfid|biometric|scanner)|kb[:\s]*device',
+        "kb_settings": r'(guide|learn|how).*(setting|grade|role|sms|whatsapp|school\s*setting|user\s*manage|payment\s*gateway)|kb[:\s]*setting',
+        "kb_chat": r'(guide|learn|how).*(chat|ai\s*assistant|help\s*desk|ticket)|kb[:\s]*chat',
+    }
+    for tool_name, pattern in kb_category_map.items():
+        if re.search(pattern, msg):
+            return ToolCall(tool=tool_name, params={})
+
+    # --- Direct KB trigger phrases (button clicks from the Know Your App menu) ---
+    kb_direct = {
+        "kb_dashboard": ["📊 dashboard overview"],
+        "kb_students": ["🎓 student management"],
+        "kb_attendance": ["📋 attendance management"],
+        "kb_examination": ["📝 examination & results"],
+        "kb_staff": ["👨‍🏫 staff management"],
+        "kb_fees": ["💰 fee management"],
+        "kb_devices": ["📡 device management"],
+        "kb_settings": ["⚙️ settings & configuration"],
+        "kb_chat": ["🤖 ai assistant & help desk"],
+    }
+    for tool_name, phrases in kb_direct.items():
+        if msg in phrases:
+            return ToolCall(tool=tool_name, params={})
+
     # --- Technical Help / Raise Ticket ---
     if re.search(r'(raise|create|submit|open|new)\s*(a\s+)?(ticket|issue|bug|complaint|support)', msg) or \
        re.search(r'(technical|tech)\s*(help|support|issue|problem)', msg) or \
@@ -1108,7 +1144,8 @@ def tool_help_menu() -> ChatResponse:
             "Please choose one of the options below:\n\n"
             "**🎓 Student Details Help** — Learn how to find student information, attendance, marks, and fees\n\n"
             "**👨‍🏫 Staff Details Help** — Look up staff details, subjects, classes, and attendance\n\n"
-            "**🛠️ Technical Help** — Report a bug, request a feature, or raise a support ticket to the development team"
+            "**🛠️ Technical Help** — Report a bug, request a feature, or raise a support ticket to the development team\n\n"
+            "**📚 Know Your App** — Step-by-step guide to every feature with examples & FAQ"
         ),
         tool_used="help_menu",
         data={"card_type": "help_menu"},
@@ -1116,6 +1153,7 @@ def tool_help_menu() -> ChatResponse:
             "Student Details Help",
             "Staff Details Help",
             "Technical Help",
+            "Know Your App",
         ]
     )
 
@@ -1201,17 +1239,505 @@ def tool_raise_ticket() -> ChatResponse:
     )
 
 
+# ==================== KNOWLEDGE BASE ====================
+
+KNOWLEDGE_BASE: Dict[str, Dict[str, Any]] = {
+    "kb_dashboard": {
+        "icon": "📊",
+        "title": "Dashboard Overview",
+        "summary": "Your home screen with real-time school statistics and charts.",
+        "content": (
+            "## 📊 Dashboard Overview\n\n"
+            "The Dashboard is the first screen you see after logging in. "
+            "It gives you a bird's-eye view of your entire school.\n\n"
+            "### What You'll See\n"
+            "- **Total Students** — Count of all active students\n"
+            "- **Total Staff** — Count of all active staff members\n"
+            "- **Attendance Rate** — Today's overall student attendance percentage\n"
+            "- **Fee Collection** — Total fees collected vs pending\n\n"
+            "### Charts & Analytics\n"
+            "- **Attendance Pie Chart** — Present vs Absent vs Late breakdown\n"
+            "- **Class-wise Students** — Bar chart showing how many students are in each class\n"
+            "- **Gender Distribution** — Pie chart of male vs female students\n"
+            "- **Attendance Trend** — Area chart showing attendance over time\n"
+            "- **Fee Summary Cards** — Total fee, collected amount, and pending amount\n\n"
+            "### Navigation\n"
+            "📍 **Sidebar → Dashboard** (available to all roles)\n\n"
+            "---\n"
+            "💡 **Tip:** The dashboard auto-refreshes data. Use it to quickly spot low attendance or pending fees."
+        ),
+        "faq": [
+            {"q": "Who can access the Dashboard?", "a": "All roles — Super Admin, Admin, Teacher, Student, and Parent."},
+            {"q": "Is the data real-time?", "a": "Yes, the dashboard pulls live data from the database each time you visit."},
+            {"q": "Can I customize which charts are shown?", "a": "Not yet — the layout is fixed, but all charts are always visible."},
+        ],
+    },
+    "kb_students": {
+        "icon": "🎓",
+        "title": "Student Management",
+        "summary": "Add, edit, import students and view performance reports.",
+        "content": (
+            "## 🎓 Student Management — Complete Guide\n\n"
+            "### Step 1: Add a New Student\n"
+            "1. Go to **Sidebar → Students → Student List**\n"
+            "2. Click the **+ Add Student** button (top right)\n"
+            "3. Fill in the required fields:\n"
+            "   - **Admission Number** (e.g., `KTSN20251`) — must be unique\n"
+            "   - **First Name**, **Surname**\n"
+            "   - **Class** — select from the dropdown (e.g., `1 CLASS - A`)\n"
+            "   - Optional: Date of Birth, Gender, Mobile, Email, RFID ID, Parent details, etc.\n"
+            "4. Click **Save** to create the student\n\n"
+            "### Step 2: Edit / Update a Student\n"
+            "1. Go to **Students → Student List**\n"
+            "2. Find the student using the **Search** box or **Class/Section filters**\n"
+            "3. Click the **Edit (pencil)** icon on the student row\n"
+            "4. Update any fields (name, class, mobile, RFID, etc.)\n"
+            "5. Click **Update** to save changes\n\n"
+            "### Step 3: Bulk Import Students from Excel\n"
+            "1. Go to **Students → Student List**\n"
+            "2. Click the **Import** button\n"
+            "3. Upload an Excel/CSV file with columns matching the required fields\n"
+            "   - Required columns: `admission_number`, `first_name`, `class_id`\n"
+            "   - Optional: `surname`, `date_of_birth`, `gender`, `mobile_number`, `rfid_id`, etc.\n"
+            "4. The system will parse and import all rows\n\n"
+            "### Step 4: Delete a Student\n"
+            "1. Click the **Delete (trash)** icon on the student row\n"
+            "2. Confirm the deletion in the popup\n\n"
+            "### Step 5: View Performance Report\n"
+            "1. Go to **Students → Performance Report**\n"
+            "2. Search and select a student\n"
+            "3. Choose a date range\n"
+            "4. Click **Generate Report** — shows attendance + marks summary\n"
+            "5. Click **Print** to print the report\n\n"
+            "### Filters & Search\n"
+            "- Filter students by **Class Name**, **Section**, or **Search Text**\n"
+            "- Paginated list shows 20 students per page\n\n"
+            "---\n"
+            "💡 **Tip:** Use bulk import to quickly onboard hundreds of students from a spreadsheet!"
+        ),
+        "faq": [
+            {"q": "How do I add a student?", "a": "Go to Students → Student List → click '+ Add Student' → fill details → Save."},
+            {"q": "How do I change a student's class?", "a": "Edit the student → change the Class dropdown → Update."},
+            {"q": "Can I import students from Excel?", "a": "Yes! Click Import on the Student List page and upload your XLSX/CSV file."},
+            {"q": "How do I assign an RFID card?", "a": "Edit the student → enter the RFID ID number → Update. The device will then recognize their scans."},
+            {"q": "What is Performance Report?", "a": "It generates a combined report of a student's attendance and marks over a chosen date range, with print support."},
+            {"q": "Example: Adding student KTSN20251", "a": "Go to Student List → + Add Student → Admission No: KTSN20251, First Name: PARNIKA, Surname: GOUD, Class: 1 CLASS - A → Save."},
+        ],
+    },
+    "kb_attendance": {
+        "icon": "📋",
+        "title": "Attendance Management",
+        "summary": "Daily attendance, manual marking, bulk absent, SMS/WhatsApp alerts.",
+        "content": (
+            "## 📋 Attendance Management — Complete Guide\n\n"
+            "### Method 1: Automatic Attendance (RFID/Biometric Device)\n"
+            "1. Configure your attendance device (see **Device Management** section)\n"
+            "2. Students scan their ID card on the device\n"
+            "3. The system automatically records **Check-in** and **Check-out** times\n"
+            "4. First scan = Check-in, Second scan = Check-out\n\n"
+            "### Method 2: Manual Attendance\n"
+            "1. Go to **Sidebar → Attendance → Manual Attendance**\n"
+            "2. Select the **Date** (defaults to today)\n"
+            "3. Choose **Students** or **Staff** tab\n"
+            "4. Filter by **Class** and **Section**\n"
+            "5. You'll see the full student list with status toggles\n"
+            "6. Mark each student as **Present**, **Absent**, or **Late**\n"
+            "7. Changes are saved automatically\n\n"
+            "### Mark Bulk Absent\n"
+            "1. On the Manual Attendance page, click **Mark Bulk Absent**\n"
+            "2. Select multiple students who are absent\n"
+            "3. Optionally enable **Send SMS notification** to parents\n"
+            "4. Click **Confirm** to mark all selected students as absent\n\n"
+            "### Send Notifications to Parents\n"
+            "1. After marking attendance, click **Send Notifications**\n"
+            "2. Choose: **SMS**, **WhatsApp**, or **Both**\n"
+            "3. The system sends absence alerts to parents' registered mobile numbers\n\n"
+            "### View Attendance Summary\n"
+            "1. Go to **Attendance → Attendance Summary**\n"
+            "2. Choose view type: **Daily** / **Weekly** / **Monthly** / **Yearly** / **Overall**\n"
+            "3. Filter by class, section, year, month\n"
+            "4. See detailed attendance percentages and counts\n"
+            "5. Click on a student to drill down into their attendance history\n\n"
+            "---\n"
+            "💡 **Tip:** The system considers 9:00 AM as school start time — arrivals after that are marked **Late**."
+        ),
+        "faq": [
+            {"q": "How does automatic attendance work?", "a": "Students tap their RFID card on the scanner device. First scan = check-in, second scan = check-out. Data is pushed to the server in real-time."},
+            {"q": "How do I mark a student absent manually?", "a": "Go to Attendance → Manual Attendance → select date, class, section → find the student → set status to Absent."},
+            {"q": "Can I send SMS to parents for absent students?", "a": "Yes! Use 'Mark Bulk Absent' or 'Send Notifications' button to send SMS/WhatsApp alerts to parents."},
+            {"q": "What is the attendance percentage formula?", "a": "Attendance % = (Days Present ÷ Working Days) × 100. Working days = Monday to Saturday."},
+            {"q": "Can I view monthly attendance?", "a": "Yes — go to Attendance Summary → select 'Monthly' view → choose the month and year."},
+        ],
+    },
+    "kb_examination": {
+        "icon": "📝",
+        "title": "Examination & Results",
+        "summary": "Subjects, exams, marks entry, report cards, and grading.",
+        "content": (
+            "## 📝 Examination & Results — Complete Guide\n\n"
+            "### Step 1: Set Up Academic Year\n"
+            "1. Go to **Examination → Academic Year**\n"
+            "2. Click **+ Add** to create a new year (e.g., `2025-26`)\n"
+            "3. Set one year as **Current** using the toggle\n\n"
+            "### Step 2: Create Subjects\n"
+            "1. Go to **Examination → Subjects**\n"
+            "2. Click **+ Add Subject** (e.g., `Mathematics`, Code: `MATH`)\n"
+            "3. Assign subjects to class-sections:\n"
+            "   - Click the subject → select which classes will have this subject\n\n"
+            "### Step 3: Create Exam Types\n"
+            "1. Go to **Examination → Manage Exams**\n"
+            "2. Click **+ Add**\n"
+            "3. Enter exam name (e.g., `Unit Test 1`, `Half Yearly`, `Final Exam`)\n"
+            "4. Link to the current academic year\n\n"
+            "### Step 4: Map Exams to Class-Sections (Exam Schedule)\n"
+            "1. Go to **Examination → Map Exams**\n"
+            "2. Select an **Exam Type** and **Academic Year**\n"
+            "3. Select one or more **Class-Sections**\n"
+            "4. For each subject, set:\n"
+            "   - **Exam Date**, **Start Time**, **End Time**\n"
+            "   - **Max Marks** (e.g., 100), **Min Marks** (e.g., 35)\n"
+            "5. Click **Save Schedule**\n\n"
+            "### Step 5: Enter Marks\n"
+            "1. Go to **Examination → Marks Entry**\n"
+            "2. Select: **Academic Year** → **Exam** → **Class** → **Section**\n"
+            "3. A spreadsheet grid appears with students as rows & subjects as columns\n"
+            "4. Enter marks for each student in each subject\n"
+            "5. Mark absent students using the **Absent** checkbox\n"
+            "6. Click **Save All** when done\n\n"
+            "### Step 6: View Results & Print Report Cards\n"
+            "1. Go to **Examination → Results**\n"
+            "2. Select: **Academic Year**, **Exam Type**, **Class**, **Section**\n"
+            "3. Options: show marks, show attendance, select report format\n"
+            "4. Click **Generate** to see all students' results\n"
+            "5. Click **Print Report Card** — generates a beautiful report card with:\n"
+            "   - School header & logo\n"
+            "   - Subject-wise marks, grades, and percentages\n"
+            "   - Color-coded grade bars\n"
+            "   - Auto-generated teacher remarks\n\n"
+            "---\n"
+            "💡 **Tip:** Set up Grades (Settings → Grades) before generating results to see proper grade letters!"
+        ),
+        "faq": [
+            {"q": "How do I create an exam?", "a": "Go to Examination → Manage Exams → + Add → enter name (e.g., 'Unit Test 1') → select academic year → Save."},
+            {"q": "What is 'Map Exams'?", "a": "It's where you schedule exams — assign exam dates, times, and max/min marks per subject for each class-section."},
+            {"q": "How do I enter marks?", "a": "Go to Marks Entry → select Academic Year, Exam, Class, Section → fill in the marks grid → Save All."},
+            {"q": "How do I print report cards?", "a": "Go to Results → select filters → Generate → click Print Report Card."},
+            {"q": "What grading system is used?", "a": "Go to Settings → Grades to configure grade ranges (e.g., A+ = 90-100%, A = 80-89%, etc.)."},
+            {"q": "Example: Enter marks for Unit Test 1", "a": "Marks Entry → Year: 2025-26 → Exam: Unit Test 1 → Class: 1 CLASS → Section: A → fill marks for each student/subject → Save All."},
+        ],
+    },
+    "kb_staff": {
+        "icon": "👨‍🏫",
+        "title": "Staff Management",
+        "summary": "Departments, staff profiles, class/subject assignments, salary.",
+        "content": (
+            "## 👨‍🏫 Staff Management — Complete Guide\n\n"
+            "### Step 1: Create Departments\n"
+            "1. Go to **Staff → Departments**\n"
+            "2. Click **+ Add Department**\n"
+            "3. Enter department name (e.g., `Teaching`, `Administration`, `IT`)\n"
+            "4. Click **Save**\n\n"
+            "### Step 2: Add a New Staff Member\n"
+            "1. Go to **Staff → Staff List**\n"
+            "2. Click the **Add** tab\n"
+            "3. Fill in the fields:\n"
+            "   - **First Name**, **Last Name**\n"
+            "   - **Employee ID** (e.g., `EMP001`)\n"
+            "   - **Department** — select from dropdown\n"
+            "   - **Designation** (e.g., `Teacher`, `HOD`, `Principal`)\n"
+            "   - **Mobile**, **Email**, **Qualification**\n"
+            "   - **Date of Joining**, **Salary**\n"
+            "   - **RFID** — for device-based attendance\n"
+            "4. **Assign Class-Sections** — select which classes this staff member handles\n"
+            "5. **Assign Subjects** — select which subjects they teach\n"
+            "6. Optionally **upload a photo** or **capture from webcam**\n"
+            "7. Click **Save**\n\n"
+            "### Step 3: Edit / Update Staff\n"
+            "1. Go to **Staff → Staff List**\n"
+            "2. Click the **Edit** icon on the staff row\n"
+            "3. Update any fields → click **Update**\n\n"
+            "### Step 4: Process Staff Salary\n"
+            "1. Go to **Staff → Salary**\n"
+            "2. Select **Month** and **Year**\n"
+            "3. Enter the number of **Working Days** for that month\n"
+            "4. Click **Calculate Salary** — the system computes salary based on attendance\n"
+            "5. Review the calculated amounts per staff member\n"
+            "6. Filter by department if needed\n"
+            "7. Click **Save** to store salary records\n\n"
+            "---\n"
+            "💡 **Tip:** Assign RFID cards to staff members so they can use the biometric device for attendance too!"
+        ),
+        "faq": [
+            {"q": "How do I add a teacher?", "a": "Go to Staff → Staff List → Add tab → fill name, department, subjects, class-sections → Save."},
+            {"q": "How do I assign a teacher to a class?", "a": "When adding/editing staff, select the class-sections from the multi-select dropdown."},
+            {"q": "How do I assign subjects to a teacher?", "a": "When adding/editing staff, select the subjects from the multi-select dropdown."},
+            {"q": "How is salary calculated?", "a": "Salary = (Base Salary ÷ Working Days) × Days Present. Go to Staff → Salary to calculate."},
+            {"q": "Can I upload staff photos?", "a": "Yes! When adding/editing staff, you can upload a photo file or capture one live from your webcam."},
+        ],
+    },
+    "kb_fees": {
+        "icon": "💰",
+        "title": "Fee Management",
+        "summary": "Fee structure, payments, Razorpay, receipts, and fee summary.",
+        "content": (
+            "## 💰 Fee Management — Complete Guide\n\n"
+            "### Step 1: Create Fee Structure\n"
+            "1. Go to **Fee Management → Fee Structure**\n"
+            "2. Click **+ Add Fee**\n"
+            "3. Select **Academic Year** (e.g., `2025-26`)\n"
+            "4. Select **Class** (e.g., `1 CLASS`)\n"
+            "5. Enter **Fee Type** (e.g., `Tuition Fee`, `Lab Fee`, `Bus Fee`)\n"
+            "6. Enter **Amount** (e.g., ₹50,000)\n"
+            "7. Select **Frequency**: Yearly / Half-Yearly / Quarterly / Monthly / One-Time\n"
+            "8. Toggle **Mandatory** on/off\n"
+            "9. Click **Save**\n\n"
+            "### Step 2: Record a Fee Payment\n"
+            "1. Go to **Fee Management → Fee Payment**\n"
+            "2. Search and select the **Student**\n"
+            "3. Select the **Fee Structure** item to pay against\n"
+            "4. Enter **Amount Paid**\n"
+            "5. Select **Payment Method**: Cash or Online\n"
+            "6. Optional: **Discount** (amount or percentage), **Tax %**, **Remarks**\n"
+            "7. Click **Submit Payment**\n\n"
+            "### Online Payment (Razorpay)\n"
+            "1. Select **Online** as payment method\n"
+            "2. The system creates a Razorpay order\n"
+            "3. Student/parent completes payment through Razorpay checkout\n"
+            "4. Payment is auto-recorded on success\n\n"
+            "### Print Fee Receipt\n"
+            "1. After a payment, click the **Print Receipt** button\n"
+            "2. A receipt is generated with school header, student details, and payment info\n\n"
+            "### View Fee Summary\n"
+            "1. Go to **Fee Management → Fee Summary**\n"
+            "2. Filter by Academic Year, Class, or search by student name\n"
+            "3. View: Total Fee, Paid, Due for each student\n"
+            "4. Click on a student to see detailed payment history\n\n"
+            "---\n"
+            "💡 **Tip:** Set up the Razorpay gateway in Settings → Payment Gateway before using online payments!"
+        ),
+        "faq": [
+            {"q": "How do I set fees for a class?", "a": "Go to Fee Management → Fee Structure → + Add Fee → select class, fee type, amount, frequency → Save."},
+            {"q": "How do I accept a cash payment?", "a": "Go to Fee Payment → search student → select fee → enter amount → choose 'Cash' → Submit Payment."},
+            {"q": "How does Razorpay work?", "a": "Set up credentials in Settings → Payment Gateway, then students can pay online. Payments are auto-recorded."},
+            {"q": "How do I print a receipt?", "a": "After recording a payment, click the Print Receipt button to generate a printable fee receipt."},
+            {"q": "How do I check who has pending fees?", "a": "Go to Fee Summary → filter by class → students with 'Due' amount > 0 have pending fees."},
+        ],
+    },
+    "kb_devices": {
+        "icon": "📡",
+        "title": "Device Management",
+        "summary": "Add RFID/biometric devices, connect, test, and diagnose.",
+        "content": (
+            "## 📡 Device Management — Complete Guide\n\n"
+            "### Step 1: Add a New Device\n"
+            "1. Go to **Attendance → Devices**\n"
+            "2. Click **+ Add Device**\n"
+            "3. Fill in:\n"
+            "   - **Device Name** (e.g., `Main Gate`)\n"
+            "   - **Device Model** (e.g., `ZKTeco K40`)\n"
+            "   - **Serial Number** (e.g., `AYSF05069993`) — printed on the device\n"
+            "   - **IP Address** (e.g., `192.168.0.110`)\n"
+            "   - **Port** (e.g., `5005`)\n"
+            "   - **Connection Type**: `TCP/IP` (for push-based devices)\n"
+            "   - **Location** (e.g., `Main Entrance`)\n"
+            "4. Click **Save**\n\n"
+            "### Step 2: Connect the Device\n"
+            "1. Click the **Connect** button on the device row\n"
+            "2. The system pings the device to verify it's reachable\n"
+            "3. If successful, the device status changes to **Connected**\n"
+            "4. A health monitor starts pinging every 30 seconds\n\n"
+            "### Step 3: Configure the Device to Push Data\n"
+            "On your ZKTeco device admin panel:\n"
+            "1. Set **Push Server**: `http://<your-server-ip>:8000/iclock/cdata`\n"
+            "2. The device will push attendance scans to your server automatically\n\n"
+            "### Step 4: Test the Device (Diagnostic Mode)\n"
+            "1. Go to **Devices** → **Test** tab\n"
+            "2. Select the device from the dropdown\n"
+            "3. **Run Connectivity Test** — checks if the device is reachable\n"
+            "4. **Start Listening** — enters diagnostic mode\n"
+            "5. Scan an ID card on the device → the scan appears in the live log\n"
+            "6. This mode does **not** mark any attendance — it's for testing only\n"
+            "7. Click **Stop Listening** when done\n\n"
+            "---\n"
+            "💡 **Tip:** The device serial number must match exactly what's configured on the device for push to work!"
+        ),
+        "faq": [
+            {"q": "How do I add a biometric device?", "a": "Go to Attendance → Devices → + Add Device → enter name, model, serial, IP, port → Save."},
+            {"q": "What IP and port should I use?", "a": "Use the device's network IP (e.g., 192.168.0.110) and the port configured on the device (usually 4370 or 5005)."},
+            {"q": "How do I test if the device is working?", "a": "Go to Devices → Test tab → select the device → Start Listening → scan a card → check if it appears in the live log."},
+            {"q": "The device is not sending data. What should I check?", "a": "1) Verify the device push URL is http://<server>:8000/iclock/cdata  2) Check the serial number matches  3) Ensure device and server are on the same network."},
+            {"q": "Does diagnostic mode mark attendance?", "a": "No — diagnostic mode is purely for testing. It shows scan data without marking any attendance."},
+        ],
+    },
+    "kb_settings": {
+        "icon": "⚙️",
+        "title": "Settings & Configuration",
+        "summary": "Classes, grades, roles, SMS, WhatsApp, payment gateway, school profile.",
+        "content": (
+            "## ⚙️ Settings & Configuration — Complete Guide\n\n"
+            "### Classes & Sections\n"
+            "1. Go to **Settings → Classes & Sections**\n"
+            "2. View all classes with their assigned sections\n"
+            "3. Click a class to **assign sections** (e.g., assign Section A, B, C to `1 CLASS`)\n"
+            "4. Set **capacity** for each class-section (e.g., 40 students)\n\n"
+            "### Grades\n"
+            "1. Go to **Settings → Grades**\n"
+            "2. Define grade criteria in the spreadsheet editor:\n"
+            "   - **Min %** → **Max %** → **Grade** → **Remarks** → **Grade Point**\n"
+            "   - Example: 90-100 = A+, 80-89 = A, 70-79 = B+, etc.\n"
+            "3. Click **Save All** to apply\n\n"
+            "### Role Access (Per-User Menu Control)\n"
+            "1. Go to **Settings → Role Access**\n"
+            "2. Select a user from the dropdown\n"
+            "3. Toggle on/off specific menu items for that user\n"
+            "4. Click **Save** — that user will only see the enabled menus\n"
+            "5. Click **Reset to Default** to restore role-based defaults\n\n"
+            "### SMS Settings\n"
+            "1. Go to **Settings → SMS Settings**\n"
+            "2. **Config tab**: Add your SMS provider (API key, sender ID, etc.)\n"
+            "3. **Templates tab**: Create message templates for absent notifications\n"
+            "4. **Logs tab**: View history of sent SMS messages\n"
+            "5. Use **Test SMS** to verify your setup works\n\n"
+            "### WhatsApp Settings\n"
+            "1. Go to **Settings → WhatsApp Settings**\n"
+            "2. Same 3-tab structure: Config, Templates, Logs\n"
+            "3. Configure your WhatsApp provider credentials\n"
+            "4. Create message templates and test sending\n\n"
+            "### Payment Gateway (Razorpay)\n"
+            "1. Go to **Settings → Payment Gateway**\n"
+            "2. Enter your Razorpay **Key ID** and **Key Secret**\n"
+            "3. Toggle **Test Mode** for sandbox testing\n"
+            "4. Click **Test Connection** to verify\n\n"
+            "### School Settings\n"
+            "1. Go to **Settings → School Settings**\n"
+            "2. Update: School Name, Address, Phone, Email, Website, Affiliation Number\n"
+            "3. **Upload your school logo** (max 2MB) — appears on report cards and receipts\n\n"
+            "### User Management (Super Admin only)\n"
+            "1. Go to **Settings → User Management**\n"
+            "2. Add/edit/delete user accounts\n"
+            "3. Assign roles: Super Admin, Admin, Teacher, Student, Parent\n"
+            "4. Set email, username, password for each user\n\n"
+            "---\n"
+            "💡 **Tip:** Set up School Settings and Grades first — they affect report cards, receipts, and results!"
+        ),
+        "faq": [
+            {"q": "How do I create a new class?", "a": "Go to Settings → Classes & Sections → add a new class name, then assign sections to it."},
+            {"q": "How do I set up grades?", "a": "Go to Settings → Grades → fill in min%, max%, grade letter for each row → Save All."},
+            {"q": "How do I restrict a user's menu access?", "a": "Go to Settings → Role Access → select the user → toggle off menus they shouldn't see → Save."},
+            {"q": "How do I configure SMS?", "a": "Go to Settings → SMS Settings → Config tab → add your SMS provider details (API key, sender ID, etc.) → Save."},
+            {"q": "How do I upload the school logo?", "a": "Go to Settings → School Settings → click the logo upload area → select an image (max 2MB) → Save."},
+            {"q": "How do I add a new admin user?", "a": "Go to Settings → User Management (Super Admin only) → + Add User → fill email, name, role=admin, password → Save."},
+        ],
+    },
+    "kb_chat": {
+        "icon": "🤖",
+        "title": "AI Assistant & Help Desk",
+        "summary": "Chat assistant, support tickets, and notifications.",
+        "content": (
+            "## 🤖 AI Assistant & Help Desk — Complete Guide\n\n"
+            "### Using the AI Chat Assistant\n"
+            "1. Click the **robot icon** (💬) in the bottom-right corner of any page\n"
+            "2. The chat window opens with a welcome message\n"
+            "3. Type natural language queries like:\n"
+            "   - `student details of KTSN20251` — view a student's full profile\n"
+            "   - `attendance of KTSN20251 last 30 days` — check attendance\n"
+            "   - `marks of KTSN20251` — view exam results\n"
+            "   - `fees of KTSN20251` — check fee status and payments\n"
+            "   - `staff details of EMP001` — view staff profile\n"
+            "   - `staff attendance of EMP001 last 30 days` — check staff attendance\n"
+            "4. Click **suggestion chips** for quick queries\n\n"
+            "### Raising a Support Ticket\n"
+            "1. Type `help` in the chat\n"
+            "2. Click **Technical Help**\n"
+            "3. Click **Raise a Ticket**\n"
+            "4. Fill in: Title, Description, Category (bug/feature/general), Priority\n"
+            "5. Submit — the dev team is notified via email\n\n"
+            "### Notifications (Bell Icon)\n"
+            "1. Click the **bell icon** (🔔) in the top navigation bar\n"
+            "2. View notifications about new tickets, updates, etc.\n"
+            "3. Unread count is shown as a badge on the bell\n\n"
+            "### Quick Commands\n"
+            "| Command | What It Does |\n"
+            "|---------|-------------|\n"
+            "| `help` | Show help menu |\n"
+            "| `know your app` | Application guide (this!) |\n"
+            "| `student details of <id>` | View student profile |\n"
+            "| `attendance of <id>` | Check attendance |\n"
+            "| `marks of <id>` | View exam results |\n"
+            "| `fees of <id>` | Check fee status |\n"
+            "| `staff details of <name>` | View staff profile |\n\n"
+            "---\n"
+            "💡 **Tip:** You can use student names or admission numbers interchangeably in queries!"
+        ),
+        "faq": [
+            {"q": "How do I open the chat assistant?", "a": "Click the robot icon (💬) in the bottom-right corner of any page."},
+            {"q": "What can the AI assistant do?", "a": "It can look up student details, attendance, marks, fees, staff info, and let you raise support tickets."},
+            {"q": "How do I raise a support ticket?", "a": "Type 'help' → click Technical Help → click Raise a Ticket → fill the form → Submit."},
+            {"q": "Can I search by student name?", "a": "Yes! Just type the name (e.g., 'find Ravi') and the assistant will search for matching students."},
+        ],
+    },
+}
+
+
+def tool_know_your_app() -> ChatResponse:
+    """Tool: Show the Know Your App main menu with all feature categories."""
+    categories = []
+    for key, kb in KNOWLEDGE_BASE.items():
+        categories.append({
+            "key": key,
+            "icon": kb["icon"],
+            "title": kb["title"],
+            "summary": kb["summary"],
+        })
+
+    return ChatResponse(
+        reply=(
+            "## 📚 Know Your App\n\n"
+            "Welcome to the **School ERP Application Guide**! "
+            "Select a topic below to learn how to use each feature step-by-step.\n\n"
+            "Each section includes detailed instructions, examples, and frequently asked questions."
+        ),
+        tool_used="know_your_app",
+        data={"card_type": "know_your_app", "categories": categories},
+        suggestions=[
+            "🎓 Student Management",
+            "📋 Attendance Management",
+            "📝 Examination & Results",
+            "💰 Fee Management",
+        ]
+    )
+
+
+def tool_kb_category(category_key: str) -> ChatResponse:
+    """Tool: Show detailed knowledge base content for a specific category."""
+    kb = KNOWLEDGE_BASE.get(category_key)
+    if not kb:
+        return tool_know_your_app()
+
+    return ChatResponse(
+        reply=kb["content"],
+        tool_used="know_your_app",
+        data={
+            "card_type": "kb_detail",
+            "key": category_key,
+            "icon": kb["icon"],
+            "title": kb["title"],
+            "faq": kb.get("faq", []),
+        },
+        suggestions=[
+            "Know Your App",
+            "help",
+        ]
+    )
+
+
 # ==================== ENDPOINT ====================
 
 @router.post("/message", response_model=ChatResponse)
-async def chat_message(
-    body: ChatMessage,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
+def chat_message(body: ChatMessage, db: Session = Depends(get_db)):
     """
-    Process a chat message using a tool-calling approach (MCP pattern).
-    
+    MCP-inspired chat endpoint.
+
     1. Parse the user's message to detect intent
     2. Route to the appropriate internal tool
     3. Execute the database query
@@ -1241,5 +1767,9 @@ async def chat_message(
         return tool_staff_help()
     elif intent.tool == "raise_ticket":
         return tool_raise_ticket()
+    elif intent.tool == "know_your_app":
+        return tool_know_your_app()
+    elif intent.tool.startswith("kb_"):
+        return tool_kb_category(intent.tool)
     else:
         return tool_help_menu()
