@@ -340,4 +340,242 @@ const attendanceService = {
   },
 };
 
+// ==================== STAFF ATTENDANCE TYPES ====================
+
+export interface StaffAttendanceRecord {
+  staff_id: number;
+  staff_name: string;
+  employee_id?: string;
+  rfid?: string;
+  designation?: string;
+  department_name?: string;
+  mobile?: string;
+  attendance_date: string;
+  check_in_time?: string;
+  check_out_time?: string;
+  status: string;
+  is_manual_entry: boolean;
+  attendance_id?: number;
+  remarks?: string;
+}
+
+export interface StaffAttendanceSummary {
+  staff_id: number;
+  staff_name: string;
+  employee_id?: string;
+  designation?: string;
+  department_name?: string;
+  total_days: number;
+  present_days: number;
+  absent_days: number;
+  late_days: number;
+  attendance_percentage: number;
+}
+
+export interface StaffWeeklySummary extends StaffAttendanceSummary {
+  week_start: string;
+  week_end: string;
+}
+
+export interface StaffMonthlySummary extends StaffAttendanceSummary {
+  month: number;
+  year: number;
+  month_name: string;
+}
+
+export interface StaffYearlySummary extends StaffAttendanceSummary {
+  year: number;
+}
+
+export interface StaffOverallSummary extends StaffAttendanceSummary {
+  first_attendance?: string;
+  last_attendance?: string;
+}
+
+export interface StaffAttendanceHistory {
+  staff: {
+    id: number;
+    name: string;
+    employee_id?: string;
+    designation?: string;
+    department_name?: string;
+    rfid?: string;
+    mobile?: string;
+  };
+  summary: {
+    total_days: number;
+    present_days: number;
+    absent_days: number;
+    late_days: number;
+    attendance_percentage: number;
+  };
+  history: Array<{
+    date: string;
+    status: string;
+    check_in_time?: string;
+    check_out_time?: string;
+    is_manual: boolean;
+    remarks?: string;
+  }>;
+}
+
+export interface StaffAttendanceFilters {
+  attendance_date?: string;
+  department?: string;
+  designation?: string;
+  status_filter?: string;
+  search?: string;
+  page?: number;
+  page_size?: number;
+}
+
+export const staffAttendanceService = {
+  // Get staff daily attendance
+  getStaffDailyAttendance: async (filters: StaffAttendanceFilters): Promise<PaginatedResponse<StaffAttendanceRecord>> => {
+    const response = await api.get('/staff-attendance/daily', { params: filters });
+    return response.data;
+  },
+
+  // Get staff live feed
+  getStaffLiveAttendance: async (limit?: number): Promise<any[]> => {
+    const params = limit ? { limit } : {};
+    const response = await api.get('/staff-attendance/live', { params });
+    return response.data;
+  },
+
+  // Admin manual entry for staff
+  createStaffManualAttendance: async (data: {
+    staff_id: number;
+    attendance_date: string;
+    check_in_time?: string;
+    check_out_time?: string;
+    status?: string;
+    remarks?: string;
+    update_existing?: boolean;
+  }): Promise<any> => {
+    const params: Record<string, any> = {
+      staff_id: data.staff_id,
+      attendance_date: data.attendance_date,
+    };
+    if (data.check_in_time) params.check_in_time = data.check_in_time;
+    if (data.check_out_time) params.check_out_time = data.check_out_time;
+    if (data.status) params.staff_status = data.status;
+    if (data.remarks) params.remarks = data.remarks;
+    if (data.update_existing) params.update_existing = data.update_existing;
+    const response = await api.post('/staff-attendance/manual-entry', null, { params });
+    return response.data;
+  },
+
+  // Staff self check-in
+  staffSelfCheckin: async (checkInTime?: string, remarks?: string): Promise<any> => {
+    const params: Record<string, any> = {};
+    if (checkInTime) params.check_in_time = checkInTime;
+    if (remarks) params.remarks = remarks;
+    const response = await api.post('/staff-attendance/self-checkin', null, { params });
+    return response.data;
+  },
+
+  // Staff self check-out
+  staffSelfCheckout: async (checkOutTime?: string, remarks?: string): Promise<any> => {
+    const params: Record<string, any> = {};
+    if (checkOutTime) params.check_out_time = checkOutTime;
+    if (remarks) params.remarks = remarks;
+    const response = await api.post('/staff-attendance/self-checkout', null, { params });
+    return response.data;
+  },
+
+  // Mark bulk absent
+  markStaffBulkAbsent: async (
+    attendanceDate?: string,
+    department?: string
+  ): Promise<{ message: string; absent_count: number; date: string }> => {
+    const params: Record<string, any> = {};
+    if (attendanceDate) params.attendance_date = attendanceDate;
+    if (department) params.department = department;
+    const response = await api.post('/staff-attendance/mark-bulk-absent', null, { params });
+    return response.data;
+  },
+
+  // Weekly summary
+  getStaffWeeklyAttendance: async (
+    weekStartDate: string,
+    department?: string,
+    designation?: string,
+    page: number = 1,
+    pageSize: number = 20,
+    search?: string
+  ): Promise<PaginatedResponse<StaffWeeklySummary>> => {
+    const params: Record<string, any> = { week_start_date: weekStartDate, page, page_size: pageSize };
+    if (department) params.department = department;
+    if (designation) params.designation = designation;
+    if (search) params.search = search;
+    const response = await api.get('/staff-attendance/summary/weekly', { params });
+    return response.data;
+  },
+
+  // Monthly summary
+  getStaffMonthlyAttendance: async (
+    year: number,
+    month: number,
+    department?: string,
+    designation?: string,
+    page: number = 1,
+    pageSize: number = 20,
+    search?: string
+  ): Promise<PaginatedResponse<StaffMonthlySummary>> => {
+    const params: Record<string, any> = { year, month, page, page_size: pageSize };
+    if (department) params.department = department;
+    if (designation) params.designation = designation;
+    if (search) params.search = search;
+    const response = await api.get('/staff-attendance/summary/monthly', { params });
+    return response.data;
+  },
+
+  // Yearly summary
+  getStaffYearlyAttendance: async (
+    year: number,
+    department?: string,
+    designation?: string,
+    page: number = 1,
+    pageSize: number = 20,
+    search?: string
+  ): Promise<PaginatedResponse<StaffYearlySummary>> => {
+    const params: Record<string, any> = { year, page, page_size: pageSize };
+    if (department) params.department = department;
+    if (designation) params.designation = designation;
+    if (search) params.search = search;
+    const response = await api.get('/staff-attendance/summary/yearly', { params });
+    return response.data;
+  },
+
+  // Overall summary
+  getStaffOverallAttendance: async (
+    department?: string,
+    designation?: string,
+    page: number = 1,
+    pageSize: number = 20,
+    search?: string
+  ): Promise<PaginatedResponse<StaffOverallSummary>> => {
+    const params: Record<string, any> = { page, page_size: pageSize };
+    if (department) params.department = department;
+    if (designation) params.designation = designation;
+    if (search) params.search = search;
+    const response = await api.get('/staff-attendance/summary/overall', { params });
+    return response.data;
+  },
+
+  // Staff attendance history
+  getStaffHistory: async (
+    staffId: number,
+    year?: number,
+    month?: number
+  ): Promise<StaffAttendanceHistory> => {
+    const params: Record<string, any> = {};
+    if (year) params.year = year;
+    if (month) params.month = month;
+    const response = await api.get(`/staff-attendance/staff/${staffId}/history`, { params });
+    return response.data;
+  },
+};
+
 export default attendanceService;
