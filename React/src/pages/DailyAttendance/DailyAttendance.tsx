@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import attendanceService, { DailyAttendanceRecord, AttendanceLog, PaginatedResponse, ManualAttendanceEntry } from '../../services/attendanceService';
+import attendanceService, { DailyAttendanceRecord, AttendanceLog, PaginatedResponse, ManualAttendanceEntry, StaffAttendanceRecord } from '../../services/attendanceService';
+import { staffAttendanceService } from '../../services/attendanceService';
 import deviceService, { AttendanceDevice } from '../../services/deviceService';
 import classSectionService, { ClassSection } from '../../services/classSectionService';
 import api from '../../services/api';
@@ -20,7 +21,20 @@ interface StudentOption {
   rfid_id?: string;
 }
 
+interface StaffOption {
+  id: number;
+  first_name: string;
+  last_name: string | null;
+  employee_id?: string;
+  designation?: string;
+  department_name?: string;
+  mobile?: string;
+}
+
+type ActiveTab = 'students' | 'staff';
+
 const DailyAttendance: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<ActiveTab>('students');
   const [attendanceRecords, setAttendanceRecords] = useState<DailyAttendanceRecord[]>([]);
   const [liveScans, setLiveScans] = useState<AttendanceLog[]>([]);
   const [devices, setDevices] = useState<AttendanceDevice[]>([]);
@@ -66,6 +80,42 @@ const DailyAttendance: React.FC = () => {
     update_existing: false,
   });
   const [submittingManual, setSubmittingManual] = useState(false);
+
+  // ===== Staff Attendance State =====
+  const [staffRecords, setStaffRecords] = useState<StaffAttendanceRecord[]>([]);
+  const [staffLiveScans, setStaffLiveScans] = useState<any[]>([]);
+  const [staffLoading, setStaffLoading] = useState(false);
+  const [staffSearchText, setStaffSearchText] = useState('');
+  const [staffStatusFilter, setStaffStatusFilter] = useState('');
+
+  // Staff Manual Attendance Modal
+  const [showStaffManualModal, setShowStaffManualModal] = useState(false);
+  const [staffSearchQuery, setStaffSearchQuery] = useState('');
+  const [staffResults, setStaffResults] = useState<StaffOption[]>([]);
+  const [searchingStaff, setSearchingStaff] = useState(false);
+  const [staffManualForm, setStaffManualForm] = useState({
+    staff_id: 0,
+    staff_display: '',
+    attendance_date: new Date().toISOString().split('T')[0],
+    check_in_time: '',
+    check_out_time: '',
+    status: 'present',
+    remarks: '',
+    update_existing: false,
+  });
+  const [submittingStaffManual, setSubmittingStaffManual] = useState(false);
+
+  // Staff Mark Absent Modal
+  const [showStaffMarkAbsentModal, setShowStaffMarkAbsentModal] = useState(false);
+  const [markingStaffAbsent, setMarkingStaffAbsent] = useState(false);
+
+  // Staff Stats
+  const staffStats = {
+    total: staffRecords.length,
+    present: staffRecords.filter(r => r.status === 'present' || r.status === 'late').length,
+    absent: staffRecords.filter(r => r.status === 'absent').length,
+    late: staffRecords.filter(r => r.status === 'late').length,
+  };
 
   const fetchAttendance = useCallback(async () => {
     try {
@@ -138,6 +188,46 @@ const DailyAttendance: React.FC = () => {
     const interval = setInterval(fetchLiveScans, 5000);
     return () => clearInterval(interval);
   }, [fetchLiveScans]);
+
+  // ===== Staff Attendance Fetchers =====
+  const fetchStaffAttendance = useCallback(async () => {
+    try {
+      setStaffLoading(true);
+      const response = await staffAttendanceService.getStaffDailyAttendance({
+        attendance_date: selectedDate,
+        status_filter: staffStatusFilter || undefined,
+        search: staffSearchText || undefined,
+      });
+      setStaffRecords(response.data);
+    } catch (err) {
+      console.error('Failed to fetch staff attendance', err);
+    } finally {
+      setStaffLoading(false);
+    }
+  }, [selectedDate, staffStatusFilter, staffSearchText]);
+
+  const fetchStaffLiveScans = useCallback(async () => {
+    try {
+      const data = await staffAttendanceService.getStaffLiveAttendance(10);
+      setStaffLiveScans(data);
+    } catch {
+      // silent
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'staff') {
+      fetchStaffAttendance();
+    }
+  }, [activeTab, fetchStaffAttendance]);
+
+  useEffect(() => {
+    if (activeTab === 'staff') {
+      fetchStaffLiveScans();
+      const interval = setInterval(fetchStaffLiveScans, 5000);
+      return () => clearInterval(interval);
+    }
+  }, [activeTab, fetchStaffLiveScans]);
 
   const handleMarkBulkAbsent = async () => {
     try {
@@ -289,6 +379,104 @@ const DailyAttendance: React.FC = () => {
     }
   };
 
+  // ===== Staff Manual Attendance Helpers =====
+  const searchStaffMembers = useCallback(async (query: string) => {
+    if (query.length < 2) {
+      setStaffResults([]);
+      return;
+    }
+    try {
+      setSearchingStaff(true);
+      const response = await api.get('/staff/', { params: { search: query, page_size: 15 } });
+      const staff = (response.data.staff || response.data || []).map((s: any) => ({
+        id: s.id,
+        first_name: s.first_name,
+        last_name: s.last_name,
+        employee_id: s.employee_id,
+        designation: s.designation,
+        department_name: s.department_name,
+        mobile: s.mobile,
+      }));
+      setStaffResults(staff);
+    } catch {
+      setStaffResults([]);
+    } finally {
+      setSearchingStaff(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => searchStaffMembers(staffSearchQuery), 300);
+    return () => clearTimeout(timer);
+  }, [staffSearchQuery, searchStaffMembers]);
+
+  const selectStaffForManual = (staff: StaffOption) => {
+    setStaffManualForm(prev => ({
+      ...prev,
+      staff_id: staff.id,
+      staff_display: `${staff.first_name} ${staff.last_name || ''} (${staff.employee_id || 'N/A'})`.trim(),
+    }));
+    setStaffSearchQuery('');
+    setStaffResults([]);
+  };
+
+  const resetStaffManualForm = () => {
+    setStaffManualForm({
+      staff_id: 0,
+      staff_display: '',
+      attendance_date: selectedDate,
+      check_in_time: '',
+      check_out_time: '',
+      status: 'present',
+      remarks: '',
+      update_existing: false,
+    });
+    setStaffSearchQuery('');
+    setStaffResults([]);
+  };
+
+  const handleStaffManualSubmit = async () => {
+    if (!staffManualForm.staff_id) {
+      setError('Please select a staff member');
+      return;
+    }
+    try {
+      setSubmittingStaffManual(true);
+      setError(null);
+      const result = await staffAttendanceService.createStaffManualAttendance({
+        staff_id: staffManualForm.staff_id,
+        attendance_date: staffManualForm.attendance_date,
+        check_in_time: staffManualForm.check_in_time || undefined,
+        check_out_time: staffManualForm.check_out_time || undefined,
+        status: staffManualForm.status,
+        remarks: staffManualForm.remarks || undefined,
+        update_existing: staffManualForm.update_existing,
+      });
+      setSuccess(result.message || 'Staff attendance recorded successfully');
+      setShowStaffManualModal(false);
+      resetStaffManualForm();
+      fetchStaffAttendance();
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to add staff attendance');
+    } finally {
+      setSubmittingStaffManual(false);
+    }
+  };
+
+  const handleStaffBulkAbsent = async () => {
+    try {
+      setMarkingStaffAbsent(true);
+      const result = await staffAttendanceService.markStaffBulkAbsent(selectedDate);
+      setSuccess(result.message);
+      setShowStaffMarkAbsentModal(false);
+      fetchStaffAttendance();
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to mark staff absent');
+    } finally {
+      setMarkingStaffAbsent(false);
+    }
+  };
+
   const getStatusBadge = (status: string) => {
     const styles: Record<string, string> = {
       present: 'bg-green-100 text-green-800',
@@ -324,10 +512,10 @@ const DailyAttendance: React.FC = () => {
       <div className="flex justify-between items-center">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Manual Attendance</h1>
-          <p className="text-gray-500">Track and manage student attendance</p>
+          <p className="text-gray-500">Track and manage attendance</p>
         </div>
         <div className="flex gap-3 flex-wrap">
-          {selectedStudentIds.size > 0 && (
+          {activeTab === 'students' && selectedStudentIds.size > 0 && (
             <>
               <button
                 onClick={() => handleSendNotifications('sms')}
@@ -352,28 +540,70 @@ const DailyAttendance: React.FC = () => {
               </button>
             </>
           )}
-          <button
-            onClick={() => { resetManualForm(); setShowManualModal(true); }}
-            className="bg-teal-600 text-white px-4 py-2 rounded-lg hover:bg-teal-700 flex items-center gap-2"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-            </svg>
-            Add Manual Attendance
-          </button>
-          <button
-            onClick={() => setShowMarkAbsentModal(true)}
-            className="bg-orange-600 text-white px-4 py-2 rounded-lg hover:bg-orange-700"
-          >
-            Mark Absent & Notify
-          </button>
-          <button
-            onClick={fetchAttendance}
-            className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700"
-          >
-            Refresh
-          </button>
+          {activeTab === 'students' ? (
+            <>
+              <button
+                onClick={() => { resetManualForm(); setShowManualModal(true); }}
+                className="bg-teal-600 text-white px-4 py-2 rounded-lg hover:bg-teal-700 flex items-center gap-2"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                </svg>
+                Add Manual Attendance
+              </button>
+              <button
+                onClick={() => setShowMarkAbsentModal(true)}
+                className="bg-orange-600 text-white px-4 py-2 rounded-lg hover:bg-orange-700"
+              >
+                Mark Absent & Notify
+              </button>
+              <button onClick={fetchAttendance} className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700">Refresh</button>
+            </>
+          ) : (
+            <>
+              <button
+                onClick={() => { resetStaffManualForm(); setShowStaffManualModal(true); }}
+                className="bg-teal-600 text-white px-4 py-2 rounded-lg hover:bg-teal-700 flex items-center gap-2"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                </svg>
+                Add Staff Attendance
+              </button>
+              <button
+                onClick={() => setShowStaffMarkAbsentModal(true)}
+                className="bg-orange-600 text-white px-4 py-2 rounded-lg hover:bg-orange-700"
+              >
+                Mark Staff Absent
+              </button>
+              <button onClick={fetchStaffAttendance} className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700">Refresh</button>
+            </>
+          )}
         </div>
+      </div>
+
+      {/* Students / Staff Toggle Tabs */}
+      <div className="bg-white rounded-lg shadow-sm p-1 inline-flex">
+        <button
+          onClick={() => setActiveTab('students')}
+          className={`px-6 py-2.5 rounded-md text-sm font-medium transition-colors ${
+            activeTab === 'students'
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
+          }`}
+        >
+          Students
+        </button>
+        <button
+          onClick={() => setActiveTab('staff')}
+          className={`px-6 py-2.5 rounded-md text-sm font-medium transition-colors ${
+            activeTab === 'staff'
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
+          }`}
+        >
+          Staff
+        </button>
       </div>
 
       {/* Messages */}
@@ -390,6 +620,9 @@ const DailyAttendance: React.FC = () => {
         </div>
       )}
 
+      {/* ==================== STUDENTS TAB ==================== */}
+      {activeTab === 'students' && (
+      <>
       {/* Device Status Bar */}
       <div className="bg-white rounded-lg shadow-sm p-4">
         <div className="flex items-center gap-6">
@@ -632,6 +865,165 @@ const DailyAttendance: React.FC = () => {
           </div>
         )}
       </div>
+      </>
+      )}
+
+      {/* ==================== STAFF TAB ==================== */}
+      {activeTab === 'staff' && (
+      <>
+      {/* Staff Live Scans */}
+      {staffLiveScans.length > 0 && (
+        <div className="bg-gradient-to-r from-teal-500 to-emerald-600 rounded-lg shadow-lg p-4 text-white">
+          <h3 className="text-lg font-semibold mb-3 flex items-center gap-2">
+            <span className="animate-pulse">●</span> Staff Live Attendance Feed
+          </h3>
+          <div className="flex gap-4 overflow-x-auto pb-2">
+            {staffLiveScans.slice(0, 5).map((scan: any) => (
+              <div key={scan.id} className="flex-shrink-0 bg-white/20 rounded-lg p-3 min-w-[200px]">
+                <div className="font-medium">{scan.staff_name}</div>
+                <div className="text-sm opacity-80">{scan.designation || 'Staff'} {scan.department_name ? `- ${scan.department_name}` : ''}</div>
+                <div className="text-xs mt-1">
+                  {scan.check_in_time ? new Date(scan.check_in_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-'}
+                  {scan.status === 'late' && <span className="ml-2 bg-yellow-500 px-2 rounded">Late</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Staff Stats Cards */}
+      <div className="grid grid-cols-4 gap-4">
+        <div className="bg-white rounded-lg shadow-sm p-4">
+          <div className="text-3xl font-bold text-gray-900">{staffStats.total}</div>
+          <div className="text-gray-500">Total Staff</div>
+        </div>
+        <div className="bg-white rounded-lg shadow-sm p-4">
+          <div className="text-3xl font-bold text-green-600">{staffStats.present}</div>
+          <div className="text-gray-500">Present</div>
+        </div>
+        <div className="bg-white rounded-lg shadow-sm p-4">
+          <div className="text-3xl font-bold text-red-600">{staffStats.absent}</div>
+          <div className="text-gray-500">Absent</div>
+        </div>
+        <div className="bg-white rounded-lg shadow-sm p-4">
+          <div className="text-3xl font-bold text-yellow-600">{staffStats.late}</div>
+          <div className="text-gray-500">Late</div>
+        </div>
+      </div>
+
+      {/* Staff Filters */}
+      <div className="bg-white rounded-lg shadow-sm p-4">
+        <div className="grid grid-cols-4 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Date</label>
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
+            <select
+              value={staffStatusFilter}
+              onChange={(e) => setStaffStatusFilter(e.target.value)}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2"
+            >
+              <option value="">All Status</option>
+              <option value="present">Present</option>
+              <option value="absent">Absent</option>
+              <option value="late">Late</option>
+            </select>
+          </div>
+          <div className="col-span-2">
+            <label className="block text-sm font-medium text-gray-700 mb-1">Search Staff</label>
+            <div className="relative">
+              <input
+                type="text"
+                value={staffSearchText}
+                onChange={(e) => setStaffSearchText(e.target.value)}
+                placeholder="Name, Employee ID, RFID"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 pl-9"
+              />
+              <svg className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Staff Attendance Table */}
+      <div className="bg-white rounded-lg shadow-sm overflow-hidden">
+        {staffLoading ? (
+          <div className="flex items-center justify-center h-64">
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-gray-200">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Staff Member</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Employee ID</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Designation</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Department</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Check In</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Check Out</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Mobile</th>
+              </tr>
+            </thead>
+            <tbody className="bg-white divide-y divide-gray-200">
+              {staffRecords.map((record) => (
+                <tr key={record.staff_id} className={record.status === 'absent' ? 'bg-red-50' : ''}>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <div className="text-sm font-medium text-gray-900">{record.staff_name}</div>
+                    {record.remarks && <div className="text-xs text-gray-500">{record.remarks}</div>}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
+                    {record.employee_id || '-'}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
+                    {record.designation || '-'}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
+                    {record.department_name || '-'}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
+                    {record.check_in_time ? new Date(record.check_in_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-'}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
+                    {record.check_out_time ? new Date(record.check_out_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-'}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    {getStatusBadge(record.status)}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">
+                    {record.is_manual_entry ? 'Manual' : 'RFID'}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">
+                    {record.mobile || '-'}
+                  </td>
+                </tr>
+              ))}
+              {staffRecords.length === 0 && (
+                <tr>
+                  <td colSpan={9} className="px-6 py-12 text-center text-gray-500">
+                    No staff attendance records found for the selected filters.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+          </div>
+        )}
+      </div>
+      </>
+      )}
 
       {/* Manual Attendance Modal */}
       {showManualModal && (
@@ -879,6 +1271,208 @@ const DailyAttendance: React.FC = () => {
                   className="flex-1 px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 disabled:opacity-50"
                 >
                   {markingAbsent ? 'Processing...' : 'Mark Absent'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Staff Manual Attendance Modal */}
+      {showStaffManualModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
+            <div className="bg-gradient-to-r from-teal-600 to-cyan-600 px-6 py-4 text-white flex justify-between items-center">
+              <div>
+                <h2 className="text-xl font-bold">Add Staff Attendance</h2>
+                <p className="text-white/80 text-sm">Log attendance manually for a staff member</p>
+              </div>
+              <button onClick={() => setShowStaffManualModal(false)} className="text-white/80 hover:text-white p-1">
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+              {/* Staff Search */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Staff Member *</label>
+                {staffManualForm.staff_id ? (
+                  <div className="flex items-center justify-between bg-teal-50 border border-teal-200 rounded-lg px-4 py-3">
+                    <span className="font-medium text-teal-800">{staffManualForm.staff_display}</span>
+                    <button
+                      onClick={() => setStaffManualForm(prev => ({ ...prev, staff_id: 0, staff_display: '' }))}
+                      className="text-teal-600 hover:text-teal-800 text-sm underline"
+                    >
+                      Change
+                    </button>
+                  </div>
+                ) : (
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={staffSearchQuery}
+                      onChange={(e) => setStaffSearchQuery(e.target.value)}
+                      placeholder="Search by name or employee ID..."
+                      className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-teal-500 focus:border-transparent"
+                    />
+                    {searchingStaff && (
+                      <div className="absolute right-3 top-2.5">
+                        <div className="animate-spin h-5 w-5 border-2 border-teal-500 border-t-transparent rounded-full"></div>
+                      </div>
+                    )}
+                    {staffResults.length > 0 && (
+                      <div className="absolute z-10 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
+                        {staffResults.map(s => (
+                          <button
+                            key={s.id}
+                            onClick={() => selectStaffForManual(s)}
+                            className="w-full text-left px-4 py-2.5 hover:bg-teal-50 border-b border-gray-100 last:border-0"
+                          >
+                            <div className="font-medium text-gray-900">
+                              {s.first_name} {s.last_name || ''}
+                            </div>
+                            <div className="text-xs text-gray-500">
+                              {s.employee_id || 'N/A'} • {s.designation || 'N/A'} {s.department_name ? `• ${s.department_name}` : ''}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Date */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Date</label>
+                <input
+                  type="date"
+                  value={staffManualForm.attendance_date}
+                  onChange={(e) => setStaffManualForm(prev => ({ ...prev, attendance_date: e.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2"
+                />
+              </div>
+
+              {/* Check-in / Check-out Time */}
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Check-in Time</label>
+                  <input
+                    type="time"
+                    value={staffManualForm.check_in_time}
+                    onChange={(e) => setStaffManualForm(prev => ({ ...prev, check_in_time: e.target.value }))}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Check-out Time</label>
+                  <input
+                    type="time"
+                    value={staffManualForm.check_out_time}
+                    onChange={(e) => setStaffManualForm(prev => ({ ...prev, check_out_time: e.target.value }))}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              {/* Status */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
+                <select
+                  value={staffManualForm.status}
+                  onChange={(e) => setStaffManualForm(prev => ({ ...prev, status: e.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2"
+                >
+                  <option value="present">Present</option>
+                  <option value="late">Late</option>
+                  <option value="absent">Absent</option>
+                  <option value="half_day">Half Day</option>
+                  <option value="leave">Leave</option>
+                </select>
+              </div>
+
+              {/* Remarks */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Remarks</label>
+                <textarea
+                  value={staffManualForm.remarks}
+                  onChange={(e) => setStaffManualForm(prev => ({ ...prev, remarks: e.target.value }))}
+                  placeholder="e.g. RFID card not working..."
+                  rows={2}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2"
+                />
+              </div>
+
+              {/* Update Existing */}
+              <div className="flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                <input
+                  type="checkbox"
+                  id="staffUpdateExisting"
+                  checked={staffManualForm.update_existing}
+                  onChange={(e) => setStaffManualForm(prev => ({ ...prev, update_existing: e.target.checked }))}
+                  className="h-4 w-4 text-amber-600 rounded"
+                />
+                <label htmlFor="staffUpdateExisting" className="text-sm text-gray-700">
+                  Update if attendance already exists for this date
+                </label>
+              </div>
+
+              {/* Actions */}
+              <div className="flex gap-3 pt-2">
+                <button
+                  onClick={() => setShowStaffManualModal(false)}
+                  className="flex-1 px-4 py-2.5 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleStaffManualSubmit}
+                  disabled={submittingStaffManual || !staffManualForm.staff_id}
+                  className="flex-1 px-4 py-2.5 bg-teal-600 text-white rounded-lg hover:bg-teal-700 disabled:opacity-50 font-medium flex items-center justify-center gap-2"
+                >
+                  {submittingStaffManual ? (
+                    <>
+                      <div className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full"></div>
+                      Saving...
+                    </>
+                  ) : (
+                    'Save Attendance'
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Staff Mark Absent Modal */}
+      {showStaffMarkAbsentModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-md mx-4">
+            <div className="px-6 py-4 border-b border-gray-200">
+              <h2 className="text-xl font-semibold text-gray-900">Mark Staff Absent</h2>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-gray-600">
+                This will mark all staff members who haven't checked in today as absent.
+              </p>
+              <div className="bg-gray-50 rounded-lg p-4 text-sm text-gray-600">
+                <strong>Date:</strong> {selectedDate}
+              </div>
+              <div className="flex gap-3 pt-4">
+                <button
+                  onClick={() => setShowStaffMarkAbsentModal(false)}
+                  className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleStaffBulkAbsent}
+                  disabled={markingStaffAbsent}
+                  className="flex-1 px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 disabled:opacity-50"
+                >
+                  {markingStaffAbsent ? 'Processing...' : 'Mark Absent'}
                 </button>
               </div>
             </div>
