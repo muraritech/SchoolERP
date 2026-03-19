@@ -32,6 +32,7 @@ import SchoolSettingsPage from './pages/Settings/SchoolSettings';
 import Departments from './pages/Staff/Departments';
 import StaffPage from './pages/Staff/StaffPage';
 import StaffSalary from './pages/Staff/StaffSalary';
+import AcademicCalendarPage from './pages/AcademicCalendar/AcademicCalendar';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated, isLoading, menuAccess } = useAuth();
@@ -348,6 +349,14 @@ const AppRoutes = () => {
         element={
           <ProtectedRoute>
             <StaffSalary />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/attendance/academic-calendar"
+        element={
+          <ProtectedRoute>
+            <AcademicCalendarPage />
           </ProtectedRoute>
         }
       />

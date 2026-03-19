@@ -800,6 +800,40 @@ class MarksEntryGridResponse(BaseModel):
     students: List[StudentWithMarks]
 
 
+# ==================== STUDENT EXAM ATTENDANCE SCHEMAS ====================
+class AttendanceMonthInfo(BaseModel):
+    """A month available for attendance entry, with working days from academic calendar."""
+    month: int
+    year: int
+    month_name: str
+    total_working_days: int
+
+class StudentAttendanceEntry(BaseModel):
+    """Single student attendance entry for a specific month."""
+    student_id: int
+    month: int
+    year: int
+    total_working_days: int
+    present_days: int
+
+class StudentAttendanceBulkRequest(BaseModel):
+    """Bulk save attendance for students during marks entry."""
+    exam_type_id: int
+    academic_year_id: Optional[int] = None
+    class_section_id: int
+    entries: List[StudentAttendanceEntry]
+
+class StudentAttendanceResponse(BaseModel):
+    """Response for a student's attendance in a month."""
+    id: int
+    student_id: int
+    month: int
+    year: int
+    total_working_days: int
+    present_days: int
+    month_name: Optional[str] = None
+
+
 # ==================== ATTENDANCE DEVICE SCHEMAS ====================
 class AttendanceDeviceBase(BaseModel):
     """Base attendance device schema."""
@@ -1416,3 +1450,64 @@ class StaffSalaryResponse(BaseModel):
     total_working_days: int
     staff_salaries: List[StaffSalaryDetail]
     summary: dict  # total_base, total_deduction, total_net
+
+
+# ==================== ACADEMIC CALENDAR SCHEMAS ====================
+class AcademicCalendarHolidayBase(BaseModel):
+    holiday_date: date
+    name: str
+    remarks: Optional[str] = None
+
+class AcademicCalendarHolidayCreate(AcademicCalendarHolidayBase):
+    pass
+
+class AcademicCalendarHolidayResponse(AcademicCalendarHolidayBase):
+    id: int
+    calendar_id: int
+    created_at: datetime
+    class Config:
+        from_attributes = True
+
+class AcademicCalendarBase(BaseModel):
+    academic_year_id: int
+    class_name_id: int
+    month: int
+    year: int
+    total_working_days: int
+
+class AcademicCalendarCreate(AcademicCalendarBase):
+    pass
+
+class AcademicCalendarBulkCreate(BaseModel):
+    academic_year_id: int
+    class_name_ids: List[int]
+    months: List[int]
+    year: int
+    total_working_days: int
+
+class AcademicCalendarUpdate(BaseModel):
+    total_working_days: Optional[int] = None
+    is_active: Optional[bool] = None
+
+class AcademicCalendarResponse(AcademicCalendarBase):
+    id: int
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    class_name: Optional[str] = None
+    academic_year_name: Optional[str] = None
+    holidays: List[AcademicCalendarHolidayResponse] = []
+    holiday_count: int = 0
+    effective_working_days: int = 0
+    class Config:
+        from_attributes = True
+
+class AcademicCalendarSummaryResponse(BaseModel):
+    academic_year_id: int
+    academic_year_name: str
+    class_name_id: int
+    class_name: str
+    months: List[dict]
+    total_working_days: int
+    total_holidays: int
+    total_effective_days: int

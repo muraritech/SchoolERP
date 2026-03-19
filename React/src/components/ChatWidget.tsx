@@ -753,16 +753,16 @@ const ChatWidget: React.FC = () => {
       {!isOpen && (
         <button
           onClick={() => setIsOpen(true)}
-          className="fixed bottom-5 right-5 z-50 w-14 h-14 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white shadow-xl hover:shadow-2xl hover:scale-110 transition-all duration-300 flex items-center justify-center group"
+          className="fixed bottom-5 right-5 z-50 w-14 h-14 rounded-full bg-gradient-to-br from-emerald-400 via-cyan-500 to-blue-600 text-white shadow-[0_0_20px_rgba(6,182,212,0.5)] hover:shadow-[0_0_30px_rgba(6,182,212,0.7)] hover:scale-110 transition-all duration-300 flex items-center justify-center group"
         >
-          <FaRobot className="text-xl group-hover:rotate-12 transition-transform" />
+          <FaRobot className="text-xl group-hover:rotate-12 transition-transform drop-shadow-lg" />
           {unreadCount > 0 && (
             <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center animate-bounce">
               {unreadCount}
             </span>
           )}
           {/* Pulse ring */}
-          <span className="absolute inset-0 rounded-full bg-indigo-500 animate-ping opacity-20" />
+          <span className="absolute inset-0 rounded-full bg-cyan-400 animate-ping opacity-20" />
         </button>
       )}
 

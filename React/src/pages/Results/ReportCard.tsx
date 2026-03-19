@@ -1,7 +1,21 @@
 import { ReportCard as ReportCardType, GradeScale } from '../../services/resultsService';
 
+interface AttendanceMonth {
+  month: number;
+  year: number;
+  month_name: string;
+  total_working_days: number;
+  present_days: number;
+}
+
+interface ExtendedReportCard extends ReportCardType {
+  attendance?: AttendanceMonth[];
+  attendance_total_working_days?: number;
+  attendance_total_present_days?: number;
+}
+
 interface ReportCardProps {
-  reportCard: ReportCardType;
+  reportCard: ExtendedReportCard;
   examName: string;
   academicYear: string | null;
   gradeScale: GradeScale[];
@@ -193,6 +207,64 @@ const ReportCard = ({ reportCard, examName, academicYear, gradeScale, displayMar
             <div className="text-xs text-amber-500 mt-1 font-medium">Class Rank</div>
           </div>
         </div>
+
+        {/* Attendance Section */}
+        {reportCard.attendance && reportCard.attendance.length > 0 && (
+          <div className="mb-6">
+            <div className="flex items-center gap-2 mb-3">
+              <div className="h-8 w-8 bg-orange-100 rounded-lg flex items-center justify-center">
+                <svg className="w-5 h-5 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+              </div>
+              <h3 className="font-semibold text-gray-800">Attendance</h3>
+            </div>
+            <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+              <table className="min-w-full">
+                <thead>
+                  <tr className="bg-gradient-to-r from-orange-500 to-amber-500 text-white">
+                    <th className="px-4 py-2 text-left text-xs font-semibold uppercase" rowSpan={2}>Month</th>
+                    <th className="px-4 py-2 text-center text-xs font-semibold uppercase">No. of Working Days</th>
+                    <th className="px-4 py-2 text-center text-xs font-semibold uppercase">Attendance of Student</th>
+                    <th className="px-4 py-2 text-center text-xs font-semibold uppercase">Attendance %</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {reportCard.attendance.map((att, idx) => (
+                    <tr key={`${att.month}_${att.year}`} className={idx % 2 === 0 ? 'bg-white' : 'bg-orange-50/30'}>
+                      <td className="px-4 py-2.5 text-sm font-medium text-gray-800">
+                        {att.month_name} {att.year}
+                      </td>
+                      <td className="px-4 py-2.5 text-center text-sm font-semibold text-blue-700">
+                        {att.total_working_days}
+                      </td>
+                      <td className="px-4 py-2.5 text-center text-sm font-semibold text-green-700">
+                        {att.present_days}
+                      </td>
+                      <td className="px-4 py-2.5 text-center text-sm font-semibold text-orange-700">
+                        {att.total_working_days > 0 ? ((att.present_days / att.total_working_days) * 100).toFixed(1) : '0.0'}%
+                      </td>
+                    </tr>
+                  ))}
+                  {reportCard.attendance.length > 1 && (
+                    <tr className="bg-gray-100 font-bold">
+                      <td className="px-4 py-2.5 text-sm text-gray-800">Total</td>
+                      <td className="px-4 py-2.5 text-center text-sm text-blue-800">
+                        {reportCard.attendance_total_working_days}
+                      </td>
+                      <td className="px-4 py-2.5 text-center text-sm text-green-800">
+                        {reportCard.attendance_total_present_days}
+                      </td>
+                      <td className="px-4 py-2.5 text-center text-sm font-bold text-orange-800">
+                        {(reportCard.attendance_total_working_days ?? 0) > 0 ? (((reportCard.attendance_total_present_days ?? 0) / (reportCard.attendance_total_working_days ?? 1)) * 100).toFixed(1) : '0.0'}%
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         {/* Remarks */}
         <div className="bg-gradient-to-r from-indigo-50 to-purple-50 rounded-xl p-4 mb-6 border border-indigo-100">
