@@ -58,6 +58,39 @@ export interface ExamOption {
   academic_year_id: number | null;
 }
 
+export interface AttendanceMonthInfo {
+  month: number;
+  year: number;
+  month_name: string;
+  total_working_days: number;
+}
+
+export interface StudentAttendanceEntry {
+  student_id: number;
+  month: number;
+  year: number;
+  total_working_days: number;
+  present_days: number;
+}
+
+export interface StudentAttendanceBulkRequest {
+  exam_type_id: number;
+  academic_year_id: number | null;
+  class_section_id: number;
+  entries: StudentAttendanceEntry[];
+}
+
+export interface SavedAttendanceMap {
+  [key: string]: {  // key: "studentId_month_year"
+    id: number;
+    student_id: number;
+    month: number;
+    year: number;
+    total_working_days: number;
+    present_days: number;
+  };
+}
+
 const marksEntryService = {
   getMarksEntryGrid: async (
     examTypeId: number,
@@ -86,6 +119,34 @@ const marksEntryService = {
 
   getExamsByAcademicYear: async (academicYearId: number): Promise<ExamOption[]> => {
     const response = await api.get<ExamOption[]>(`/marks-entry/exams-by-academic-year?academic_year_id=${academicYearId}`);
+    return response.data;
+  },
+
+  getAttendanceMonths: async (academicYearId: number, classSectionId: number): Promise<AttendanceMonthInfo[]> => {
+    const params = new URLSearchParams();
+    params.append('academic_year_id', academicYearId.toString());
+    params.append('class_section_id', classSectionId.toString());
+    const response = await api.get<AttendanceMonthInfo[]>(`/marks-entry/attendance-months?${params.toString()}`);
+    return response.data;
+  },
+
+  getAttendance: async (
+    examTypeId: number,
+    classSectionId: number,
+    academicYearId?: number
+  ): Promise<SavedAttendanceMap> => {
+    const params = new URLSearchParams();
+    params.append('exam_type_id', examTypeId.toString());
+    params.append('class_section_id', classSectionId.toString());
+    if (academicYearId) {
+      params.append('academic_year_id', academicYearId.toString());
+    }
+    const response = await api.get<SavedAttendanceMap>(`/marks-entry/attendance?${params.toString()}`);
+    return response.data;
+  },
+
+  saveAttendance: async (data: StudentAttendanceBulkRequest): Promise<{ message: string; created: number; updated: number }> => {
+    const response = await api.post<{ message: string; created: number; updated: number }>('/marks-entry/attendance', data);
     return response.data;
   },
 };

@@ -19,7 +19,23 @@ const Login: React.FC = () => {
       await login(email, password);
       navigate('/dashboard');
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Login failed. Please check your credentials.');
+      if (err.response) {
+        // Server responded with an error status
+        const status = err.response.status;
+        const detail = err.response.data?.detail;
+        if (status === 401) {
+          setError(detail || 'Login failed. Please check your credentials.');
+        } else if (status === 422) {
+          setError('Invalid input. Please enter a valid email and password.');
+        } else {
+          setError(detail || `Server error (${status}). Please try again later.`);
+        }
+      } else if (err.request) {
+        // Request was made but no response received (server down / network issue)
+        setError('Unable to connect to the server. Please check if the server is running and try again.');
+      } else {
+        setError('An unexpected error occurred. Please try again.');
+      }
     } finally {
       setLoading(false);
     }

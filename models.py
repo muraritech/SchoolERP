@@ -744,3 +744,60 @@ class StaffSalaryRecord(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     staff = relationship("Staff")
+
+
+# ==================== ACADEMIC CALENDAR ====================
+class AcademicCalendar(Base):
+    """Working days per class per month for an academic year."""
+    __tablename__ = "academic_calendar"
+
+    id = Column(Integer, primary_key=True, index=True)
+    academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=False)
+    class_name_id = Column(Integer, ForeignKey("class_names.id"), nullable=False)
+    month = Column(Integer, nullable=False)     # 1-12
+    year = Column(Integer, nullable=False)       # e.g. 2025
+    total_working_days = Column(Integer, nullable=False, default=0)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    academic_year = relationship("AcademicYear")
+    class_name = relationship("ClassName")
+    holidays = relationship("AcademicCalendarHoliday", back_populates="calendar", cascade="all, delete-orphan")
+
+
+class AcademicCalendarHoliday(Base):
+    """Holidays within an academic calendar month, auto-subtracted from working days."""
+    __tablename__ = "academic_calendar_holidays"
+
+    id = Column(Integer, primary_key=True, index=True)
+    calendar_id = Column(Integer, ForeignKey("academic_calendar.id"), nullable=False)
+    holiday_date = Column(Date, nullable=False)
+    name = Column(String(200), nullable=False)
+    remarks = Column(String(500), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    calendar = relationship("AcademicCalendar", back_populates="holidays")
+
+
+# ==================== STUDENT EXAM ATTENDANCE (Manual) ====================
+class StudentExamAttendance(Base):
+    """Manual attendance entry per student per exam per month, entered during marks entry."""
+    __tablename__ = "student_exam_attendance"
+
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
+    exam_type_id = Column(Integer, ForeignKey("exam_types.id"), nullable=False)
+    academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=True)
+    class_section_id = Column(Integer, ForeignKey("class_sections.id"), nullable=False)
+    month = Column(Integer, nullable=False)          # 1-12
+    year = Column(Integer, nullable=False)            # e.g. 2026
+    total_working_days = Column(Integer, nullable=False, default=0)
+    present_days = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    student = relationship("Student")
+    exam_type = relationship("ExamType")
+    academic_year = relationship("AcademicYear")
+    class_section = relationship("ClassSection")

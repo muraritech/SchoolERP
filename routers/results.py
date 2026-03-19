@@ -6,7 +6,8 @@ from database import get_db
 from models import (
     StudentExamMark, Student, Subject, ExamType, AcademicYear,
     ClassSection, ClassName, Section, SubjectClassSection, Class,
-    GradeCriteria, ExaminationSchedule, ExaminationScheduleClassSection, User
+    GradeCriteria, ExaminationSchedule, ExaminationScheduleClassSection, User,
+    StudentExamAttendance
 )
 from auth import get_current_user, require_role
 from datetime import datetime
@@ -359,6 +360,42 @@ async def get_report_cards(
     for rc in report_cards:
         rc["class_rank"] = rank_map.get(rc["student_id"], 0)
         rc["total_students"] = len(students)
+    
+    # ===== ATTENDANCE DATA =====
+    # Fetch manual attendance entries for this exam/class
+    att_query = db.query(StudentExamAttendance).filter(
+        StudentExamAttendance.student_id.in_(student_ids),
+        StudentExamAttendance.exam_type_id == exam_type_id,
+        StudentExamAttendance.class_section_id == class_section_id,
+    )
+    if academic_year_id:
+        att_query = att_query.filter(StudentExamAttendance.academic_year_id == academic_year_id)
+    all_att = att_query.order_by(StudentExamAttendance.year, StudentExamAttendance.month).all()
+
+    MONTH_NAMES = [
+        "", "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    ]
+
+    # Group by student
+    att_by_student: dict = {}
+    for a in all_att:
+        if a.student_id not in att_by_student:
+            att_by_student[a.student_id] = []
+        att_by_student[a.student_id].append({
+            "month": a.month,
+            "year": a.year,
+            "month_name": MONTH_NAMES[a.month] if 1 <= a.month <= 12 else f"Month {a.month}",
+            "total_working_days": a.total_working_days,
+            "present_days": a.present_days,
+        })
+
+    for rc in report_cards:
+        sid = rc["student_id"]
+        att_list = att_by_student.get(sid, [])
+        rc["attendance"] = att_list
+        rc["attendance_total_working_days"] = sum(a["total_working_days"] for a in att_list)
+        rc["attendance_total_present_days"] = sum(a["present_days"] for a in att_list)
     
     return {
         "exam_name": exam_type.name,
