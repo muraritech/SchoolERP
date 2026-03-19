@@ -4,6 +4,40 @@ import studentService, { Student, StudentFilters, StudentCreate, SearchOptions, 
 import classSectionService from '../../services/classSectionService';
 
 const Students: React.FC = () => {
+  // Messages
+  const [error, setError] = useState('');
+  const [validationError, setValidationError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  // Notification state
+  const [showNotification, setShowNotification] = useState(false);
+  const [notificationType, setNotificationType] = useState<'error' | 'success' | ''>('');
+  const [notificationMessage, setNotificationMessage] = useState('');
+
+  // Show notification when error, validationError, or success changes
+  useEffect(() => {
+    if (error) {
+      setNotificationType('error');
+      setNotificationMessage(error);
+      setShowNotification(true);
+    } else if (validationError) {
+      setNotificationType('error');
+      setNotificationMessage(validationError);
+      setShowNotification(true);
+    } else if (success) {
+      setNotificationType('success');
+      setNotificationMessage(success);
+      setShowNotification(true);
+    }
+  }, [error, validationError, success]);
+
+  // Auto-dismiss notification after 4 seconds
+  useEffect(() => {
+    if (showNotification) {
+      const timer = setTimeout(() => setShowNotification(false), 4000);
+      return () => clearTimeout(timer);
+    }
+  }, [showNotification]);
   // State
   const [students, setStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(false);
@@ -47,9 +81,6 @@ const Students: React.FC = () => {
   } | null>(null);
   const [importing, setImporting] = useState(false);
   
-  // Messages
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
 
   // Photo capture state
   const [showCamera, setShowCamera] = useState(false);
@@ -107,14 +138,7 @@ const Students: React.FC = () => {
 
   const loadClasses = async () => {
     try {
-      const classSections = await classSectionService.listClassSections();
-      // Map to ClassInfo format for the enrollment dropdown
-      const classList: ClassInfo[] = classSections.map(cs => ({
-        id: cs.id,
-        class_name: cs.class_name,
-        section_name: cs.section_name,
-        display_name: `${cs.class_name} - ${cs.section_name}`
-      }));
+      const classList = await studentService.getClasses();
       setClasses(classList);
     } catch (err) {
       console.error('Failed to load classes:', err);
@@ -169,16 +193,68 @@ const Students: React.FC = () => {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    setLoading(true);
+    setValidationError('');
 
+    // Validation: No numbers in first name or surname
+    if (/\d/.test(formData.first_name)) {
+      setValidationError('First name should not contain numbers.');
+      return;
+    }
+    if (formData.surname && /\d/.test(formData.surname)) {
+      setValidationError('Surname should not contain numbers.');
+      return;
+    }
+    // Validation: Mobile number must contain only digits
+    if (formData.mobile_number && /[^0-9]/.test(formData.mobile_number)) {
+      setValidationError('Mobile number must contain only digits.');
+      return;
+    }
+    // Validation: Aadhaar number must be exactly 12 digits
+    if (formData.aadhaar_number && (formData.aadhaar_number.length !== 12 || /[^0-9]/.test(formData.aadhaar_number))) {
+      setValidationError('Aadhaar number must be exactly 12 digits.');
+      return;
+    }
+
+    // Uniqueness checks
+    if (formData.pen && students.some(s => s.pen && s.pen === formData.pen)) {
+      setValidationError('PEN must be unique.');
+      return;
+    }
+    if (formData.aadhaar_number && students.some(s => s.aadhaar_number && s.aadhaar_number === formData.aadhaar_number)) {
+      setValidationError('Aadhaar number must be unique.');
+      return;
+    }
+    if (formData.admission_number && students.some(s => s.admission_number && s.admission_number === formData.admission_number)) {
+      setValidationError('Admission number must be unique.');
+      return;
+    }
+
+    setLoading(true);
     try {
-      await studentService.createStudent(formData);
+      // Clean form data: convert empty strings to undefined/null for optional fields
+      const cleanedData: Record<string, any> = {};
+      for (const [key, value] of Object.entries(formData)) {
+        if (value === '' || value === undefined) {
+          // Omit empty strings and undefined values so backend uses defaults (None)
+          continue;
+        }
+        cleanedData[key] = value;
+      }
+      // Ensure required fields are always present
+      cleanedData.admission_number = formData.admission_number;
+      cleanedData.first_name = formData.first_name;
+      await studentService.createStudent(cleanedData as StudentCreate);
       setSuccess('Student created successfully!');
       setShowModal(false);
       resetForm();
       loadStudents();
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to create student');
+      const detail = err.response?.data?.detail;
+      if (Array.isArray(detail)) {
+        setError(detail.map((e: any) => e.msg || JSON.stringify(e)).join('; '));
+      } else {
+        setError(detail || 'Failed to create student');
+      }
     } finally {
       setLoading(false);
     }
@@ -217,7 +293,12 @@ const Students: React.FC = () => {
       resetForm();
       loadStudents();
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to update student');
+      const detail = err.response?.data?.detail;
+      if (Array.isArray(detail)) {
+        setError(detail.map((e: any) => e.msg || JSON.stringify(e)).join('; '));
+      } else {
+        setError(detail || 'Failed to update student');
+      }
     } finally {
       setLoading(false);
     }
@@ -487,6 +568,25 @@ const Students: React.FC = () => {
 
   return (
     <div>
+      {/* Top-right notification */}
+      {showNotification && (
+        <div
+          style={{ position: 'fixed', top: 24, right: 24, zIndex: 9999, minWidth: 320, maxWidth: 400 }}
+          className={`shadow-lg rounded-lg px-4 py-3 flex items-center gap-3 ${notificationType === 'error' ? 'bg-red-50 border border-red-400' : 'bg-green-50 border border-green-400'}`}
+        >
+          <span className={`text-xl ${notificationType === 'error' ? 'text-red-500' : 'text-green-500'}`}>{notificationType === 'error' ? '❌' : '✅'}</span>
+          <span className={`text-sm ${notificationType === 'error' ? 'text-red-700' : 'text-green-700'}`}>{notificationMessage}</span>
+          <button
+            onClick={() => {
+              setShowNotification(false);
+              setError('');
+              setValidationError('');
+              setSuccess('');
+            }}
+            className="ml-auto text-xs text-gray-500 hover:text-gray-700"
+          >✕</button>
+        </div>
+      )}
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
@@ -526,10 +626,10 @@ const Students: React.FC = () => {
       </div>
 
       {/* Messages */}
-      {error && (
+      {(error || validationError) && (
         <div className="bg-red-50 border-l-4 border-red-500 p-4 mb-4 rounded">
-          <p className="text-red-700 text-sm">{error}</p>
-          <button onClick={() => setError('')} className="text-red-500 text-xs mt-1 underline">Dismiss</button>
+          <p className="text-red-700 text-sm">{validationError || error}</p>
+          <button onClick={() => { setError(''); setValidationError(''); }} className="text-red-500 text-xs mt-1 underline">Dismiss</button>
         </div>
       )}
       {success && (
@@ -863,7 +963,13 @@ const Students: React.FC = () => {
                       type="text"
                       required
                       value={formData.first_name}
-                      onChange={(e) => setFormData({ ...formData, first_name: e.target.value })}
+                      onChange={(e) => {
+                        if (/\d/.test(e.target.value)) {
+                          setValidationError('First name should not contain numbers.');
+                          return;
+                        }
+                        setFormData({ ...formData, first_name: e.target.value });
+                      }}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
                       placeholder="Student's first name"
                     />
@@ -873,7 +979,13 @@ const Students: React.FC = () => {
                     <input
                       type="text"
                       value={formData.surname}
-                      onChange={(e) => setFormData({ ...formData, surname: e.target.value })}
+                      onChange={(e) => {
+                        if (/\d/.test(e.target.value)) {
+                          setValidationError('Surname should not contain numbers.');
+                          return;
+                        }
+                        setFormData({ ...formData, surname: e.target.value });
+                      }}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
                       placeholder="Student's surname"
                     />
@@ -939,7 +1051,13 @@ const Students: React.FC = () => {
                     <input
                       type="text"
                       value={formData.mobile_number}
-                      onChange={(e) => setFormData({ ...formData, mobile_number: e.target.value })}
+                      onChange={(e) => {
+                        if (e.target.value && /[^0-9]/.test(e.target.value)) {
+                          setValidationError('Mobile number must contain only digits.');
+                          return;
+                        }
+                        setFormData({ ...formData, mobile_number: e.target.value });
+                      }}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
                       placeholder="Primary mobile number"
                     />
@@ -959,7 +1077,19 @@ const Students: React.FC = () => {
                     <input
                       type="text"
                       value={formData.aadhaar_number}
-                      onChange={(e) => setFormData({ ...formData, aadhaar_number: e.target.value })}
+                      maxLength={12}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val && /[^0-9]/.test(val)) {
+                          setValidationError('Aadhaar number must contain only digits.');
+                          return;
+                        }
+                        if (val.length > 12) {
+                          setValidationError('Aadhaar number must be exactly 12 digits.');
+                          return;
+                        }
+                        setFormData({ ...formData, aadhaar_number: val });
+                      }}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
                       placeholder="12-digit Aadhaar"
                     />

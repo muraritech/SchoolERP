@@ -55,6 +55,38 @@ export interface DeviceStatus {
   last_heartbeat_at?: string;
 }
 
+export interface TestCheck {
+  name: string;
+  status: 'pass' | 'warn' | 'fail';
+  message: string;
+  details?: Record<string, any>;
+}
+
+export interface TestDeviceResult {
+  overall: 'pass' | 'warn' | 'fail';
+  device?: { id: number; name: string; ip: string; port: number };
+  checks: TestCheck[];
+  rfid_result?: Record<string, any> | null;
+}
+
+export interface DiagnosticLogEntry {
+  id: number;
+  device_id: number;
+  rfid_id: string;
+  scan_time: string;
+  raw_line: string;
+  owner_name: string;
+  owner_id: number | null;
+  owner_type: string;
+  logged_at: string;
+}
+
+export interface DiagnosticLogsResponse {
+  device_id: number;
+  active: boolean;
+  logs: DiagnosticLogEntry[];
+}
+
 const deviceService = {
   // Get all devices
   getDevices: async (isActive?: boolean): Promise<AttendanceDevice[]> => {
@@ -107,6 +139,38 @@ const deviceService = {
   // Get status of all devices
   getAllDeviceStatus: async (): Promise<DeviceStatus[]> => {
     const response = await api.get('/devices/status/all');
+    return response.data;
+  },
+
+  // Test a device (comprehensive diagnostic)
+  testDevice: async (id: number, rfidId?: string): Promise<TestDeviceResult> => {
+    const params: Record<string, any> = {};
+    if (rfidId) params.rfid_id = rfidId;
+    const response = await api.post(`/devices/${id}/test`, null, { params });
+    return response.data;
+  },
+
+  // Diagnostic mode: start (scans are logged only, no attendance)
+  diagnosticStart: async (id: number): Promise<{ status: string; message: string }> => {
+    const response = await api.post(`/devices/${id}/diagnostic/start`);
+    return response.data;
+  },
+
+  // Diagnostic mode: stop (resume normal attendance)
+  diagnosticStop: async (id: number): Promise<{ status: string; message: string }> => {
+    const response = await api.post(`/devices/${id}/diagnostic/stop`);
+    return response.data;
+  },
+
+  // Diagnostic mode: poll for scan logs
+  diagnosticLogs: async (id: number, sinceId: number = 0): Promise<DiagnosticLogsResponse> => {
+    const response = await api.get(`/devices/${id}/diagnostic/logs`, { params: { since_id: sinceId } });
+    return response.data;
+  },
+
+  // Diagnostic mode: clear log buffer
+  diagnosticClearLogs: async (id: number): Promise<{ message: string }> => {
+    const response = await api.delete(`/devices/${id}/diagnostic/logs`);
     return response.data;
   },
 };

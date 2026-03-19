@@ -157,6 +157,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         { path: '/attendance/daily', label: 'Manual Attendance', icon: FaClipboardCheck, roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/attendance/summary', label: 'Attendance Summary', icon: FaPoll, roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/attendance/devices', label: 'Devices', icon: FaMobileAlt, roles: ['super_admin', 'admin'] },
+        { path: '/attendance/academic-calendar', label: 'Academic Calendar', icon: FaCalendarAlt, roles: ['super_admin', 'admin'] },
       ]
     },
     {
@@ -177,6 +178,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       subItems: [
         { path: '/staff/departments', label: 'Departments', icon: FaBuilding, roles: ['super_admin', 'admin'] },
         { path: '/staff/list', label: 'Staff List', icon: FaUsers, roles: ['super_admin', 'admin'] },
+        { path: '/staff/salary', label: 'Salary', icon: FaMoneyBillWave, roles: ['super_admin', 'admin'] },
       ]
     },
     {
@@ -186,6 +188,13 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         { path: '/fees/structure', label: 'Fee Structure', icon: FaFileInvoiceDollar, roles: ['super_admin', 'admin'] },
         { path: '/fees/payment', label: 'Fee Payment', icon: FaHandHoldingUsd, roles: ['super_admin', 'admin'] },
         { path: '/fees/summary', label: 'Fee Summary', icon: FaReceipt, roles: ['super_admin', 'admin'] },
+      ]
+    },
+    {
+      path: '', label: 'Reports', icon: FaChartBar,
+      roles: ['super_admin', 'admin', 'teacher'],
+      subItems: [
+        { path: '/reports/annual', label: 'Annual Report', icon: FaFileInvoiceDollar, roles: ['super_admin', 'admin', 'teacher'] },
       ]
     },
     {

@@ -194,7 +194,31 @@ async def get_classes(
     """
     Get all active classes with their IDs for student enrollment.
     Returns class_id, class_name, and section_name.
+    Auto-syncs from class_sections if the classes table is missing entries.
     """
+    # Auto-populate classes table from class_sections for entries that don't exist yet
+    class_sections = (
+        db.query(ClassSection, ClassName, Section)
+        .join(ClassName, ClassSection.class_name_id == ClassName.id)
+        .join(Section, ClassSection.section_id == Section.id)
+        .filter(ClassSection.is_active == True)
+        .all()
+    )
+    for cs, cn, sec in class_sections:
+        existing = db.query(Class).filter(
+            Class.class_name == cn.name,
+            Class.section_name == sec.name
+        ).first()
+        if not existing:
+            new_class = Class(
+                name=f"{cn.name} - {sec.name}",
+                class_name=cn.name,
+                section_name=sec.name,
+                is_active=True
+            )
+            db.add(new_class)
+    db.commit()
+
     classes = db.query(Class).filter(Class.is_active == True).order_by(Class.class_name, Class.section_name).all()
     
     return [
@@ -216,12 +240,30 @@ async def create_student(
 ):
     """Create a new student (Admin/Super Admin only)."""
     # Check if admission number already exists
-    existing = db.query(Student).filter(Student.admission_number == student_data.admission_number).first()
-    if existing:
+    existing_adm = db.query(Student).filter(Student.admission_number == student_data.admission_number).first()
+    if existing_adm:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Student with admission number '{student_data.admission_number}' already exists"
         )
+
+    # Check if PEN already exists (if provided)
+    if student_data.pen:
+        existing_pen = db.query(Student).filter(Student.pen == student_data.pen).first()
+        if existing_pen:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Student with PEN '{student_data.pen}' already exists"
+            )
+
+    # Check if Aadhaar number already exists (if provided)
+    if student_data.aadhaar_number:
+        existing_aadhaar = db.query(Student).filter(Student.aadhaar_number == student_data.aadhaar_number).first()
+        if existing_aadhaar:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Student with Aadhaar number '{student_data.aadhaar_number}' already exists"
+            )
     
     # Validate class if provided
     if student_data.class_id:
