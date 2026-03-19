@@ -64,6 +64,7 @@ ALL_MENU_PATHS = [
     {"path": "/settings/whatsapp", "label": "WhatsApp Settings", "parent": "Settings"},
     {"path": "/settings/school", "label": "School Settings", "parent": "Settings"},
     {"path": "/settings/users", "label": "User Management", "parent": "Settings"},
+    {"path": "/reports/annual", "label": "Annual Report", "parent": "Reports"},
 ]
 
 
