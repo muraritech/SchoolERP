@@ -354,6 +354,7 @@ class StudentBase(BaseModel):
     blood_group: Optional[str] = None
     caste: Optional[str] = None
     aadhaar_number: Optional[str] = None
+    pen: Optional[str] = None  # Permanent Education Number
     photo_data: Optional[str] = None  # Base64 encoded photo
     photo_thumbnail: Optional[str] = None  # Base64 thumbnail (auto-generated)
     
@@ -797,6 +798,40 @@ class MarksEntryGridResponse(BaseModel):
     section_name: str
     subjects: List[SubjectColumnInfo]
     students: List[StudentWithMarks]
+
+
+# ==================== STUDENT EXAM ATTENDANCE SCHEMAS ====================
+class AttendanceMonthInfo(BaseModel):
+    """A month available for attendance entry, with working days from academic calendar."""
+    month: int
+    year: int
+    month_name: str
+    total_working_days: int
+
+class StudentAttendanceEntry(BaseModel):
+    """Single student attendance entry for a specific month."""
+    student_id: int
+    month: int
+    year: int
+    total_working_days: int
+    present_days: int
+
+class StudentAttendanceBulkRequest(BaseModel):
+    """Bulk save attendance for students during marks entry."""
+    exam_type_id: int
+    academic_year_id: Optional[int] = None
+    class_section_id: int
+    entries: List[StudentAttendanceEntry]
+
+class StudentAttendanceResponse(BaseModel):
+    """Response for a student's attendance in a month."""
+    id: int
+    student_id: int
+    month: int
+    year: int
+    total_working_days: int
+    present_days: int
+    month_name: Optional[str] = None
 
 
 # ==================== ATTENDANCE DEVICE SCHEMAS ====================
@@ -1377,3 +1412,102 @@ class StaffResponse(StaffBase):
 
     class Config:
         from_attributes = True
+
+
+# ==================== STAFF SALARY SCHEMAS ====================
+class StaffSalaryCalculateRequest(BaseModel):
+    """Request to calculate salary for staff."""
+    month: int
+    year: int
+    total_working_days: int
+    staff_ids: Optional[List[int]] = None  # None = all active staff
+
+class StaffSalaryDetail(BaseModel):
+    """Salary detail for one staff member."""
+    id: Optional[int] = None
+    staff_id: int
+    staff_name: str
+    employee_id: Optional[str] = None
+    designation: Optional[str] = None
+    department_name: Optional[str] = None
+    month: int
+    year: int
+    total_working_days: int
+    days_present: int
+    days_absent: int
+    days_late: int
+    days_half_day: int
+    days_leave: int
+    base_salary: float
+    deduction: float
+    net_salary: float
+    remarks: Optional[str] = None
+
+class StaffSalaryResponse(BaseModel):
+    """Response for salary calculation."""
+    month: int
+    year: int
+    total_working_days: int
+    staff_salaries: List[StaffSalaryDetail]
+    summary: dict  # total_base, total_deduction, total_net
+
+
+# ==================== ACADEMIC CALENDAR SCHEMAS ====================
+class AcademicCalendarHolidayBase(BaseModel):
+    holiday_date: date
+    name: str
+    remarks: Optional[str] = None
+
+class AcademicCalendarHolidayCreate(AcademicCalendarHolidayBase):
+    pass
+
+class AcademicCalendarHolidayResponse(AcademicCalendarHolidayBase):
+    id: int
+    calendar_id: int
+    created_at: datetime
+    class Config:
+        from_attributes = True
+
+class AcademicCalendarBase(BaseModel):
+    academic_year_id: int
+    class_name_id: int
+    month: int
+    year: int
+    total_working_days: int
+
+class AcademicCalendarCreate(AcademicCalendarBase):
+    pass
+
+class AcademicCalendarBulkCreate(BaseModel):
+    academic_year_id: int
+    class_name_ids: List[int]
+    months: List[int]
+    year: int
+    total_working_days: int
+
+class AcademicCalendarUpdate(BaseModel):
+    total_working_days: Optional[int] = None
+    is_active: Optional[bool] = None
+
+class AcademicCalendarResponse(AcademicCalendarBase):
+    id: int
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    class_name: Optional[str] = None
+    academic_year_name: Optional[str] = None
+    holidays: List[AcademicCalendarHolidayResponse] = []
+    holiday_count: int = 0
+    effective_working_days: int = 0
+    class Config:
+        from_attributes = True
+
+class AcademicCalendarSummaryResponse(BaseModel):
+    academic_year_id: int
+    academic_year_name: str
+    class_name_id: int
+    class_name: str
+    months: List[dict]
+    total_working_days: int
+    total_holidays: int
+    total_effective_days: int

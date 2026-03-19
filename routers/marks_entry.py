@@ -6,11 +6,13 @@ from database import get_db
 from models import (
     StudentExamMark, Student, Subject, ExamType, AcademicYear, 
     ClassSection, ClassName, Section, SubjectClassSection, Class,
-    ExaminationSchedule, ExaminationScheduleClassSection, ExaminationScheduleSubject
+    ExaminationSchedule, ExaminationScheduleClassSection, ExaminationScheduleSubject,
+    AcademicCalendar, AcademicCalendarHoliday, StudentExamAttendance
 )
 from schemas import (
     MarksEntryRequest, MarksEntryGridResponse, SubjectColumnInfo, 
-    StudentWithMarks, StudentMarkEntry, SubjectMarkEntry
+    StudentWithMarks, StudentMarkEntry, SubjectMarkEntry,
+    AttendanceMonthInfo, StudentAttendanceBulkRequest, StudentAttendanceResponse
 )
 from auth import get_current_user, require_role, User
 
@@ -297,3 +299,132 @@ async def get_exams_by_academic_year(
         }
         for et in all_exams
     ]
+
+
+# ==================== ATTENDANCE DURING MARKS ENTRY ====================
+
+MONTH_NAMES = [
+    "", "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+]
+
+
+@router.get("/attendance-months", summary="Get attendance months from academic calendar")
+async def get_attendance_months(
+    academic_year_id: int,
+    class_section_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Get months with working days from the academic calendar for the class.
+    Matches via class_name_id from ClassSection.
+    """
+    cs = db.query(ClassSection).filter(ClassSection.id == class_section_id).first()
+    if not cs:
+        raise HTTPException(status_code=404, detail="Class section not found")
+
+    calendars = (
+        db.query(AcademicCalendar)
+        .filter(
+            AcademicCalendar.academic_year_id == academic_year_id,
+            AcademicCalendar.class_name_id == cs.class_name_id,
+            AcademicCalendar.is_active == True,
+        )
+        .order_by(AcademicCalendar.year, AcademicCalendar.month)
+        .all()
+    )
+
+    result = []
+    for cal in calendars:
+        h_count = len(cal.holidays or [])
+        effective = max(0, cal.total_working_days - h_count)
+        result.append(AttendanceMonthInfo(
+            month=cal.month,
+            year=cal.year,
+            month_name=MONTH_NAMES[cal.month] if 1 <= cal.month <= 12 else f"Month {cal.month}",
+            total_working_days=effective,
+        ))
+    return result
+
+
+@router.get("/attendance", summary="Get saved attendance for students")
+async def get_attendance(
+    exam_type_id: int,
+    class_section_id: int,
+    academic_year_id: Optional[int] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Get existing manual attendance entries for an exam/class.
+    Returns dict: { "studentId_month_year": { present_days, total_working_days } }
+    """
+    q = db.query(StudentExamAttendance).filter(
+        StudentExamAttendance.exam_type_id == exam_type_id,
+        StudentExamAttendance.class_section_id == class_section_id,
+    )
+    if academic_year_id:
+        q = q.filter(StudentExamAttendance.academic_year_id == academic_year_id)
+
+    records = q.all()
+    result = {}
+    for r in records:
+        key = f"{r.student_id}_{r.month}_{r.year}"
+        result[key] = {
+            "id": r.id,
+            "student_id": r.student_id,
+            "month": r.month,
+            "year": r.year,
+            "total_working_days": r.total_working_days,
+            "present_days": r.present_days,
+        }
+    return result
+
+
+@router.post("/attendance", summary="Save/Update attendance for students")
+async def save_attendance(
+    data: StudentAttendanceBulkRequest,
+    current_user: User = Depends(require_role("super_admin", "admin", "teacher")),
+    db: Session = Depends(get_db),
+):
+    """
+    Bulk upsert manual attendance entries entered during marks entry.
+    """
+    created_count = 0
+    updated_count = 0
+
+    for entry in data.entries:
+        existing = db.query(StudentExamAttendance).filter(
+            StudentExamAttendance.student_id == entry.student_id,
+            StudentExamAttendance.exam_type_id == data.exam_type_id,
+            StudentExamAttendance.class_section_id == data.class_section_id,
+            StudentExamAttendance.month == entry.month,
+            StudentExamAttendance.year == entry.year,
+        )
+        if data.academic_year_id:
+            existing = existing.filter(
+                StudentExamAttendance.academic_year_id == data.academic_year_id
+            )
+        existing = existing.first()
+
+        if existing:
+            existing.total_working_days = entry.total_working_days
+            existing.present_days = entry.present_days
+            updated_count += 1
+        else:
+            rec = StudentExamAttendance(
+                student_id=entry.student_id,
+                exam_type_id=data.exam_type_id,
+                academic_year_id=data.academic_year_id,
+                class_section_id=data.class_section_id,
+                month=entry.month,
+                year=entry.year,
+                total_working_days=entry.total_working_days,
+                present_days=entry.present_days,
+            )
+            db.add(rec)
+            created_count += 1
+
+    db.commit()
+    return {"message": "Attendance saved", "created": created_count, "updated": updated_count}

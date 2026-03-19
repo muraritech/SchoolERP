@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from database import engine, Base
-from routers import auth, subjects, students, class_names, sections, class_sections, grades, academic_years, exam_types, examination_schedules, marks_entry, devices, attendance, sms, results, dashboard, chat, role_access, fees, payment_gateway, whatsapp, school_settings, helpdesk, departments, staff, staff_attendance
+from routers import auth, subjects, students, class_names, sections, class_sections, grades, academic_years, exam_types, examination_schedules, marks_entry, devices, attendance, sms, results, dashboard, chat, role_access, fees, payment_gateway, whatsapp, school_settings, helpdesk, departments, staff, staff_attendance, staff_salary, push_receiver, academic_calendar, reports
 from config import settings
 
 # Create database tables on startup (with error handling)
@@ -17,9 +17,12 @@ async def lifespan(app: FastAPI):
     """Application lifespan context manager."""
     # Startup
     print(f"Starting {settings.APP_NAME} v{settings.APP_VERSION}")
+    from services.device_listener import device_listener_manager
+    await device_listener_manager.resume_active_devices()
     yield
     # Shutdown
     print(f"Shutting down {settings.APP_NAME}")
+    await device_listener_manager.stop_all()
 
 # Initialize FastAPI application
 app = FastAPI(
@@ -65,6 +68,10 @@ app.include_router(helpdesk.router)
 app.include_router(departments.router)
 app.include_router(staff.router)
 app.include_router(staff_attendance.router)
+app.include_router(staff_salary.router)
+app.include_router(push_receiver.router)
+app.include_router(academic_calendar.router)
+app.include_router(reports.router)
 
 @app.get("/", tags=["Health"])
 async def root():

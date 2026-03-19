@@ -6,7 +6,10 @@ import marksEntryService, {
   MarksEntryRequest,
   SubjectMarkEntry,
   ClassSectionOption,
-  ExamOption
+  ExamOption,
+  AttendanceMonthInfo,
+  SavedAttendanceMap,
+  StudentAttendanceEntry
 } from '../../services/marksEntryService';
 import academicYearService, { AcademicYear } from '../../services/academicYearService';
 import classNameService, { ClassName } from '../../services/classNameService';
@@ -26,6 +29,13 @@ const MarksEntry: React.FC = () => {
   // Grid state
   const [gridData, setGridData] = useState<MarksEntryGridResponse | null>(null);
   const [marksInput, setMarksInput] = useState<{ [key: string]: string }>({});
+  
+  // Attendance state
+  const [attendanceMonths, setAttendanceMonths] = useState<AttendanceMonthInfo[]>([]);
+  const [selectedAttMonths, setSelectedAttMonths] = useState<AttendanceMonthInfo[]>([]);
+  const [attendanceInput, setAttendanceInput] = useState<{ [key: string]: string }>({}); // key: studentId_month_year
+  const [savingAttendance, setSavingAttendance] = useState(false);
+  const [showAttendance, setShowAttendance] = useState(false);
   
   // UI state
   const [loading, setLoading] = useState(false);
@@ -136,6 +146,40 @@ const MarksEntry: React.FC = () => {
         });
       });
       setMarksInput(initialMarks);
+
+      // Fetch attendance months from academic calendar
+      if (selectedAcademicYearId && selectedSectionId) {
+        try {
+          const [months, savedAtt] = await Promise.all([
+            marksEntryService.getAttendanceMonths(selectedAcademicYearId, selectedSectionId),
+            marksEntryService.getAttendance(selectedExamId!, selectedSectionId, selectedAcademicYearId || undefined),
+          ]);
+          setAttendanceMonths(months);
+          // Auto-select first 2 months if none selected yet
+          if (months.length > 0) {
+            setSelectedAttMonths(months.slice(0, Math.min(2, months.length)));
+          }
+          // Initialize attendance input from saved data
+          const initialAtt: { [key: string]: string } = {};
+          data.students.forEach(student => {
+            months.forEach(m => {
+              const key = `${student.student_id}_${m.month}_${m.year}`;
+              if (savedAtt[key]) {
+                initialAtt[key] = savedAtt[key].present_days.toString();
+              } else {
+                initialAtt[key] = '';
+              }
+            });
+          });
+          setAttendanceInput(initialAtt);
+          setShowAttendance(months.length > 0);
+        } catch (err) {
+          console.error('Failed to fetch attendance months:', err);
+          setAttendanceMonths([]);
+          setSelectedAttMonths([]);
+          setShowAttendance(false);
+        }
+      }
     } catch (err: any) {
       setError(err.response?.data?.detail || 'Failed to fetch marks data');
     } finally {
@@ -149,6 +193,10 @@ const MarksEntry: React.FC = () => {
     setSelectedSectionId(null);
     setGridData(null);
     setMarksInput({});
+    setAttendanceMonths([]);
+    setSelectedAttMonths([]);
+    setAttendanceInput({});
+    setShowAttendance(false);
     setError('');
     setSuccess('');
   };
@@ -211,9 +259,31 @@ const MarksEntry: React.FC = () => {
       };
 
       const result = await marksEntryService.updateMarks(request);
-      setSuccess(`Marks updated successfully! (${result.created} created, ${result.updated} updated)`);
+
+      // Also save attendance if months are selected
+      let attMsg = '';
+      if (selectedAttMonths.length > 0) {
+        const attEntries: StudentAttendanceEntry[] = [];
+        gridData.students.forEach(student => {
+          selectedAttMonths.forEach(m => {
+            const aKey = `${student.student_id}_${m.month}_${m.year}`;
+            const aVal = attendanceInput[aKey];
+            if (aVal !== undefined && aVal !== '') {
+              attEntries.push({ student_id: student.student_id, month: m.month, year: m.year, total_working_days: m.total_working_days, present_days: parseInt(aVal) });
+            }
+          });
+        });
+        if (attEntries.length > 0) {
+          const attResult = await marksEntryService.saveAttendance({
+            exam_type_id: gridData.exam_type_id, academic_year_id: gridData.academic_year_id, class_section_id: gridData.class_section_id, entries: attEntries,
+          });
+          attMsg = ` | Attendance: ${attResult.created} created, ${attResult.updated} updated`;
+        }
+      }
+
+      setSuccess(`Marks updated successfully! (${result.created} created, ${result.updated} updated)${attMsg}`);
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to update marks');
+      setError(err.response?.data?.detail || 'Failed to update');
     } finally {
       setSaving(false);
     }
@@ -390,7 +460,7 @@ const MarksEntry: React.FC = () => {
               setMarksInput(updated);
             }}>Clear All</button>
             <button className="bg-orange-600 hover:bg-orange-700 text-white px-3 py-1 rounded text-xs font-medium" onClick={handleUpdateMarks} disabled={saving}>
-              {saving ? 'Updating All...' : 'Update All Marks'}
+              {saving ? 'Saving All...' : 'Save All'}
             </button>
           </div>
           {/* Summary Feedback */}
@@ -412,6 +482,34 @@ const MarksEntry: React.FC = () => {
               }, 0)
             }</span>
           </div>
+          {/* Attendance Month Selector */}
+          {showAttendance && attendanceMonths.length > 0 && (
+            <div className="px-4 py-2 border-b border-gray-200 bg-orange-50 flex items-center gap-3 flex-wrap">
+              <span className="text-xs font-medium text-orange-700">📋 Attendance Months:</span>
+              {attendanceMonths.map(m => {
+                const isSel = selectedAttMonths.some(sm => sm.month === m.month && sm.year === m.year);
+                return (
+                  <button
+                    key={`${m.month}_${m.year}`}
+                    type="button"
+                    onClick={() => {
+                      if (isSel) {
+                        setSelectedAttMonths(prev => prev.filter(sm => !(sm.month === m.month && sm.year === m.year)));
+                      } else if (selectedAttMonths.length < 2) {
+                        setSelectedAttMonths(prev => [...prev, m]);
+                      }
+                    }}
+                    className={`px-2.5 py-0.5 rounded-full text-xs border transition-colors ${
+                      isSel ? 'bg-orange-500 text-white border-orange-500' : 'bg-white text-gray-600 border-gray-300 hover:border-orange-400'
+                    }`}
+                  >
+                    {m.month_name} ({m.total_working_days}d)
+                  </button>
+                );
+              })}
+              <span className="text-[10px] text-gray-400 ml-1">(max 2)</span>
+            </div>
+          )}
           {/* Table */}
           <div className="overflow-x-auto">
             <table className="min-w-full">
@@ -419,6 +517,11 @@ const MarksEntry: React.FC = () => {
                 <tr className="bg-gray-50">
                   <th className="px-4 py-2 text-left text-sm font-medium text-gray-700 border-b sticky left-0 bg-gray-50">Student Name</th>
                   <th className="px-4 py-2 text-left text-xs font-medium text-gray-700 border-b sticky left-32 bg-gray-50">Admission No</th>
+                  {[...selectedAttMonths].sort((a, b) => a.year === b.year ? a.month - b.month : a.year - b.year).map(m => (
+                    <th key={`att-h1-${m.month}_${m.year}`} className="px-2 py-1 text-center text-xs border-b bg-orange-50" colSpan={2}>
+                      <div className="font-semibold text-orange-700">{m.month_name} {m.year}</div>
+                    </th>
+                  ))}
                   {gridData.subjects.map(subject => (
                     <th key={subject.subject_id} className="px-4 py-1 text-center text-xs text-gray-500 border-b">
                       <div>Min : {subject.min_marks}</div>
@@ -430,6 +533,12 @@ const MarksEntry: React.FC = () => {
                 <tr className="border-b border-gray-200">
                   <th className="px-4 py-2 text-left text-sm font-medium text-gray-700 border-b sticky left-0 bg-gray-50"></th>
                   <th className="px-4 py-2 text-left text-xs font-medium text-gray-700 border-b sticky left-32 bg-gray-50"></th>
+                  {[...selectedAttMonths].sort((a, b) => a.year === b.year ? a.month - b.month : a.year - b.year).map(m => (
+                    <React.Fragment key={`att-h2-${m.month}_${m.year}`}>
+                      <th className="px-2 py-1 text-center text-[10px] text-orange-600 bg-orange-50 border-b">Working Days</th>
+                      <th className="px-2 py-1 text-center text-[10px] text-orange-600 bg-orange-50 border-b">Present Days</th>
+                    </React.Fragment>
+                  ))}
                   {gridData.subjects.map(subject => (
                     <th key={`name-${subject.subject_id}`} className="px-4 py-2 text-center text-sm font-medium text-gray-700">
                       {subject.subject_name}
@@ -440,7 +549,7 @@ const MarksEntry: React.FC = () => {
               <tbody>
                 {gridData.students.length === 0 ? (
                   <tr>
-                    <td colSpan={gridData.subjects.length + 3} className="px-4 py-8 text-center text-gray-500">
+                    <td colSpan={gridData.subjects.length + 3 + selectedAttMonths.length * 2} className="px-4 py-8 text-center text-gray-500">
                       No students found in this class section.
                     </td>
                   </tr>
@@ -453,6 +562,31 @@ const MarksEntry: React.FC = () => {
                       <td className="px-4 py-3 text-xs text-gray-500 sticky left-32 bg-white">
                         {student.admission_number}
                       </td>
+                      {[...selectedAttMonths].sort((a, b) => a.year === b.year ? a.month - b.month : a.year - b.year).map(m => {
+                        const attKey = `${student.student_id}_${m.month}_${m.year}`;
+                        const presentVal = attendanceInput[attKey] || '';
+                        const attInvalid = presentVal !== '' && (parseInt(presentVal) < 0 || parseInt(presentVal) > m.total_working_days || isNaN(parseInt(presentVal)));
+                        return (
+                          <React.Fragment key={`att-${m.month}_${m.year}`}>
+                            <td className="px-2 py-2 text-center bg-orange-50/50 border-l border-orange-200">
+                              <span className="inline-block bg-blue-50 text-blue-700 font-semibold px-2 py-0.5 rounded text-xs">{m.total_working_days}</span>
+                            </td>
+                            <td className="px-2 py-2 text-center bg-orange-50/30">
+                              <input
+                                type="number"
+                                value={presentVal}
+                                onChange={e => setAttendanceInput(prev => ({ ...prev, [attKey]: e.target.value }))}
+                                min={0}
+                                max={m.total_working_days}
+                                className={`w-14 px-1 py-1 border rounded text-center text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 ${
+                                  attInvalid ? 'border-red-500 bg-red-50' : 'border-orange-300'
+                                }`}
+                                placeholder="0"
+                              />
+                            </td>
+                          </React.Fragment>
+                        );
+                      })}
                       {gridData.subjects.map(subject => {
                         const key = `${student.student_id}_${subject.subject_id}`;
                         const value = marksInput[key] || '';
@@ -532,15 +666,31 @@ const MarksEntry: React.FC = () => {
                                 subjects
                               };
                               const result = await marksEntryService.updateMarks(request);
-                              setSuccess(`Marks updated for ${student.student_name}! (${result.created} created, ${result.updated} updated)`);
+                              // Save attendance for this student
+                              let attMsg = '';
+                              if (selectedAttMonths.length > 0) {
+                                const attEntries: StudentAttendanceEntry[] = [];
+                                selectedAttMonths.forEach(m => {
+                                  const aKey = `${student.student_id}_${m.month}_${m.year}`;
+                                  const aVal = attendanceInput[aKey];
+                                  if (aVal !== undefined && aVal !== '') {
+                                    attEntries.push({ student_id: student.student_id, month: m.month, year: m.year, total_working_days: m.total_working_days, present_days: parseInt(aVal) });
+                                  }
+                                });
+                                if (attEntries.length > 0) {
+                                  const ar = await marksEntryService.saveAttendance({ exam_type_id: gridData.exam_type_id, academic_year_id: gridData.academic_year_id, class_section_id: gridData.class_section_id, entries: attEntries });
+                                  attMsg = ` | Att: ${ar.created}+${ar.updated}`;
+                                }
+                              }
+                              setSuccess(`Updated ${student.student_name}! (Marks: ${result.created}+${result.updated}${attMsg})`);
                             } catch (err: any) {
-                              setError(err.response?.data?.detail || 'Failed to update marks');
+                              setError(err.response?.data?.detail || 'Failed to update');
                             } finally {
                               setSaving(false);
                             }
                           }}
                         >
-                          {saving ? 'Updating...' : 'Update Marks'}
+                          {saving ? 'Saving...' : 'Update'}
                         </button>
                       </td>
                     </tr>
@@ -551,6 +701,8 @@ const MarksEntry: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Attendance is now integrated into the marks grid above */}
     </div>
   );
 };

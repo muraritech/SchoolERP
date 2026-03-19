@@ -25,6 +25,7 @@ const WELCOME_MSG = `Hello! I'm your School ERP assistant. I can help you with:
 **3.** 📝 **Marks & Assessment** — View exam results and grades
 **4.** 💰 **Fee Details** — Check fee status, payments & dues
 **5.** 👨‍🏫 **Staff Details** — Subjects, classes & attendance
+**6.** 📚 **Know Your App** — Complete guide to every feature
 
 Just type your query below or try one of the suggestions!`;
 
@@ -44,6 +45,7 @@ const ChatWidget: React.FC = () => {
         'marks of <student>',
         'fees of <student>',
         'staff details of <name>',
+        'Know Your App',
       ],
     },
   ]);
@@ -568,6 +570,19 @@ const ChatWidget: React.FC = () => {
           </div>
           <FiChevronDown className="text-gray-500 -rotate-90 text-xs" />
         </button>
+        <button
+          onClick={() => handleSend('Know Your App')}
+          className="w-full flex items-center gap-3 bg-gradient-to-r from-cyan-500/20 to-blue-500/20 hover:from-cyan-500/30 hover:to-blue-500/30 border border-cyan-500/20 hover:border-cyan-500/40 rounded-xl px-4 py-3 transition-all duration-200 group"
+        >
+          <div className="w-9 h-9 rounded-lg bg-cyan-500/20 flex items-center justify-center">
+            <span className="text-base">📚</span>
+          </div>
+          <div className="text-left flex-1">
+            <div className="text-sm font-semibold text-white group-hover:text-cyan-300 transition-colors">Know Your App</div>
+            <div className="text-[10px] text-gray-500">Step-by-step guide to every feature, with examples & FAQ</div>
+          </div>
+          <FiChevronDown className="text-gray-500 -rotate-90 text-xs" />
+        </button>
       </div>
     );
   };
@@ -595,6 +610,74 @@ const ChatWidget: React.FC = () => {
     );
   };
 
+  /** Know Your App — main category menu */
+  const renderKnowYourAppCard = (data: any, content: string) => {
+    const categories: any[] = data?.categories || [];
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center gap-2 bg-gradient-to-r from-cyan-500/20 to-blue-500/20 rounded-lg px-3 py-2">
+          <span className="text-base">📚</span>
+          <div>
+            <div className="font-bold text-white text-sm">Know Your App</div>
+            <div className="text-[10px] text-gray-400">Select a topic to learn step-by-step</div>
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          {categories.map((cat: any, i: number) => (
+            <button
+              key={i}
+              onClick={() => handleSend(`${cat.icon} ${cat.title}`)}
+              className="w-full flex items-center gap-2.5 bg-white/5 hover:bg-white/10 border border-white/5 hover:border-cyan-500/30 rounded-lg px-3 py-2 transition-all duration-200 group"
+            >
+              <span className="text-base flex-shrink-0">{cat.icon}</span>
+              <div className="text-left flex-1 min-w-0">
+                <div className="text-[12px] font-semibold text-white group-hover:text-cyan-300 transition-colors">{cat.title}</div>
+                <div className="text-[10px] text-gray-500 truncate">{cat.summary}</div>
+              </div>
+              <FiChevronDown className="text-gray-600 -rotate-90 text-xs flex-shrink-0" />
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  /** Know Your App — detailed feature guide with FAQ */
+  const renderKBDetailCard = (data: any, content: string) => {
+    const faq: any[] = data?.faq || [];
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center gap-2 bg-gradient-to-r from-cyan-500/20 to-blue-500/20 rounded-lg px-3 py-2">
+          <span className="text-base">{data?.icon || '📖'}</span>
+          <div>
+            <div className="font-bold text-white text-sm">{data?.title || 'Guide'}</div>
+            <div className="text-[10px] text-gray-400">Step-by-step instructions</div>
+          </div>
+        </div>
+        {renderTextCard(content)}
+        {faq.length > 0 && (
+          <div className="mt-2">
+            <div className="text-[11px] font-semibold text-cyan-400 mb-1.5 px-1">❓ Frequently Asked Questions</div>
+            <div className="space-y-1.5">
+              {faq.map((item: any, i: number) => (
+                <div key={i} className="bg-white/5 rounded-lg px-3 py-2 border border-white/5">
+                  <div className="text-[11px] font-medium text-white mb-0.5">Q: {item.q}</div>
+                  <div className="text-[10px] text-gray-400">A: {item.a}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        <button
+          onClick={() => handleSend('Know Your App')}
+          className="w-full flex items-center justify-center gap-1.5 bg-white/5 hover:bg-white/10 border border-white/10 text-cyan-400 text-[11px] font-medium rounded-lg px-3 py-1.5 transition-all duration-200"
+        >
+          ← Back to All Topics
+        </button>
+      </div>
+    );
+  };
+
   /** Main adaptive card renderer — picks the right card based on data.card_type or tool_used */
   const renderAdaptiveCard = (msg: Message) => {
     const { data, content, tool_used } = msg;
@@ -608,6 +691,12 @@ const ChatWidget: React.FC = () => {
 
     // Raise ticket card
     if (cardType === 'raise_ticket') return renderRaiseTicketCard(content);
+
+    // Know Your App — category menu
+    if (cardType === 'know_your_app') return renderKnowYourAppCard(data, content);
+
+    // Know Your App — detail page
+    if (cardType === 'kb_detail') return renderKBDetailCard(data, content);
 
     // Fee summary card
     if (cardType === 'fee_summary') return renderFeeCard(data, content);
@@ -664,16 +753,16 @@ const ChatWidget: React.FC = () => {
       {!isOpen && (
         <button
           onClick={() => setIsOpen(true)}
-          className="fixed bottom-5 right-5 z-50 w-14 h-14 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white shadow-xl hover:shadow-2xl hover:scale-110 transition-all duration-300 flex items-center justify-center group"
+          className="fixed bottom-5 right-5 z-50 w-14 h-14 rounded-full bg-gradient-to-br from-emerald-400 via-cyan-500 to-blue-600 text-white shadow-[0_0_20px_rgba(6,182,212,0.5)] hover:shadow-[0_0_30px_rgba(6,182,212,0.7)] hover:scale-110 transition-all duration-300 flex items-center justify-center group"
         >
-          <FaRobot className="text-xl group-hover:rotate-12 transition-transform" />
+          <FaRobot className="text-xl group-hover:rotate-12 transition-transform drop-shadow-lg" />
           {unreadCount > 0 && (
             <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center animate-bounce">
               {unreadCount}
             </span>
           )}
           {/* Pulse ring */}
-          <span className="absolute inset-0 rounded-full bg-indigo-500 animate-ping opacity-20" />
+          <span className="absolute inset-0 rounded-full bg-cyan-400 animate-ping opacity-20" />
         </button>
       )}
 

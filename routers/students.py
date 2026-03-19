@@ -194,7 +194,31 @@ async def get_classes(
     """
     Get all active classes with their IDs for student enrollment.
     Returns class_id, class_name, and section_name.
+    Auto-syncs from class_sections if the classes table is missing entries.
     """
+    # Auto-populate classes table from class_sections for entries that don't exist yet
+    class_sections = (
+        db.query(ClassSection, ClassName, Section)
+        .join(ClassName, ClassSection.class_name_id == ClassName.id)
+        .join(Section, ClassSection.section_id == Section.id)
+        .filter(ClassSection.is_active == True)
+        .all()
+    )
+    for cs, cn, sec in class_sections:
+        existing = db.query(Class).filter(
+            Class.class_name == cn.name,
+            Class.section_name == sec.name
+        ).first()
+        if not existing:
+            new_class = Class(
+                name=f"{cn.name} - {sec.name}",
+                class_name=cn.name,
+                section_name=sec.name,
+                is_active=True
+            )
+            db.add(new_class)
+    db.commit()
+
     classes = db.query(Class).filter(Class.is_active == True).order_by(Class.class_name, Class.section_name).all()
     
     return [

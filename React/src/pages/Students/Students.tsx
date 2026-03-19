@@ -138,14 +138,7 @@ const Students: React.FC = () => {
 
   const loadClasses = async () => {
     try {
-      const classSections = await classSectionService.listClassSections();
-      // Map to ClassInfo format for the enrollment dropdown
-      const classList: ClassInfo[] = classSections.map(cs => ({
-        id: cs.id,
-        class_name: cs.class_name,
-        section_name: cs.section_name,
-        display_name: `${cs.class_name} - ${cs.section_name}`
-      }));
+      const classList = await studentService.getClasses();
       setClasses(classList);
     } catch (err) {
       console.error('Failed to load classes:', err);
@@ -211,14 +204,14 @@ const Students: React.FC = () => {
       setValidationError('Surname should not contain numbers.');
       return;
     }
-    // Validation: Mobile number should not contain alphabets
-    if (/[a-zA-Z]/.test(formData.mobile_number)) {
-      setValidationError('Mobile number should not contain alphabets.');
+    // Validation: Mobile number must contain only digits
+    if (formData.mobile_number && /[^0-9]/.test(formData.mobile_number)) {
+      setValidationError('Mobile number must contain only digits.');
       return;
     }
-    // Validation: Aadhaar number max 12 digits
-    if (formData.aadhaar_number && formData.aadhaar_number.length > 12) {
-      setValidationError('Aadhaar number should not be more than 12 digits.');
+    // Validation: Aadhaar number must be exactly 12 digits
+    if (formData.aadhaar_number && (formData.aadhaar_number.length !== 12 || /[^0-9]/.test(formData.aadhaar_number))) {
+      setValidationError('Aadhaar number must be exactly 12 digits.');
       return;
     }
 
@@ -238,13 +231,30 @@ const Students: React.FC = () => {
 
     setLoading(true);
     try {
-      await studentService.createStudent(formData);
+      // Clean form data: convert empty strings to undefined/null for optional fields
+      const cleanedData: Record<string, any> = {};
+      for (const [key, value] of Object.entries(formData)) {
+        if (value === '' || value === undefined) {
+          // Omit empty strings and undefined values so backend uses defaults (None)
+          continue;
+        }
+        cleanedData[key] = value;
+      }
+      // Ensure required fields are always present
+      cleanedData.admission_number = formData.admission_number;
+      cleanedData.first_name = formData.first_name;
+      await studentService.createStudent(cleanedData as StudentCreate);
       setSuccess('Student created successfully!');
       setShowModal(false);
       resetForm();
       loadStudents();
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to create student');
+      const detail = err.response?.data?.detail;
+      if (Array.isArray(detail)) {
+        setError(detail.map((e: any) => e.msg || JSON.stringify(e)).join('; '));
+      } else {
+        setError(detail || 'Failed to create student');
+      }
     } finally {
       setLoading(false);
     }
@@ -283,7 +293,12 @@ const Students: React.FC = () => {
       resetForm();
       loadStudents();
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to update student');
+      const detail = err.response?.data?.detail;
+      if (Array.isArray(detail)) {
+        setError(detail.map((e: any) => e.msg || JSON.stringify(e)).join('; '));
+      } else {
+        setError(detail || 'Failed to update student');
+      }
     } finally {
       setLoading(false);
     }
@@ -949,8 +964,10 @@ const Students: React.FC = () => {
                       required
                       value={formData.first_name}
                       onChange={(e) => {
-                        // Prevent numbers in first name
-                        if (/\d/.test(e.target.value)) return;
+                        if (/\d/.test(e.target.value)) {
+                          setValidationError('First name should not contain numbers.');
+                          return;
+                        }
                         setFormData({ ...formData, first_name: e.target.value });
                       }}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
@@ -963,8 +980,10 @@ const Students: React.FC = () => {
                       type="text"
                       value={formData.surname}
                       onChange={(e) => {
-                        // Prevent numbers in surname
-                        if (/\d/.test(e.target.value)) return;
+                        if (/\d/.test(e.target.value)) {
+                          setValidationError('Surname should not contain numbers.');
+                          return;
+                        }
                         setFormData({ ...formData, surname: e.target.value });
                       }}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
@@ -1033,8 +1052,10 @@ const Students: React.FC = () => {
                       type="text"
                       value={formData.mobile_number}
                       onChange={(e) => {
-                        // Prevent alphabets in mobile number
-                        if (/[a-zA-Z]/.test(e.target.value)) return;
+                        if (e.target.value && /[^0-9]/.test(e.target.value)) {
+                          setValidationError('Mobile number must contain only digits.');
+                          return;
+                        }
                         setFormData({ ...formData, mobile_number: e.target.value });
                       }}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
@@ -1058,9 +1079,16 @@ const Students: React.FC = () => {
                       value={formData.aadhaar_number}
                       maxLength={12}
                       onChange={(e) => {
-                        // Only allow up to 12 digits
-                        if (e.target.value.length > 12) return;
-                        setFormData({ ...formData, aadhaar_number: e.target.value });
+                        const val = e.target.value;
+                        if (val && /[^0-9]/.test(val)) {
+                          setValidationError('Aadhaar number must contain only digits.');
+                          return;
+                        }
+                        if (val.length > 12) {
+                          setValidationError('Aadhaar number must be exactly 12 digits.');
+                          return;
+                        }
+                        setFormData({ ...formData, aadhaar_number: val });
                       }}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
                       placeholder="12-digit Aadhaar"
