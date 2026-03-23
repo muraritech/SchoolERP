@@ -98,7 +98,7 @@ const LoginScreen = () => {
               Use your school credentials to login
             </Text>
             <Text style={styles.infoText}>
-              Offline demo: {OFFLINE_DEMO_CREDENTIALS.EMAIL} / {OFFLINE_DEMO_CREDENTIALS.PASSWORD}
+              Demo: {OFFLINE_DEMO_CREDENTIALS.EMAIL} / {OFFLINE_DEMO_CREDENTIALS.PASSWORD}
             </Text>
           </View>
         </View>

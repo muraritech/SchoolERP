@@ -13,14 +13,21 @@ import apiClient from '../services/apiClient';
 import { API_ENDPOINTS, COLORS } from '../config/constants';
 import { DashboardStats } from '../types';
 import OfflineIndicator from '../components/OfflineIndicator';
+import { demoDashboardStats } from '../services/demoData';
 
 const DashboardScreen = () => {
-  const { user } = useAuth();
+  const { user, isDemoMode } = useAuth();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const fetchDashboardData = async () => {
+    if (isDemoMode) {
+      setStats(demoDashboardStats);
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     try {
       const data = await apiClient.get<DashboardStats>(API_ENDPOINTS.DASHBOARD);
       setStats(data);
@@ -67,7 +74,7 @@ const DashboardScreen = () => {
         <View style={styles.statsContainer}>
           <View style={styles.statsRow}>
             <StatCard
-              title="Total Students"
+              title={isDemoMode ? "My Children" : "Total Students"}
               value={stats.total_students}
               color={COLORS.primary}
               icon="👨‍🎓"
@@ -82,8 +89,8 @@ const DashboardScreen = () => {
 
           <View style={styles.statsRow}>
             <StatCard
-              title="Total Classes"
-              value={stats.total_classes}
+              title={isDemoMode ? "Class" : "Total Classes"}
+              value={isDemoMode ? "5-A" : stats.total_classes}
               color={COLORS.info}
               icon="🏫"
             />
@@ -114,9 +121,9 @@ const DashboardScreen = () => {
       <View style={styles.quickActions}>
         <Text style={styles.sectionTitle}>Quick Actions</Text>
         <View style={styles.actionsGrid}>
-          <QuickActionButton title="Mark Attendance" icon="✓" />
-          <QuickActionButton title="View Students" icon="👥" />
-          <QuickActionButton title="Fee Collection" icon="💳" />
+          <QuickActionButton title={isDemoMode ? "View Attendance" : "Mark Attendance"} icon="✓" />
+          <QuickActionButton title={isDemoMode ? "My Children" : "View Students"} icon="👥" />
+          <QuickActionButton title={isDemoMode ? "Fee Details" : "Fee Collection"} icon="💳" />
           <QuickActionButton title="Exam Results" icon="📊" />
         </View>
       </View>

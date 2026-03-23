@@ -7,16 +7,24 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
+import { useAuth } from '../contexts/AuthContext';
 import apiClient from '../services/apiClient';
 import { API_ENDPOINTS, COLORS } from '../config/constants';
 import { Exam } from '../types';
 import OfflineIndicator from '../components/OfflineIndicator';
+import { demoExams } from '../services/demoData';
 
 const ExamsScreen = () => {
+  const { isDemoMode } = useAuth();
   const [exams, setExams] = useState<Exam[]>([]);
   const [loading, setLoading] = useState(true);
 
   const fetchExams = async () => {
+    if (isDemoMode) {
+      setExams(demoExams);
+      setLoading(false);
+      return;
+    }
     try {
       const data = await apiClient.get<Exam[]>(API_ENDPOINTS.EXAMS);
       setExams(data);
