@@ -10,6 +10,9 @@ from models import (
 )
 from auth import get_current_user, require_role
 from pydantic import BaseModel
+import pandas as pd
+import numpy as np
+from utils.performance import calculate_marks_statistics, bulk_percentage_calculation
 
 router = APIRouter(prefix="/api/reports", tags=["Reports"])
 
