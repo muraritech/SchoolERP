@@ -61,9 +61,33 @@ export interface DashboardStats {
   generated_at: string;
 }
 
+export interface ClassTopperInfo {
+  class_section: string;
+  student_name: string;
+  cgpa: number | null;
+  cg: string | null;
+  attendance_percentage: number;
+}
+
+export interface TopperExam {
+  id: number;
+  name: string;
+}
+
 const dashboardService = {
   getStats: async (): Promise<DashboardStats> => {
     const response = await api.get<DashboardStats>('/dashboard/stats');
+    return response.data;
+  },
+
+  getTopperExams: async (): Promise<TopperExam[]> => {
+    const response = await api.get<TopperExam[]>('/dashboard/class-topper-exams');
+    return response.data;
+  },
+
+  getClassToppers: async (examTypeId?: number): Promise<ClassTopperInfo[]> => {
+    const params = examTypeId ? `?exam_type_id=${examTypeId}` : '';
+    const response = await api.get<ClassTopperInfo[]>(`/dashboard/class-toppers${params}`);
     return response.data;
   },
 };

@@ -34,6 +34,7 @@ import StaffPage from './pages/Staff/StaffPage';
 import StaffSalary from './pages/Staff/StaffSalary';
 import AcademicCalendarPage from './pages/AcademicCalendar/AcademicCalendar';
 import AnnualReport from './pages/Reports/AnnualReport';
+import AssessmentReport from './pages/Reports/AssessmentReport';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated, isLoading, menuAccess } = useAuth();
@@ -367,6 +368,15 @@ const AppRoutes = () => {
         element={
           <ProtectedRoute>
             <AnnualReport />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/reports/assessment"
+        element={
+          <ProtectedRoute>
+            <AssessmentReport />
           </ProtectedRoute>
         }
       />
