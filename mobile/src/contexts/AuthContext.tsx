@@ -6,6 +6,7 @@ interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  isDemoMode: boolean;
   menuAccess: string[] | null;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -29,9 +30,15 @@ interface AuthProviderProps {
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isDemoMode, setIsDemoMode] = useState(false);
   const [menuAccess, setMenuAccess] = useState<string[] | null>(null);
 
   const fetchMenuAccess = async () => {
+    const demo = await authService.isDemoMode();
+    if (demo) {
+      setMenuAccess(null);
+      return;
+    }
     try {
       const access = await authService.getMenuAccess();
       setMenuAccess(access);
@@ -46,8 +53,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const currentUser = await authService.getCurrentUser();
       if (currentUser) {
         setUser(currentUser);
-        // Fetch menu access in background
-        fetchMenuAccess();
+        const demo = await authService.isDemoMode();
+        setIsDemoMode(demo);
+        if (!demo) {
+          fetchMenuAccess();
+        }
       }
     } catch (error) {
       console.error('Auth check failed:', error);
@@ -65,7 +75,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const response = await authService.login(email, password);
       const currentUser = await authService.getCurrentUser();
       setUser(currentUser);
-      await fetchMenuAccess();
+      const demo = await authService.isDemoMode();
+      setIsDemoMode(demo);
+      if (!demo) {
+        await fetchMenuAccess();
+      }
     } catch (error) {
       throw error;
     }
@@ -74,6 +88,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const logout = async () => {
     await authService.logout();
     setUser(null);
+    setIsDemoMode(false);
     setMenuAccess(null);
   };
 
@@ -81,6 +96,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     user,
     isAuthenticated: !!user,
     isLoading,
+    isDemoMode,
     menuAccess,
     login,
     logout,

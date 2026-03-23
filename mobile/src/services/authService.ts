@@ -8,6 +8,18 @@ class AuthService {
    * Login user with email and password
    */
   async login(email: string, password: string): Promise<LoginResponse> {
+    // Demo mode: skip API entirely for demo credentials
+    if (this.isValidOfflineDemoCredentials(email, password)) {
+      const demoResponse: LoginResponse = {
+        access_token: APP_CONFIG.DEMO_TOKEN_KEY,
+        user_id: 1,
+        role: OFFLINE_DEMO_CREDENTIALS.ROLE,
+      };
+
+      await this.persistDemoSession(demoResponse);
+      return demoResponse;
+    }
+
     try {
       const response = await apiClient.post<LoginResponse>(
         API_ENDPOINTS.LOGIN,
@@ -18,20 +30,26 @@ class AuthService {
 
       return response;
     } catch (error: any) {
-      // Allow a fixed demo login only when network/API is unavailable.
-      if (this.isOfflineError(error) && this.isValidOfflineDemoCredentials(email, password)) {
-        const demoResponse: LoginResponse = {
-          access_token: APP_CONFIG.DEMO_TOKEN_KEY,
-          user_id: 1,
-          role: OFFLINE_DEMO_CREDENTIALS.ROLE,
-        };
-
-        await this.persistSession(OFFLINE_DEMO_CREDENTIALS.EMAIL, demoResponse);
-        return demoResponse;
-      }
-
       throw new Error(error.response?.data?.detail || 'Login failed');
     }
+  }
+
+  private async persistDemoSession(response: LoginResponse): Promise<void> {
+    await AsyncStorage.setItem(APP_CONFIG.TOKEN_KEY, response.access_token);
+
+    const userData: User = {
+      id: response.user_id,
+      email: OFFLINE_DEMO_CREDENTIALS.EMAIL,
+      username: 'parent',
+      full_name: 'Rajesh Sharma',
+      role_id: this.getRoleId(response.role),
+      role: response.role,
+      is_active: true,
+      created_at: '2024-06-15T10:00:00.000Z',
+      updated_at: new Date().toISOString(),
+    };
+
+    await AsyncStorage.setItem(APP_CONFIG.USER_KEY, JSON.stringify(userData));
   }
 
   private async persistSession(email: string, response: LoginResponse): Promise<void> {
@@ -102,6 +120,14 @@ class AuthService {
   async isAuthenticated(): Promise<boolean> {
     const token = await this.getToken();
     return !!token;
+  }
+
+  /**
+   * Check if app is in demo mode
+   */
+  async isDemoMode(): Promise<boolean> {
+    const token = await this.getToken();
+    return token === APP_CONFIG.DEMO_TOKEN_KEY;
   }
 
   /**

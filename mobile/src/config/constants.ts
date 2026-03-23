@@ -101,9 +101,9 @@ export const APP_CONFIG = {
 
 // Offline demo credentials used when API is unreachable
 export const OFFLINE_DEMO_CREDENTIALS = {
-  EMAIL: 'admin@school.com',
+  EMAIL: 'parent@kts.com',
   PASSWORD: '123456',
-  ROLE: 'admin',
+  ROLE: 'parent',
 };
 
 // Role Constants

@@ -7,17 +7,26 @@ import {
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
+import { useAuth } from '../contexts/AuthContext';
 import apiClient from '../services/apiClient';
 import { API_ENDPOINTS, COLORS } from '../config/constants';
 import { FeePayment } from '../types';
 import OfflineIndicator from '../components/OfflineIndicator';
+import { demoFeePayments } from '../services/demoData';
 
 const FeesScreen = () => {
+  const { isDemoMode } = useAuth();
   const [payments, setPayments] = useState<FeePayment[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const fetchPayments = async () => {
+    if (isDemoMode) {
+      setPayments(demoFeePayments);
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     try {
       const data = await apiClient.get<FeePayment[]>(API_ENDPOINTS.FEE_PAYMENT);
       setPayments(data);

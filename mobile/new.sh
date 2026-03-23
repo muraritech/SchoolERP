@@ -1,2 +1,0 @@
-        npx expo run:android
-        

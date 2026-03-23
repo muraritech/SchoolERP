@@ -9,12 +9,15 @@ import {
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
+import { useAuth } from '../contexts/AuthContext';
 import apiClient from '../services/apiClient';
 import { API_ENDPOINTS, COLORS } from '../config/constants';
 import { Student } from '../types';
 import OfflineIndicator from '../components/OfflineIndicator';
+import { demoStudents } from '../services/demoData';
 
 const StudentsScreen = () => {
+  const { isDemoMode } = useAuth();
   const [students, setStudents] = useState<Student[]>([]);
   const [filteredStudents, setFilteredStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(true);
@@ -22,6 +25,13 @@ const StudentsScreen = () => {
   const [searchQuery, setSearchQuery] = useState('');
 
   const fetchStudents = async () => {
+    if (isDemoMode) {
+      setStudents(demoStudents);
+      setFilteredStudents(demoStudents);
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     try {
       const data = await apiClient.get<Student[]>(API_ENDPOINTS.STUDENTS);
       setStudents(data);

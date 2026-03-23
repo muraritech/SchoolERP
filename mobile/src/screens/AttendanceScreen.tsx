@@ -8,17 +8,25 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
+import { useAuth } from '../contexts/AuthContext';
 import apiClient from '../services/apiClient';
 import { API_ENDPOINTS, COLORS } from '../config/constants';
 import { Attendance } from '../types';
 import OfflineIndicator from '../components/OfflineIndicator';
+import { demoAttendance } from '../services/demoData';
 
 const AttendanceScreen = () => {
+  const { isDemoMode } = useAuth();
   const [attendance, setAttendance] = useState<Attendance[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedDate, setSelectedDate] = useState(new Date());
 
   const fetchAttendance = async () => {
+    if (isDemoMode) {
+      setAttendance(demoAttendance);
+      setLoading(false);
+      return;
+    }
     try {
       const dateStr = selectedDate.toISOString().split('T')[0];
       const data = await apiClient.get<Attendance[]>(

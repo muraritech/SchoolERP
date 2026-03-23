@@ -5,7 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { COLORS } from '../config/constants';
 
 const DrawerContent = (props: any) => {
-  const { user, logout } = useAuth();
+  const { user, logout, isDemoMode } = useAuth();
 
   const handleLogout = () => {
     Alert.alert(
@@ -48,7 +48,7 @@ const DrawerContent = (props: any) => {
             icon={() => <Text style={styles.menuIcon}>📊</Text>}
           />
           <DrawerItem
-            label="Students"
+            label={isDemoMode ? "My Children" : "Students"}
             onPress={() => props.navigation.navigate('Students')}
             labelStyle={styles.drawerLabel}
             icon={() => <Text style={styles.menuIcon}>👨‍🎓</Text>}
@@ -66,7 +66,7 @@ const DrawerContent = (props: any) => {
             icon={() => <Text style={styles.menuIcon}>📝</Text>}
           />
           <DrawerItem
-            label="Fee Management"
+            label={isDemoMode ? "Fee Details" : "Fee Management"}
             onPress={() => props.navigation.navigate('Fees')}
             labelStyle={styles.drawerLabel}
             icon={() => <Text style={styles.menuIcon}>💰</Text>}
