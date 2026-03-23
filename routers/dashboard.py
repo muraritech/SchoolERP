@@ -10,6 +10,9 @@ from models import (
     FeePayment, FeeStructure, Staff, Department, GradeCriteria
 )
 from auth import get_current_user
+import pandas as pd
+import numpy as np
+from utils.performance import aggregate_attendance_bulk, calculate_fee_aggregations
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
 

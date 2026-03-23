@@ -21,6 +21,9 @@ from auth import get_current_user
 import hashlib
 import hmac
 import uuid
+import pandas as pd
+import numpy as np
+from utils.performance import calculate_fee_aggregations
 
 router = APIRouter(prefix="/api/fees", tags=["Fee Management"])
 
