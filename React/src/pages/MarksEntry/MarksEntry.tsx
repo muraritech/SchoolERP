@@ -14,6 +14,12 @@ import marksEntryService, {
 import academicYearService, { AcademicYear } from '../../services/academicYearService';
 import classNameService, { ClassName } from '../../services/classNameService';
 
+// Academic year month order: June(6) to April(4), excluding May(5)
+const academicMonthOrder = (month: number) => {
+  // June=0, July=1, ..., Dec=6, Jan=7, Feb=8, Mar=9, Apr=10
+  return month >= 6 ? month - 6 : month + 6;
+};
+
 const MarksEntry: React.FC = () => {
   // Filter state
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
@@ -154,10 +160,17 @@ const MarksEntry: React.FC = () => {
             marksEntryService.getAttendanceMonths(selectedAcademicYearId, selectedSectionId),
             marksEntryService.getAttendance(selectedExamId!, selectedSectionId, selectedAcademicYearId || undefined),
           ]);
-          setAttendanceMonths(months);
+          // Filter out May and sort in academic year order (June to April)
+          const sortedMonths = months
+            .filter(m => m.month !== 5)
+            .sort((a, b) => {
+              if (a.year !== b.year) return a.year - b.year;
+              return academicMonthOrder(a.month) - academicMonthOrder(b.month);
+            });
+          setAttendanceMonths(sortedMonths);
           // Auto-select first 2 months if none selected yet
-          if (months.length > 0) {
-            setSelectedAttMonths(months.slice(0, Math.min(2, months.length)));
+          if (sortedMonths.length > 0) {
+            setSelectedAttMonths(sortedMonths.slice(0, Math.min(5, sortedMonths.length)));
           }
           // Initialize attendance input from saved data
           const initialAtt: { [key: string]: string } = {};
@@ -495,7 +508,7 @@ const MarksEntry: React.FC = () => {
                     onClick={() => {
                       if (isSel) {
                         setSelectedAttMonths(prev => prev.filter(sm => !(sm.month === m.month && sm.year === m.year)));
-                      } else if (selectedAttMonths.length < 2) {
+                      } else if (selectedAttMonths.length < 5) {
                         setSelectedAttMonths(prev => [...prev, m]);
                       }
                     }}
@@ -503,11 +516,11 @@ const MarksEntry: React.FC = () => {
                       isSel ? 'bg-orange-500 text-white border-orange-500' : 'bg-white text-gray-600 border-gray-300 hover:border-orange-400'
                     }`}
                   >
-                    {m.month_name} ({m.total_working_days}d)
+                    {m.month_name.substring(0, 3)} ({m.total_working_days}d)
                   </button>
                 );
               })}
-              <span className="text-[10px] text-gray-400 ml-1">(max 2)</span>
+              <span className="text-[10px] text-gray-400 ml-1">(max 5)</span>
             </div>
           )}
           {/* Table */}
@@ -517,9 +530,9 @@ const MarksEntry: React.FC = () => {
                 <tr className="bg-gray-50">
                   <th className="px-4 py-2 text-left text-sm font-medium text-gray-700 border-b sticky left-0 bg-gray-50">Student Name</th>
                   <th className="px-4 py-2 text-left text-xs font-medium text-gray-700 border-b sticky left-32 bg-gray-50">Admission No</th>
-                  {[...selectedAttMonths].sort((a, b) => a.year === b.year ? a.month - b.month : a.year - b.year).map(m => (
+                  {[...selectedAttMonths].sort((a, b) => a.year === b.year ? academicMonthOrder(a.month) - academicMonthOrder(b.month) : a.year - b.year).map(m => (
                     <th key={`att-h1-${m.month}_${m.year}`} className="px-2 py-1 text-center text-xs border-b bg-orange-50" colSpan={2}>
-                      <div className="font-semibold text-orange-700">{m.month_name} {m.year}</div>
+                      <div className="font-semibold text-orange-700">{m.month_name.substring(0, 3)} {m.year}</div>
                     </th>
                   ))}
                   {gridData.subjects.map(subject => (
@@ -533,7 +546,7 @@ const MarksEntry: React.FC = () => {
                 <tr className="border-b border-gray-200">
                   <th className="px-4 py-2 text-left text-sm font-medium text-gray-700 border-b sticky left-0 bg-gray-50"></th>
                   <th className="px-4 py-2 text-left text-xs font-medium text-gray-700 border-b sticky left-32 bg-gray-50"></th>
-                  {[...selectedAttMonths].sort((a, b) => a.year === b.year ? a.month - b.month : a.year - b.year).map(m => (
+                  {[...selectedAttMonths].sort((a, b) => a.year === b.year ? academicMonthOrder(a.month) - academicMonthOrder(b.month) : a.year - b.year).map(m => (
                     <React.Fragment key={`att-h2-${m.month}_${m.year}`}>
                       <th className="px-2 py-1 text-center text-[10px] text-orange-600 bg-orange-50 border-b">Working Days</th>
                       <th className="px-2 py-1 text-center text-[10px] text-orange-600 bg-orange-50 border-b">Present Days</th>
@@ -562,7 +575,7 @@ const MarksEntry: React.FC = () => {
                       <td className="px-4 py-3 text-xs text-gray-500 sticky left-32 bg-white">
                         {student.admission_number}
                       </td>
-                      {[...selectedAttMonths].sort((a, b) => a.year === b.year ? a.month - b.month : a.year - b.year).map(m => {
+                      {[...selectedAttMonths].sort((a, b) => a.year === b.year ? academicMonthOrder(a.month) - academicMonthOrder(b.month) : a.year - b.year).map(m => {
                         const attKey = `${student.student_id}_${m.month}_${m.year}`;
                         const presentVal = attendanceInput[attKey] || '';
                         const attInvalid = presentVal !== '' && (parseInt(presentVal) < 0 || parseInt(presentVal) > m.total_working_days || isNaN(parseInt(presentVal)));

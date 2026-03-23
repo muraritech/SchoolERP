@@ -24,6 +24,20 @@ class AnnualReportLevelRow(BaseModel):
     grade_point: Optional[int] = None
     weightage_pct: int = 0
 
+class AnnualAttendanceMonth(BaseModel):
+    month: int
+    year: int
+    month_name: str
+    total_working_days: int = 0
+    present_days: int = 0
+
+class AnnualSubjectPerformance(BaseModel):
+    subject_name: str
+    student_marks: Optional[float] = None
+    max_marks: float = 0
+    class_topper: float = 0
+    class_average: float = 0
+
 class AnnualReportStudent(BaseModel):
     student_id: int
     student_name: str
@@ -42,6 +56,10 @@ class AnnualReportStudent(BaseModel):
     attendance_working_days: int = 0
     attendance_present_days: int = 0
     attendance_percentage: float = 0.0
+    attendance_monthly: List[AnnualAttendanceMonth] = []
+    subject_performance: List[AnnualSubjectPerformance] = []
+    class_rank: Optional[int] = None
+    total_students: Optional[int] = None
     remarks: str = ""
 
 class AnnualReportResponse(BaseModel):
@@ -234,12 +252,68 @@ async def generate_annual_report(
         key = (a.student_id, a.month, a.year)
         att_dict[key] = a  # last wins
 
-    # Aggregate per student
-    att_by_student: dict = {}
+    # Build monthly attendance per student: att_monthly_by_student[sid][(month, year)] = {working, present}
+    att_monthly_by_student: dict = {}
     for (sid, month, year), a in att_dict.items():
-        att_by_student.setdefault(sid, {"working": 0, "present": 0})
-        att_by_student[sid]["working"] += a.total_working_days
-        att_by_student[sid]["present"] += a.present_days
+        att_monthly_by_student.setdefault(sid, {})
+        att_monthly_by_student[sid][(month, year)] = {
+            "working": a.total_working_days,
+            "present": a.present_days,
+        }
+
+    # Determine the academic year range (Jun start_year to Apr end_year)
+    MONTH_SHORT = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    ACADEMIC_MONTHS = [6, 7, 8, 9, 10, 11, 12, 1, 2, 3, 4]  # Jun-Apr
+
+    # Parse academic year to get start/end years (e.g. "2025-2026")
+    ay_start_year = None
+    ay_end_year = None
+    if ay.name and "-" in ay.name:
+        parts = ay.name.split("-")
+        try:
+            ay_start_year = int(parts[0].strip())
+            ay_end_year = int(parts[1].strip())
+        except (ValueError, IndexError):
+            pass
+    if not ay_start_year:
+        # Fallback: check attendance records for year values
+        years_in_att = set()
+        for (sid, month, year) in att_dict.keys():
+            years_in_att.add(year)
+        if years_in_att:
+            ay_start_year = min(years_in_att)
+            ay_end_year = max(years_in_att) if max(years_in_att) > ay_start_year else ay_start_year + 1
+        else:
+            from datetime import datetime as dt
+            ay_start_year = dt.now().year
+            ay_end_year = ay_start_year + 1
+
+    # ===== SUBJECT PERFORMANCE: class topper & average across ALL exams =====
+    # For each subject, aggregate marks across all exam types in all levels
+    # marks_by_subject[subject_id][student_id] = {total_obtained, total_max}
+    subject_names = {m.subject.id: m.subject.name for m in subject_mappings if m.subject and m.subject.is_active}
+    marks_by_subject: dict = {}
+    for m in all_marks:
+        marks_by_subject.setdefault(m.subject_id, {}).setdefault(m.student_id, {"obtained": 0.0, "max": 0.0})
+        if m.marks_obtained is not None and not m.is_absent:
+            marks_by_subject[m.subject_id][m.student_id]["obtained"] += m.marks_obtained
+        marks_by_subject[m.subject_id][m.student_id]["max"] += (m.max_marks or 50)
+
+    # Compute per-subject stats: topper marks, class average
+    subject_stats: dict = {}
+    for subj_id in subject_ids:
+        subj_data = marks_by_subject.get(subj_id, {})
+        if subj_data:
+            all_obtained = [v["obtained"] for v in subj_data.values()]
+            total_max = max((v["max"] for v in subj_data.values()), default=50)
+            subject_stats[subj_id] = {
+                "topper": max(all_obtained) if all_obtained else 0,
+                "average": round(sum(all_obtained) / len(all_obtained), 1) if all_obtained else 0,
+                "max_marks": total_max,
+            }
+        else:
+            subject_stats[subj_id] = {"topper": 0, "average": 0, "max_marks": 50}
 
     # Grade scale
     grade_criteria = db.query(GradeCriteria).filter(
@@ -252,8 +326,8 @@ async def generate_annual_report(
         for g in grade_criteria
     ]
 
-    # Build report per student
-    report_students = []
+    # Build report per student (first pass: compute levels + weighted total for ranking)
+    student_report_data = []
     for student in students:
         sid = student.id
         student_name = f"{student.first_name} {student.surname or ''}".strip()
@@ -314,28 +388,96 @@ async def generate_annual_report(
         gp_list = [l.grade_point for l in levels_data if l.grade_point is not None]
         cgpa = round(sum(gp_list) / len(gp_list), 1) if gp_list else None
 
-        # Attendance
-        att = att_by_student.get(sid, {"working": 0, "present": 0})
-        att_pct = round((att["present"] / att["working"]) * 100, 1) if att["working"] > 0 else 0.0
+        # Monthly attendance (Jun-Apr)
+        student_monthly = att_monthly_by_student.get(sid, {})
+        attendance_monthly = []
+        total_working = 0
+        total_present = 0
+        for m in ACADEMIC_MONTHS:
+            yr = ay_start_year if m >= 6 else ay_end_year
+            data = student_monthly.get((m, yr), {"working": 0, "present": 0})
+            total_working += data["working"]
+            total_present += data["present"]
+            attendance_monthly.append(AnnualAttendanceMonth(
+                month=m,
+                year=yr,
+                month_name=MONTH_SHORT[m],
+                total_working_days=data["working"],
+                present_days=data["present"],
+            ))
 
+        att_pct = round((total_present / total_working) * 100, 1) if total_working > 0 else 0.0
+
+        # Subject performance
+        subj_perf = []
+        for subj_id in subject_ids:
+            stats = subject_stats.get(subj_id, {"topper": 0, "average": 0, "max_marks": 50})
+            student_subj = marks_by_subject.get(subj_id, {}).get(sid, None)
+            subj_perf.append(AnnualSubjectPerformance(
+                subject_name=subject_names.get(subj_id, f"Subject {subj_id}"),
+                student_marks=round(student_subj["obtained"], 1) if student_subj else None,
+                max_marks=stats["max_marks"],
+                class_topper=stats["topper"],
+                class_average=stats["average"],
+            ))
+
+        student_report_data.append({
+            "student": student,
+            "student_name": student_name,
+            "levels_data": levels_data,
+            "total_pct": total_pct,
+            "total_gi": total_gi,
+            "cgpa": cgpa,
+            "total_working": total_working,
+            "total_present": total_present,
+            "att_pct": att_pct,
+            "attendance_monthly": attendance_monthly,
+            "subj_perf": subj_perf,
+        })
+
+    # Calculate class ranks based on total weighted percentage
+    ranked = sorted(
+        [(i, d["total_pct"] or 0.0) for i, d in enumerate(student_report_data)],
+        key=lambda x: x[1], reverse=True
+    )
+    rank_map: dict = {}
+    current_rank = 1
+    prev_pct = None
+    for pos, (idx, pct) in enumerate(ranked):
+        if prev_pct is not None and pct < prev_pct:
+            current_rank = pos + 1
+        rank_map[idx] = current_rank
+        prev_pct = pct
+
+    total_students_count = len(students)
+
+    # Build final response
+    report_students = []
+    for i, data in enumerate(student_report_data):
+        student = data["student"]
+        sid = student.id
         report_students.append(AnnualReportStudent(
             student_id=sid,
-            student_name=student_name,
+            student_name=data["student_name"],
             admission_number=student.admission_number or "",
             father_name=student.father_guardian_name or "",
             photo_thumbnail=student.photo_thumbnail,
             photo_data=student.photo_data,
             class_name=cn,
             section_name=sn,
-            levels=levels_data,
-            total_average=round(total_pct, 1) if total_pct is not None else None,
-            total_grade=total_gi["grade"],
-            total_grade_point=total_gi["grade_point"],
-            cg=total_gi["grade"],
-            cgpa=cgpa,
-            attendance_working_days=att["working"],
-            attendance_present_days=att["present"],
-            attendance_percentage=att_pct,
+            levels=data["levels_data"],
+            total_average=round(data["total_pct"], 1) if data["total_pct"] is not None else None,
+            total_grade=data["total_gi"]["grade"],
+            total_grade_point=data["total_gi"]["grade_point"],
+            cg=data["total_gi"]["grade"],
+            cgpa=data["cgpa"],
+            attendance_working_days=data["total_working"],
+            attendance_present_days=data["total_present"],
+            attendance_percentage=data["att_pct"],
+            attendance_monthly=data["attendance_monthly"],
+            subject_performance=data["subj_perf"],
+            class_rank=rank_map.get(i),
+            total_students=total_students_count,
             remarks=""
         ))
 
@@ -346,3 +488,229 @@ async def generate_annual_report(
         grade_scale=grade_scale,
         students=report_students
     )
+
+
+# ==================== ASSESSMENT REPORT ====================
+
+@router.get("/assessment-report/config", summary="Config options for assessment report")
+async def get_assessment_report_config(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return class names, sections, and subjects available for the assessment report."""
+    current_ay = db.query(AcademicYear).filter(AcademicYear.is_current == True).first()
+
+    class_names = (
+        db.query(ClassName)
+        .filter(ClassName.is_active == True)
+        .order_by(ClassName.display_order, ClassName.name)
+        .all()
+    )
+    sections = (
+        db.query(Section)
+        .filter(Section.is_active == True)
+        .order_by(Section.display_order, Section.name)
+        .all()
+    )
+    subjects = (
+        db.query(Subject)
+        .filter(Subject.is_active == True)
+        .order_by(Subject.name)
+        .all()
+    )
+
+    # Exam types for current academic year
+    exam_types = []
+    if current_ay:
+        exam_types = (
+            db.query(ExamType)
+            .filter(ExamType.academic_year_id == current_ay.id, ExamType.is_active == True)
+            .order_by(ExamType.display_order, ExamType.name)
+            .all()
+        )
+
+    return {
+        "class_names": [{"id": c.id, "name": c.name} for c in class_names],
+        "sections": [{"id": s.id, "name": s.name} for s in sections],
+        "subjects": [{"id": s.id, "name": s.name} for s in subjects],
+        "exam_types": [{"id": e.id, "name": e.name} for e in exam_types],
+        "academic_year_id": current_ay.id if current_ay else None,
+    }
+
+
+@router.get("/assessment-report", summary="Assessment Report - GPA wise student list")
+async def get_assessment_report(
+    class_name_id: int = Query(...),
+    section_id: int = Query(...),
+    exam_type_id: int = Query(...),
+    subject_id: Optional[int] = Query(None, description="Optional subject filter; omit for overall"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Return students grouped by GPA band for a given class-section and exam.
+    Optionally filter by a single subject. If subject_id is omitted the overall
+    average across all subjects is used.
+    Also returns a list of failed students with their failed-subject details.
+    """
+
+    # Resolve class_section
+    cs = (
+        db.query(ClassSection)
+        .options(joinedload(ClassSection.class_name), joinedload(ClassSection.section))
+        .filter(
+            ClassSection.class_name_id == class_name_id,
+            ClassSection.section_id == section_id,
+            ClassSection.is_active == True,
+        )
+        .first()
+    )
+    if not cs:
+        raise HTTPException(status_code=404, detail="Class section not found")
+
+    cn = cs.class_name.name if cs.class_name else ""
+    sn = cs.section.name if cs.section else ""
+
+    # Students in this class-section
+    students = (
+        db.query(Student)
+        .join(Class, Student.class_id == Class.id)
+        .filter(
+            Class.class_name == cn,
+            Class.section_name == sn,
+            Student.is_active == True,
+        )
+        .order_by(Student.first_name)
+        .all()
+    )
+    if not students:
+        return {"class_name": cn, "section_name": sn, "bands": [], "failed_students": []}
+
+    student_ids = [s.id for s in students]
+    student_map = {s.id: f"{s.first_name} {s.surname or ''}".strip() for s in students}
+    admission_map = {s.id: s.admission_number or "" for s in students}
+
+    # Load grade criteria (for GPA and pass/fail)
+    grade_criteria = (
+        db.query(GradeCriteria)
+        .filter(GradeCriteria.is_active == True)
+        .order_by(GradeCriteria.display_order)
+        .all()
+    )
+    min_pass_pct = min((g.min_percentage for g in grade_criteria if (g.grade_point or 0) > 0), default=0)
+
+    def _grade_info(pct: float):
+        for g in grade_criteria:
+            if g.min_percentage <= pct <= g.max_percentage:
+                return g.grade, g.grade_point or 0
+        return "FAIL", 0
+
+    # Fetch marks
+    marks_q = (
+        db.query(StudentExamMark)
+        .filter(
+            StudentExamMark.student_id.in_(student_ids),
+            StudentExamMark.exam_type_id == exam_type_id,
+            StudentExamMark.class_section_id == cs.id,
+        )
+    )
+    if subject_id:
+        marks_q = marks_q.filter(StudentExamMark.subject_id == subject_id)
+    all_marks = marks_q.all()
+
+    if not all_marks:
+        return {"class_name": cn, "section_name": sn, "bands": [], "failed_students": []}
+
+    # Get subject names for the marks
+    subject_ids_present = list({m.subject_id for m in all_marks})
+    subj_names = {}
+    for s in db.query(Subject).filter(Subject.id.in_(subject_ids_present)).all():
+        subj_names[s.id] = s.name
+
+    # Build per-student summary:
+    # {student_id: {total_obtained, total_max, subject_details: [{name, obtained, max, pct, grade, gpa, is_fail}]}}
+    student_data: dict = {}
+    for m in all_marks:
+        sid = m.student_id
+        if sid not in student_data:
+            student_data[sid] = {"total_obtained": 0.0, "total_max": 0.0, "subjects": []}
+        obtained = m.marks_obtained if (m.marks_obtained is not None and not m.is_absent) else 0.0
+        max_m = m.max_marks or 50
+        pct = (obtained / max_m * 100) if max_m > 0 else 0
+        grade, gp = _grade_info(pct)
+        is_fail = pct < min_pass_pct
+        student_data[sid]["total_obtained"] += obtained
+        student_data[sid]["total_max"] += max_m
+        student_data[sid]["subjects"].append({
+            "subject_name": subj_names.get(m.subject_id, ""),
+            "marks_obtained": obtained if not m.is_absent else None,
+            "max_marks": max_m,
+            "percentage": round(pct, 2),
+            "grade": grade,
+            "gpa": gp,
+            "is_absent": bool(m.is_absent),
+            "is_fail": is_fail,
+        })
+
+    # Compute per-student overall
+    student_results = []
+    for sid, d in student_data.items():
+        overall_pct = (d["total_obtained"] / d["total_max"] * 100) if d["total_max"] > 0 else 0
+        overall_grade, overall_gp = _grade_info(overall_pct)
+        subj_count = len([s for s in d["subjects"] if s["marks_obtained"] is not None])
+        cgpa = round(sum(s["gpa"] for s in d["subjects"]) / subj_count, 2) if subj_count > 0 else 0
+
+        failed_subjects = [s["subject_name"] for s in d["subjects"] if s["is_fail"]]
+
+        student_results.append({
+            "student_id": sid,
+            "student_name": student_map.get(sid, ""),
+            "admission_number": admission_map.get(sid, ""),
+            "total_obtained": round(d["total_obtained"], 1),
+            "total_max": round(d["total_max"], 1),
+            "percentage": round(overall_pct, 2),
+            "grade": overall_grade,
+            "gpa": overall_gp,
+            "cgpa": cgpa,
+            "failed_subjects": failed_subjects,
+            "subject_details": d["subjects"],
+        })
+
+    # ---- Group into GPA bands ----
+    # 10, 9-9.99, 8-8.99, …, 1-1.99, 0 (failed)
+    bands = []
+    for gpa_floor in range(10, -1, -1):
+        gpa_ceil = gpa_floor + 0.99 if gpa_floor < 10 else 10
+        if gpa_floor == 10:
+            label = "10 GPA"
+            band_students = [s for s in student_results if s["cgpa"] == 10]
+        else:
+            label = f"{gpa_floor}-{gpa_floor + 0.99:.2f} GPA"
+            band_students = [
+                s for s in student_results
+                if gpa_floor <= s["cgpa"] < gpa_floor + 1 and s["cgpa"] != 10
+            ]
+        if not band_students:
+            continue
+        band_students.sort(key=lambda s: (-s["cgpa"], s["student_name"]))
+        bands.append({
+            "label": label,
+            "gpa_floor": gpa_floor,
+            "count": len(band_students),
+            "students": band_students,
+        })
+
+    # ---- Failed students ----
+    failed_students = [
+        s for s in student_results if s["failed_subjects"]
+    ]
+    failed_students.sort(key=lambda s: s["student_name"])
+
+    return {
+        "class_name": cn,
+        "section_name": sn,
+        "total_students": len(student_ids),
+        "students_with_marks": len(student_results),
+        "bands": bands,
+        "failed_students": failed_students,
+    }
