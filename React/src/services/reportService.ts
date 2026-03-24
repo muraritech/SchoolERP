@@ -45,6 +45,22 @@ export interface AnnualReportLevelRow {
   weightage_pct: number;
 }
 
+export interface AnnualAttendanceMonth {
+  month: number;
+  year: number;
+  month_name: string;
+  total_working_days: number;
+  present_days: number;
+}
+
+export interface AnnualSubjectPerformance {
+  subject_name: string;
+  student_marks: number | null;
+  max_marks: number;
+  class_topper: number;
+  class_average: number;
+}
+
 export interface AnnualReportStudent {
   student_id: number;
   student_name: string;
@@ -63,6 +79,10 @@ export interface AnnualReportStudent {
   attendance_working_days: number;
   attendance_present_days: number;
   attendance_percentage: number;
+  attendance_monthly?: AnnualAttendanceMonth[];
+  subject_performance?: AnnualSubjectPerformance[];
+  class_rank?: number;
+  total_students?: number;
   remarks: string;
 }
 
@@ -97,6 +117,76 @@ const reportService = {
     const response = await api.post<AnnualReportResponse>('/reports/annual-report/generate', data);
     return response.data;
   },
+
+  // ============ Assessment Report ============
+
+  getAssessmentReportConfig: async (): Promise<AssessmentReportConfig> => {
+    const response = await api.get<AssessmentReportConfig>('/reports/assessment-report/config');
+    return response.data;
+  },
+
+  getAssessmentReport: async (
+    classNameId: number,
+    sectionId: number,
+    examTypeId: number,
+    subjectId?: number
+  ): Promise<AssessmentReportData> => {
+    let url = `/reports/assessment-report?class_name_id=${classNameId}&section_id=${sectionId}&exam_type_id=${examTypeId}`;
+    if (subjectId) url += `&subject_id=${subjectId}`;
+    const response = await api.get<AssessmentReportData>(url);
+    return response.data;
+  },
 };
 
 export default reportService;
+
+// ============ Assessment Report Interfaces ============
+
+export interface AssessmentReportConfig {
+  class_names: { id: number; name: string }[];
+  sections: { id: number; name: string }[];
+  subjects: { id: number; name: string }[];
+  exam_types: { id: number; name: string }[];
+  academic_year_id: number | null;
+}
+
+export interface AssessmentSubjectDetail {
+  subject_name: string;
+  marks_obtained: number | null;
+  max_marks: number;
+  percentage: number;
+  grade: string;
+  gpa: number;
+  is_absent: boolean;
+  is_fail: boolean;
+}
+
+export interface AssessmentStudent {
+  student_id: number;
+  student_name: string;
+  admission_number: string;
+  total_obtained: number;
+  total_max: number;
+  percentage: number;
+  grade: string;
+  gpa: number;
+  cgpa: number;
+  failed_subjects: string[];
+  subject_details: AssessmentSubjectDetail[];
+}
+
+export interface AssessmentGpaBand {
+  label: string;
+  gpa_floor: number;
+  count: number;
+  students: AssessmentStudent[];
+}
+
+export interface AssessmentReportData {
+  class_name: string;
+  section_name: string;
+  total_students: number;
+  students_with_marks: number;
+  bands: AssessmentGpaBand[];
+  failed_students: AssessmentStudent[];
+}

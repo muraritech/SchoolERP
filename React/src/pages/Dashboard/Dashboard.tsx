@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import dashboardService, { DashboardStats } from '../../services/dashboardService';
+import dashboardService, { DashboardStats, ClassTopperInfo, TopperExam } from '../../services/dashboardService';
 import {
-  PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
+  PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   ResponsiveContainer, AreaChart, Area
 } from 'recharts';
 
 const Dashboard = () => {
   const { user } = useAuth();
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [classToppers, setClassToppers] = useState<ClassTopperInfo[]>([]);
+  const [topperExams, setTopperExams] = useState<TopperExam[]>([]);
+  const [selectedExamId, setSelectedExamId] = useState<number | undefined>(undefined);
+  const [toppersLoading, setToppersLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [currentTime, setCurrentTime] = useState(new Date());
 
@@ -20,12 +24,31 @@ const Dashboard = () => {
 
   const loadDashboard = async () => {
     try {
-      const data = await dashboardService.getStats();
+      const [data, exams, toppers] = await Promise.all([
+        dashboardService.getStats(),
+        dashboardService.getTopperExams().catch(() => [] as TopperExam[]),
+        dashboardService.getClassToppers().catch(() => [] as ClassTopperInfo[]),
+      ]);
       setStats(data);
+      setTopperExams(exams);
+      setClassToppers(toppers);
     } catch (err) {
       console.error('Failed to load dashboard:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleExamChange = async (examId: number | undefined) => {
+    setSelectedExamId(examId);
+    setToppersLoading(true);
+    try {
+      const toppers = await dashboardService.getClassToppers(examId);
+      setClassToppers(toppers);
+    } catch {
+      setClassToppers([]);
+    } finally {
+      setToppersLoading(false);
     }
   };
 
@@ -271,7 +294,7 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {/* ==================== CHARTS ROW ==================== */}
+      {/* ==================== CHARTS ROW (Attendance only) ==================== */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
         {/* Attendance Pie Chart */}
         <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm">
@@ -327,43 +350,131 @@ const Dashboard = () => {
           </div>
         </div>
 
-        {/* Class-wise Student Distribution */}
+        {/* Class Toppers — CGPA & Attendance (with exam dropdown) */}
         <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm lg:col-span-2">
-          <h3 className="text-base font-semibold text-gray-900 mb-4">Class-wise Student Distribution</h3>
-          {stats.charts.class_wise_students.length > 0 ? (
+          <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+            <h3 className="text-base font-semibold text-gray-900 flex items-center gap-2">
+              <span className="text-lg">🏆</span> Class Toppers — CGPA &amp; Attendance
+            </h3>
+            {topperExams.length > 0 && (
+              <select
+                value={selectedExamId ?? ''}
+                onChange={(e) => handleExamChange(e.target.value ? Number(e.target.value) : undefined)}
+                className="text-sm border border-gray-200 rounded-lg px-3 py-1.5 bg-gray-50 text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400"
+              >
+                <option value="">Latest Exam</option>
+                {topperExams.map(ex => (
+                  <option key={ex.id} value={ex.id}>{ex.name}</option>
+                ))}
+              </select>
+            )}
+          </div>
+          {toppersLoading ? (
+            <div className="flex items-center justify-center h-[300px] text-gray-400 text-sm">
+              Loading...
+            </div>
+          ) : classToppers.length > 0 ? (
             <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={[...stats.charts.class_wise_students].sort((a, b) => {
-                const extractNum = (s: string) => { const m = s.match(/\d+/); return m ? parseInt(m[0]) : 0; };
-                const numA = extractNum(a.class_name);
-                const numB = extractNum(b.class_name);
-                if (numA !== numB) return numA - numB;
-                return a.class_name.localeCompare(b.class_name);
-              })} barSize={32}>
+              <BarChart
+                data={classToppers}
+                barSize={20}
+                barGap={4}
+              >
+                <defs>
+                  <linearGradient id="cgpaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#f97316" stopOpacity={0.9} />
+                    <stop offset="100%" stopColor="#ea580c" stopOpacity={0.7} />
+                  </linearGradient>
+                  <linearGradient id="attGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#06b6d4" stopOpacity={0.9} />
+                    <stop offset="100%" stopColor="#0891b2" stopOpacity={0.7} />
+                  </linearGradient>
+                </defs>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F3F4F6" />
                 <XAxis
-                  dataKey="class_name"
-                  tick={{ fontSize: 11, fill: '#6B7280' }}
+                  dataKey="class_section"
+                  tick={{ fontSize: 10, fill: '#6B7280' }}
                   axisLine={false}
                   tickLine={false}
+                  interval={0}
+                  angle={-30}
+                  textAnchor="end"
+                  height={50}
                 />
                 <YAxis
                   tick={{ fontSize: 11, fill: '#6B7280' }}
                   axisLine={false}
                   tickLine={false}
+                  domain={[0, 10]}
                 />
                 <Tooltip
-                  contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
-                  formatter={(value) => [value, 'Students']}
+                  contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.15)', fontSize: '12px' }}
+                  content={({ active, payload }) => {
+                    if (active && payload && payload.length > 0) {
+                      const d = payload[0].payload as ClassTopperInfo;
+                      return (
+                        <div style={{ background: '#fff', borderRadius: '12px', padding: '12px 16px', boxShadow: '0 4px 12px rgba(0,0,0,0.15)', border: '1px solid #f3f4f6' }}>
+                          <p style={{ fontWeight: 700, fontSize: '13px', color: '#111827', marginBottom: '6px' }}>{d.class_section}</p>
+                          <p style={{ fontSize: '12px', color: '#374151', marginBottom: '2px' }}>🥇 <strong>{d.student_name}</strong></p>
+                          <p style={{ fontSize: '12px', color: '#ea580c', marginBottom: '2px' }}>CGPA: <strong>{d.cgpa ?? '-'}</strong> {d.cg ? `(${d.cg})` : ''}</p>
+                          <p style={{ fontSize: '12px', color: '#0891b2' }}>Attendance: <strong>{d.attendance_percentage}%</strong></p>
+                        </div>
+                      );
+                    }
+                    return null;
+                  }}
                 />
-                <Bar dataKey="count" fill="#6366F1" radius={[6, 6, 0, 0]} />
+                <Legend
+                  wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }}
+                />
+                <Bar dataKey="cgpa" name="CGPA" fill="url(#cgpaGrad)" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="attendance_percentage" name="Attendance %" fill="url(#attGrad)" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           ) : (
-            <div className="flex items-center justify-center h-[300px] text-gray-400">
-              No class data available
+            <div className="flex items-center justify-center h-[300px] text-gray-400 text-sm">
+              No class topper data available
             </div>
           )}
         </div>
+      </div>
+
+      {/* ==================== CLASS DISTRIBUTION ROW ==================== */}
+      <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm mb-6">
+        <h3 className="text-base font-semibold text-gray-900 mb-4">Class-wise Student Distribution</h3>
+        {stats.charts.class_wise_students.length > 0 ? (
+          <ResponsiveContainer width="100%" height={300}>
+            <BarChart data={[...stats.charts.class_wise_students].sort((a, b) => {
+              const extractNum = (s: string) => { const m = s.match(/\d+/); return m ? parseInt(m[0]) : 0; };
+              const numA = extractNum(a.class_name);
+              const numB = extractNum(b.class_name);
+              if (numA !== numB) return numA - numB;
+              return a.class_name.localeCompare(b.class_name);
+            })} barSize={32}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F3F4F6" />
+              <XAxis
+                dataKey="class_name"
+                tick={{ fontSize: 11, fill: '#6B7280' }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                tick={{ fontSize: 11, fill: '#6B7280' }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <Tooltip
+                contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+                formatter={(value) => [value, 'Students']}
+              />
+              <Bar dataKey="count" fill="#6366F1" radius={[6, 6, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        ) : (
+          <div className="flex items-center justify-center h-[300px] text-gray-400">
+            No class data available
+          </div>
+        )}
       </div>
 
       {/* ==================== BOTTOM ROW ==================== */}

@@ -7,6 +7,7 @@ import reportService, {
   ExamTypeSummary,
   ClassSectionOption,
   StudentOption,
+  AnnualAttendanceMonth,
 } from '../../services/reportService';
 import academicYearService, { AcademicYear } from '../../services/academicYearService';
 
@@ -124,7 +125,7 @@ const AnnualReport: React.FC = () => {
       <html><head><title>Annual Report</title>
       <style>
         @page { size: A4; margin: 10mm; }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
         body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; color: #222; }
         .report-card { page-break-after: always; padding: 20px; border: 2px solid #1e3a5f; margin-bottom: 20px; }
         .report-card:last-child { page-break-after: auto; }
@@ -139,8 +140,16 @@ const AnnualReport: React.FC = () => {
         .result-box .cg { background: #fce4ec; }
         .result-box .cgpa { background: #e8f5e9; }
         .attendance-table { width: 100%; border-collapse: collapse; margin: 10px 0; }
-        .attendance-table th { background: #fff9c4; padding: 5px 10px; border: 1px solid #999; font-size: 11px; }
-        .attendance-table td { padding: 5px 10px; border: 1px solid #999; text-align: center; }
+        .attendance-table th { background: #fff9c4; padding: 3px 4px; border: 1px solid #999; font-size: 9px; }
+        .attendance-table td { padding: 3px 4px; border: 1px solid #999; text-align: center; font-size: 10px; }
+        .perf-section { margin: 10px 0; border: 1px solid #ccc; padding: 8px; }
+        .perf-bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+        .perf-bar-label { width: 80px; font-size: 10px; font-weight: 500; }
+        .perf-bar-track { flex: 1; height: 14px; background: #f3f3f3; border-radius: 7px; overflow: hidden; position: relative; }
+        .perf-bar-fill { height: 100%; border-radius: 7px; display: flex; align-items: center; justify-content: flex-end; padding-right: 4px; }
+        .perf-bar-fill span { font-size: 8px; color: white; font-weight: bold; }
+        .perf-legend { display: flex; justify-content: center; gap: 16px; margin-top: 8px; padding-top: 6px; border-top: 1px solid #eee; font-size: 9px; }
+        .perf-legend-dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 4px; vertical-align: middle; }
         .remarks-box { border: 1px solid #999; padding: 10px; margin: 10px 0; min-height: 60px; }
         .signatures { display: flex; justify-content: space-between; margin-top: 30px; font-size: 11px; }
         .signatures div { text-align: center; border-top: 1px solid #333; padding-top: 5px; min-width: 150px; }
@@ -381,38 +390,128 @@ const StudentReportCard: React.FC<StudentReportCardProps> = ({ student, academic
           </div>
         </div>
 
-        {/* Attendance Section */}
+        {/* Attendance Section - Monthly Jun to Apr */}
         <div className="mb-4">
           <h4 className="text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
             <span className="text-orange-500">📅</span> Attendance
           </h4>
-          <table className="w-full border-collapse border border-gray-400 attendance-table">
-            <thead>
-              <tr className="bg-yellow-100">
-                <th className="border border-gray-400 px-4 py-2 text-left text-xs font-semibold">
-                  {/* empty header for spacing */}
-                </th>
-                <th className="border border-gray-400 px-4 py-2 text-center text-xs font-semibold text-red-700">No. of working days</th>
-                <th className="border border-gray-400 px-4 py-2 text-center text-xs font-semibold text-blue-700">Attendance of the Student</th>
-                <th className="border border-gray-400 px-4 py-2 text-center text-xs font-semibold text-green-700">Attendance %</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr className="bg-white">
-                <td className="border border-gray-400 px-4 py-2.5 text-sm font-medium text-gray-700">Total</td>
-                <td className="border border-gray-400 px-4 py-2.5 text-center text-lg font-bold text-red-700">
-                  {student.attendance_working_days}
-                </td>
-                <td className="border border-gray-400 px-4 py-2.5 text-center text-lg font-bold text-blue-700">
-                  {student.attendance_present_days}
-                </td>
-                <td className="border border-gray-400 px-4 py-2.5 text-center text-lg font-bold text-green-700">
-                  {student.attendance_percentage}%
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          {(() => {
+            // Academic year months: Jun(6) to Apr(4), excluding May
+            const academicMonths = [6, 7, 8, 9, 10, 11, 12, 1, 2, 3, 4];
+            const shortNames = ['Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr'];
+            const monthlyMap: { [key: number]: AnnualAttendanceMonth } = {};
+            (student.attendance_monthly || []).forEach(m => { monthlyMap[m.month] = m; });
+
+            const totalWorking = academicMonths.reduce((sum, m) => sum + (monthlyMap[m]?.total_working_days || 0), 0);
+            const totalPresent = academicMonths.reduce((sum, m) => sum + (monthlyMap[m]?.present_days || 0), 0);
+            const attPct = totalWorking > 0 ? ((totalPresent / totalWorking) * 100).toFixed(1) : '0.0';
+
+            return (
+              <table className="w-full border-collapse border border-gray-400 attendance-table">
+                <thead>
+                  <tr className="bg-yellow-100">
+                    <th className="border border-gray-400 px-2 py-1.5 text-left text-xs font-semibold"></th>
+                    {shortNames.map((name, i) => (
+                      <th key={academicMonths[i]} className="border border-gray-400 px-2 py-1.5 text-center text-xs font-semibold">{name}</th>
+                    ))}
+                    <th className="border border-gray-400 px-2 py-1.5 text-center text-xs font-semibold">Total</th>
+                    <th className="border border-gray-400 px-2 py-1.5 text-center text-xs font-semibold">Att %</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="bg-white">
+                    <td className="border border-gray-400 px-2 py-1.5 text-xs font-medium text-gray-700">Working days</td>
+                    {academicMonths.map(m => (
+                      <td key={`wd_${m}`} className="border border-gray-400 px-2 py-1.5 text-center text-xs font-semibold text-blue-700">
+                        {monthlyMap[m]?.total_working_days ?? 0}
+                      </td>
+                    ))}
+                    <td className="border border-gray-400 px-2 py-1.5 text-center text-xs font-bold text-blue-800">{totalWorking}</td>
+                    <td rowSpan={2} className="border border-gray-400 px-2 py-1.5 text-center text-sm font-bold text-orange-700 align-middle">{attPct}%</td>
+                  </tr>
+                  <tr className="bg-orange-50/30">
+                    <td className="border border-gray-400 px-2 py-1.5 text-xs font-medium text-gray-700">Present days</td>
+                    {academicMonths.map(m => (
+                      <td key={`pd_${m}`} className="border border-gray-400 px-2 py-1.5 text-center text-xs font-semibold text-green-700">
+                        {monthlyMap[m]?.present_days ?? 0}
+                      </td>
+                    ))}
+                    <td className="border border-gray-400 px-2 py-1.5 text-center text-xs font-bold text-green-800">{totalPresent}</td>
+                  </tr>
+                </tbody>
+              </table>
+            );
+          })()}
         </div>
+
+        {/* Performance Comparison - Class Topper / Average / Student */}
+        {student.subject_performance && student.subject_performance.length > 0 && (
+          <div style={{ marginBottom: '16px' }}>
+            <h4 style={{ fontSize: '13px', fontWeight: 600, color: '#374151', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ color: '#6366f1' }}>📊</span> Performance Comparison
+              {student.class_rank != null && student.total_students != null && (
+                <span style={{ marginLeft: 'auto', fontSize: '11px', fontWeight: 700, color: '#7e22ce', background: '#f3e8ff', padding: '2px 8px', borderRadius: '4px' }}>
+                  Rank: {student.class_rank} / {student.total_students}
+                </span>
+              )}
+            </h4>
+            <div className="perf-section" style={{ background: '#fff', borderRadius: '4px', border: '1px solid #d1d5db', padding: '12px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {student.subject_performance.map((sp) => {
+                  const topperPct = sp.max_marks > 0 ? (sp.class_topper / sp.max_marks) * 100 : 0;
+                  const avgPct = sp.max_marks > 0 ? (sp.class_average / sp.max_marks) * 100 : 0;
+                  const studentPct = sp.student_marks !== null && sp.max_marks > 0 ? (sp.student_marks / sp.max_marks) * 100 : 0;
+                  return (
+                    <div key={sp.subject_name} style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <div style={{ width: '90px', fontSize: '11px', fontWeight: 500, color: '#374151', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sp.subject_name}</div>
+                      <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        {/* Class Topper */}
+                        <div style={{ flex: 1 }}>
+                          <div style={{ height: '16px', background: '#f3f4f6', borderRadius: '8px', overflow: 'hidden', position: 'relative' }}>
+                            <div style={{ height: '100%', width: `${Math.min(topperPct, 100)}%`, background: '#10b981', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingRight: '4px' }}>
+                              <span style={{ fontSize: '9px', color: 'white', fontWeight: 700 }}>{Math.round(topperPct)}%</span>
+                            </div>
+                          </div>
+                        </div>
+                        {/* Class Average */}
+                        <div style={{ flex: 1 }}>
+                          <div style={{ height: '16px', background: '#f3f4f6', borderRadius: '8px', overflow: 'hidden', position: 'relative' }}>
+                            <div style={{ height: '100%', width: `${Math.min(avgPct, 100)}%`, background: '#f59e0b', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingRight: '4px' }}>
+                              <span style={{ fontSize: '9px', color: 'white', fontWeight: 700 }}>{Math.round(avgPct)}%</span>
+                            </div>
+                          </div>
+                        </div>
+                        {/* Student */}
+                        <div style={{ flex: 1 }}>
+                          <div style={{ height: '16px', background: '#f3f4f6', borderRadius: '8px', overflow: 'hidden', position: 'relative' }}>
+                            <div style={{ height: '100%', width: `${Math.min(studentPct, 100)}%`, background: sp.student_marks !== null ? '#6366f1' : '#9ca3af', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingRight: '4px' }}>
+                              {sp.student_marks !== null && <span style={{ fontSize: '9px', color: 'white', fontWeight: 700 }}>{Math.round(studentPct)}%</span>}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              {/* Legend */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '20px', marginTop: '10px', paddingTop: '8px', borderTop: '1px solid #f3f4f6' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <div style={{ width: '12px', height: '12px', background: '#10b981', borderRadius: '2px' }}></div>
+                  <span style={{ fontSize: '10px', color: '#6b7280' }}>Class Topper</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <div style={{ width: '12px', height: '12px', background: '#f59e0b', borderRadius: '2px' }}></div>
+                  <span style={{ fontSize: '10px', color: '#6b7280' }}>Class Average</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <div style={{ width: '12px', height: '12px', background: '#6366f1', borderRadius: '2px' }}></div>
+                  <span style={{ fontSize: '10px', color: '#6b7280' }}>Student</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Promoted / Detained */}
         <div className="flex items-center gap-10 mb-4 justify-center">
