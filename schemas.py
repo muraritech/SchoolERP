@@ -1511,3 +1511,66 @@ class AcademicCalendarSummaryResponse(BaseModel):
     total_working_days: int
     total_holidays: int
     total_effective_days: int
+
+
+# ==================== SCHOLASTIC AREAS SCHEMAS ====================
+class ScholasticParameterInfo(BaseModel):
+    id: int
+    name: str
+    display_order: int = 0
+
+class ScholasticCategoryInfo(BaseModel):
+    id: int
+    name: str
+    group_name: Optional[str] = None
+    display_order: int = 0
+    parameters: List[ScholasticParameterInfo] = []
+
+class ScholasticCategoriesResponse(BaseModel):
+    categories: List[ScholasticCategoryInfo]
+
+class ScholasticCategoryCreate(BaseModel):
+    name: str
+    group_name: Optional[str] = None
+    display_order: int = 0
+
+class ScholasticParameterCreate(BaseModel):
+    category_id: int
+    name: str
+    display_order: int = 0
+
+class StudentScholasticGradeEntry(BaseModel):
+    student_id: int
+    parameter_id: int
+    grade: Optional[str] = None
+    numeric_value: Optional[float] = None
+
+class ScholasticGradesBulkRequest(BaseModel):
+    term_number: int  # 1, 2, or 3
+    academic_year_id: Optional[int] = None
+    class_section_id: int
+    entries: List[StudentScholasticGradeEntry]
+
+class StudentScholasticGradeResponse(BaseModel):
+    id: int
+    student_id: int
+    parameter_id: int
+    grade: Optional[str] = None
+    numeric_value: Optional[float] = None
+
+class ScholasticGridStudent(BaseModel):
+    student_id: int
+    student_name: str
+    admission_number: str
+    grades: dict  # parameter_id -> grade or numeric_value
+
+class ScholasticGridResponse(BaseModel):
+    term_number: int
+    term_label: str
+    academic_year_id: Optional[int] = None
+    academic_year_name: Optional[str] = None
+    class_section_id: int
+    class_name: str
+    section_name: str
+    categories: List[ScholasticCategoryInfo]
+    students: List[ScholasticGridStudent]

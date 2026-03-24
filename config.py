@@ -7,9 +7,9 @@ class Settings(BaseSettings):
     
     # Database Configuration - SQL Server
     # Format: mssql+pyodbc://username:password@server/database?driver=driver_name
-    DB_SERVER: str = "VAARADHI007"
+    DB_SERVER: str = "."
     DB_NAME: str = "SchoolERP"
-    DB_USER: str = "sa"
+    DB_USER: str = "erp_user"
     DB_PASSWORD: str = "p@ssw0rd123!"
     DB_DRIVER: str = "ODBC Driver 17 for SQL Server"
     

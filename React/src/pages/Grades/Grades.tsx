@@ -160,7 +160,7 @@ const Grades: React.FC = () => {
     <div className="p-6">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Grade Criteria</h1>
-        <p className="text-gray-600 mt-1">Manage grade calculation criteria for performance reports</p>
+        <p className="text-gray-600 mt-1">Manage grade calculation criteria for students performance reports</p>
       </div>
 
       {error && (
