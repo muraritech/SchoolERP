@@ -356,13 +356,14 @@ async def get_staff_daily_attendance(
         day_status_counts = []
 
     sc = dict(day_status_counts)
-    summary_present = sc.get("present", 0)
+    summary_present_only = sc.get("present", 0)
     summary_late = sc.get("late", 0)
+    summary_present = summary_present_only + summary_late  # late counts as present
     summary_absent_marked = sc.get("absent", 0)
-    summary_total_marked = summary_present + summary_late + summary_absent_marked
+    summary_total_marked = summary_present_only + summary_late + summary_absent_marked
     summary_not_marked = max(0, total_staff - summary_total_marked)
     summary_total_absent = summary_absent_marked + summary_not_marked
-    summary_percentage = round((summary_present + summary_late) / total_staff * 100, 1) if total_staff > 0 else 0
+    summary_percentage = round(summary_present / total_staff * 100, 1) if total_staff > 0 else 0
 
     # Pagination
     staff_query = staff_query.order_by(Staff.first_name)

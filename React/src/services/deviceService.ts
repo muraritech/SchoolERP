@@ -7,6 +7,7 @@ export interface AttendanceDevice {
   serial_number?: string;
   ip_address: string;
   port: number;
+  comm_key?: number;
   connection_type: string;
   location?: string;
   status: string;
@@ -23,6 +24,7 @@ export interface DeviceCreate {
   serial_number?: string;
   ip_address: string;
   port?: number;
+  comm_key?: number;
   connection_type?: string;
   location?: string;
 }
@@ -33,6 +35,7 @@ export interface DeviceUpdate {
   serial_number?: string;
   ip_address?: string;
   port?: number;
+  comm_key?: number;
   connection_type?: string;
   location?: string;
   is_active?: boolean;
