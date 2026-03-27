@@ -22,6 +22,12 @@ from database import SessionLocal
 from models import AttendanceDevice, AttendanceLog, Student, Staff, Class
 import socket
 
+try:
+    from zk import ZK as _ZKLib
+    _PYZK_AVAILABLE = True
+except ImportError:
+    _PYZK_AVAILABLE = False
+
 logger = logging.getLogger(__name__)
 
 
@@ -464,6 +470,212 @@ class RawTCPListener:
 
 
 # ======================================================================
+# ZKTeco ZK-Protocol Listener (pyzk — live_capture / polling fallback)
+# ======================================================================
+class ZKTecoListener:
+    """
+    Connects to a ZKTeco device using the ZK protocol (pyzk library).
+    Attempts live_capture first; falls back to polling every POLL_INTERVAL
+    seconds if the device doesn't support live events.
+
+    Runs the blocking pyzk calls in a background thread so the asyncio
+    event loop is never blocked.
+    """
+
+    POLL_INTERVAL = 2  # seconds between polls in fallback mode
+
+    def __init__(self, device_id: int, ip_address: str, port: int,
+                 device_name: str, comm_key: int = 0):
+        self.device_id = device_id
+        self.ip_address = ip_address
+        self.port = port
+        self.device_name = device_name
+        self.comm_key = comm_key or 0
+
+        self._thread: Optional[threading.Thread] = None
+        self._stop_event = threading.Event()
+        self._zk_conn = None  # live pyzk connection (for cleanup)
+
+    # ------------------------------------------------------------------ start/stop
+    async def start(self):
+        if self._thread and self._thread.is_alive():
+            return
+        if not _PYZK_AVAILABLE:
+            logger.error(
+                "[ZKTeco] pyzk is not installed — cannot start ZKTeco listener. "
+                "Run: pip install pyzk"
+            )
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(
+            target=self._run, name=f"zkteco-{self.device_id}", daemon=True
+        )
+        self._thread.start()
+        logger.info(
+            f"[ZKTeco] Started listener for '{self.device_name}' "
+            f"({self.ip_address}:{self.port}  comm_key={self.comm_key})"
+        )
+
+    async def stop(self):
+        self._stop_event.set()
+        # Signal the live_capture loop to exit
+        if self._zk_conn:
+            try:
+                self._zk_conn.end_live_capture = True
+            except Exception:
+                pass
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=8)
+        self._thread = None
+        logger.info(f"[ZKTeco] Stopped listener for '{self.device_name}'")
+
+    # ------------------------------------------------------------------ internals
+    def _run(self):
+        """Thread entry point — connects and listens with auto-retry."""
+        retry_delay = 5
+        while not self._stop_event.is_set():
+            zk = _ZKLib(
+                self.ip_address,
+                port=self.port,
+                timeout=5,
+                password=self.comm_key,
+            )
+            conn = None
+            try:
+                logger.info(
+                    f"[ZKTeco] Connecting to '{self.device_name}' "
+                    f"at {self.ip_address}:{self.port} …"
+                )
+                conn = zk.connect()
+                self._zk_conn = conn
+                self._update_status("connected")
+                retry_delay = 5  # reset on successful connect
+
+                logger.info(f"[ZKTeco] Connected to '{self.device_name}'")
+
+                # Disable device briefly to read users cleanly
+                conn.disable_device()
+                user_lookup = self._build_user_lookup(conn)
+                conn.enable_device()
+
+                # Attempt live capture (blocking)
+                try:
+                    self._live_capture(conn, user_lookup)
+                except Exception as exc:
+                    logger.warning(
+                        f"[ZKTeco] Live capture ended for '{self.device_name}': {exc}. "
+                        "Falling back to polling …"
+                    )
+                    if not self._stop_event.is_set():
+                        try:
+                            conn.enable_device()
+                        except Exception:
+                            pass
+                        self._poll_loop(conn, user_lookup)
+
+            except Exception as exc:
+                logger.warning(
+                    f"[ZKTeco] '{self.device_name}': {exc}. "
+                    f"Retry in {retry_delay}s …"
+                )
+                self._update_status("disconnected")
+            finally:
+                if conn:
+                    try:
+                        conn.end_live_capture = True
+                        conn.disconnect()
+                    except Exception:
+                        pass
+                self._zk_conn = None
+
+            if not self._stop_event.is_set():
+                self._stop_event.wait(retry_delay)
+                retry_delay = min(retry_delay * 2, 60)
+
+        self._update_status("disconnected")
+
+    def _build_user_lookup(self, conn) -> dict:
+        """Build user_id -> (name, card) mapping."""
+        lookup = {}
+        try:
+            for u in (conn.get_users() or []):
+                card = str(u.card) if u.card else ""
+                lookup[str(u.user_id)] = (u.name, card)
+        except Exception as exc:
+            logger.warning(f"[ZKTeco] Could not load users: {exc}")
+        return lookup
+
+    def _live_capture(self, conn, user_lookup: dict):
+        """Block on live_capture and process each swipe event."""
+        logger.info(f"[ZKTeco] '{self.device_name}': starting live capture …")
+        for attendance in conn.live_capture():
+            if self._stop_event.is_set():
+                break
+            if attendance is None:
+                # Heartbeat / keep-alive
+                continue
+            self._handle_event(attendance, user_lookup)
+
+    def _poll_loop(self, conn, user_lookup: dict):
+        """Polling fallback: check get_attendance() every POLL_INTERVAL s."""
+        logger.info(f"[ZKTeco] '{self.device_name}': starting poll loop …")
+        last_seen = datetime.now()
+        while not self._stop_event.is_set():
+            try:
+                records = conn.get_attendance() or []
+                for rec in records:
+                    if rec.timestamp and rec.timestamp > last_seen:
+                        self._handle_event(rec, user_lookup)
+                        last_seen = rec.timestamp
+            except Exception as exc:
+                logger.warning(f"[ZKTeco] Poll error for '{self.device_name}': {exc}")
+                break
+            self._stop_event.wait(self.POLL_INTERVAL)
+
+    def _handle_event(self, attendance, user_lookup: dict):
+        """Map a zk attendance event to an RFID scan and process it."""
+        uid = str(attendance.user_id)
+        name, card = user_lookup.get(uid, (uid, ""))
+        rfid = card if card else uid
+        dt = attendance.timestamp
+
+        logger.info(
+            f"[ZKTeco] Swipe on '{self.device_name}': "
+            f"uid={uid}  name={name}  rfid={rfid}  time={dt}"
+        )
+
+        if diagnostic_logger.is_active(self.device_id):
+            diagnostic_logger.log_scan(
+                self.device_id, rfid,
+                scan_time=dt,
+                raw_line=f"uid={uid} name={name}",
+                owner_name=name,
+            )
+        else:
+            process_rfid_scan(rfid, self.device_id, scan_time=dt)
+
+    def _update_status(self, status: str):
+        db: Session = SessionLocal()
+        try:
+            device = (
+                db.query(AttendanceDevice)
+                .filter(AttendanceDevice.id == self.device_id)
+                .first()
+            )
+            if device:
+                device.status = status
+                if status == "connected":
+                    device.last_heartbeat_at = datetime.utcnow()
+                    device.last_connected_at = datetime.utcnow()
+                db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception(f"[ZKTeco] DB status update failed for '{self.device_name}'")
+        finally:
+            db.close()
+
+
+# ======================================================================
 # Device Listener Manager (singleton)
 # ======================================================================
 class DeviceListenerManager:
@@ -475,6 +687,7 @@ class DeviceListenerManager:
     def __init__(self):
         self._monitors: Dict[int, DeviceHealthMonitor] = {}
         self._raw_listeners: Dict[int, RawTCPListener] = {}
+        self._zkteco_listeners: Dict[int, ZKTecoListener] = {}
         # Track push-registered device serial numbers -> device_id
         self._push_devices: Dict[str, int] = {}
 
@@ -516,6 +729,24 @@ class DeviceListenerManager:
             await listener.stop()
 
     # ------------------------------------------------------------------
+    # ZKTeco listener management
+    # ------------------------------------------------------------------
+    async def start_zkteco_listener(self, device_id: int, ip_address: str,
+                                    port: int, device_name: str,
+                                    comm_key: int = 0):
+        """Start a ZKTeco ZK-protocol listener for a device."""
+        if device_id in self._zkteco_listeners:
+            await self._zkteco_listeners[device_id].stop()
+        listener = ZKTecoListener(device_id, ip_address, port, device_name, comm_key)
+        self._zkteco_listeners[device_id] = listener
+        await listener.start()
+
+    async def stop_zkteco_listener(self, device_id: int):
+        listener = self._zkteco_listeners.pop(device_id, None)
+        if listener:
+            await listener.stop()
+
+    # ------------------------------------------------------------------
     # Push device registration
     # ------------------------------------------------------------------
     def register_push_device(self, serial_number: str, device_id: int):
@@ -534,13 +765,24 @@ class DeviceListenerManager:
     async def start_listener(self, device_id: int, ip_address: str,
                              port: int, device_name: str,
                              connection_type: str = "TCP/IP",
-                             serial_number: Optional[str] = None):
+                             serial_number: Optional[str] = None,
+                             comm_key: int = 0):
         """
         Start appropriate listeners for a device based on connection type.
-        Always starts health monitor; also starts raw TCP if connection_type
-        indicates raw socket.
+        - ZKTeco: starts ZKTecoListener (ZK protocol via pyzk)
+        - RAW_TCP: starts RawTCPListener + health monitor
+        - Others: starts health monitor and registers for push
         """
-        # Always start health monitor
+        ct = (connection_type or "TCP/IP").upper()
+
+        if ct == "ZKTECO":
+            # ZK protocol — the listener manages its own status/reconnect
+            await self.start_zkteco_listener(
+                device_id, ip_address, port, device_name, comm_key
+            )
+            return
+
+        # For non-ZKTeco devices: always start health monitor
         await self.start_monitor(device_id, ip_address, port, device_name)
 
         # Register for push if serial_number is available
@@ -548,7 +790,7 @@ class DeviceListenerManager:
             self.register_push_device(serial_number, device_id)
 
         # Start raw TCP listener only for devices that use raw socket protocol
-        if connection_type and connection_type.upper() == "RAW_TCP":
+        if ct == "RAW_TCP":
             await self.start_raw_listener(
                 device_id, ip_address, port, device_name
             )
@@ -557,6 +799,7 @@ class DeviceListenerManager:
         """Stop all listeners for a device."""
         await self.stop_monitor(device_id)
         await self.stop_raw_listener(device_id)
+        await self.stop_zkteco_listener(device_id)
         # Remove from push registry
         to_remove = [
             sn for sn, did in self._push_devices.items() if did == device_id
@@ -570,6 +813,8 @@ class DeviceListenerManager:
             await self.stop_monitor(device_id)
         for device_id in list(self._raw_listeners.keys()):
             await self.stop_raw_listener(device_id)
+        for device_id in list(self._zkteco_listeners.keys()):
+            await self.stop_zkteco_listener(device_id)
         self._push_devices.clear()
         logger.info("[Manager] All device listeners stopped")
 
@@ -577,6 +822,7 @@ class DeviceListenerManager:
         return (
             device_id in self._monitors
             or device_id in self._raw_listeners
+            or device_id in self._zkteco_listeners
         )
 
     def get_status(self, device_id: int) -> dict:
@@ -584,6 +830,7 @@ class DeviceListenerManager:
         return {
             "monitor_active": device_id in self._monitors,
             "raw_tcp_active": device_id in self._raw_listeners,
+            "zkteco_active": device_id in self._zkteco_listeners,
             "push_registered": any(
                 did == device_id for did in self._push_devices.values()
             ),
@@ -615,6 +862,7 @@ class DeviceListenerManager:
                     device.device_name,
                     connection_type=device.connection_type or "TCP/IP",
                     serial_number=device.serial_number,
+                    comm_key=device.comm_key or 0,
                 )
             logger.info(
                 f"[Manager] Resumed listeners for {len(devices)} active device(s)"
