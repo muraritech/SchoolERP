@@ -285,6 +285,7 @@ const Students: React.FC = () => {
         blood_group: formData.blood_group,
         caste: formData.caste,
         session_timings: formData.session_timings,
+        rfid_id: formData.rfid_id || undefined,
         photo_data: formData.photo_data || undefined,
       });
       setSuccess('Student updated successfully!');

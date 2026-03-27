@@ -384,7 +384,8 @@ class AttendanceDevice(Base):
     serial_number = Column(String(100), unique=True, nullable=True)  # e.g., "AY SF05 070038"
     ip_address = Column(String(45), nullable=False)  # Device IP address
     port = Column(Integer, default=6321)  # TCP/IP port (from device specs)
-    connection_type = Column(String(20), default="TCP/IP")  # TCP/IP, RS485, Wiegand
+    comm_key = Column(Integer, default=0, nullable=True)  # ZKTeco communication key (password)
+    connection_type = Column(String(20), default="TCP/IP")  # TCP/IP, RS485, Wiegand, ZKTeco
     location = Column(String(200), nullable=True)  # Physical location (e.g., "Main Gate")
     status = Column(String(20), default="disconnected")  # connected, disconnected, error
     last_connected_at = Column(DateTime, nullable=True)
