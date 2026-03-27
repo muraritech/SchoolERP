@@ -195,6 +195,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       roles: ['super_admin', 'admin', 'teacher'],
       subItems: [
         { path: '/reports/annual', label: 'Annual Report', icon: FaFileInvoiceDollar, roles: ['super_admin', 'admin', 'teacher'] },
+        { path: '/reports/assessment', label: 'Assessment Report', icon: FaClipboardCheck, roles: ['super_admin', 'admin', 'teacher'] },
       ]
     },
     {

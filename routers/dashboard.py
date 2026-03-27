@@ -1,15 +1,18 @@
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, and_, case, literal
-from typing import Optional
+from typing import Optional, List
 from datetime import date, datetime, timedelta
 from database import get_db
 from models import (
     Student, Class, User, Role, AcademicYear, ClassSection, ClassName, Section,
     AttendanceLog, Subject, ExamType, StudentExamMark, SubjectClassSection,
-    FeePayment, FeeStructure, Staff, Department
+    FeePayment, FeeStructure, Staff, Department, GradeCriteria
 )
 from auth import get_current_user
+import pandas as pd
+import numpy as np
+from utils.performance import aggregate_attendance_bulk, calculate_fee_aggregations
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
 
@@ -245,3 +248,197 @@ async def get_dashboard_stats(
         "recent_students": recent_student_list,
         "generated_at": datetime.utcnow().isoformat()
     }
+
+
+def _get_grade_for_percentage(db: Session, percentage: float):
+    """Get grade info based on percentage."""
+    grade = db.query(GradeCriteria).filter(
+        GradeCriteria.is_active == True,
+        GradeCriteria.min_percentage <= percentage,
+        GradeCriteria.max_percentage >= percentage
+    ).order_by(GradeCriteria.display_order).first()
+    if grade:
+        return grade.grade, grade.grade_point or 0
+    return "FAIL", 0
+
+
+@router.get("/class-topper-exams", summary="Get exams that have marks")
+async def get_class_topper_exams(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Return exam types that have marks in the current academic year."""
+    current_ay = db.query(AcademicYear).filter(AcademicYear.is_current == True).first()
+    if not current_ay:
+        return []
+
+    exam_ids = (
+        db.query(StudentExamMark.exam_type_id)
+        .filter(StudentExamMark.academic_year_id == current_ay.id)
+        .distinct()
+        .all()
+    )
+    exam_ids = [r[0] for r in exam_ids if r[0]]
+    if not exam_ids:
+        return []
+
+    exams = db.query(ExamType).filter(ExamType.id.in_(exam_ids)).order_by(ExamType.id).all()
+    return [{"id": e.id, "name": e.name} for e in exams]
+
+
+@router.get("/class-toppers", summary="Get Class Toppers per Section")
+async def get_class_toppers(
+    exam_type_id: Optional[int] = Query(None, description="Filter by exam type. Uses latest exam if omitted."),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    For every active class-section that has exam marks in the current academic
+    year, return the rank-1 student with their CGPA, grade and attendance %.
+    """
+    current_ay = db.query(AcademicYear).filter(AcademicYear.is_current == True).first()
+    if not current_ay:
+        return []
+
+    # Resolve the exam type
+    if exam_type_id:
+        target_exam = db.query(ExamType).filter(ExamType.id == exam_type_id).first()
+    else:
+        target_exam = (
+            db.query(ExamType)
+            .join(StudentExamMark, StudentExamMark.exam_type_id == ExamType.id)
+            .filter(StudentExamMark.academic_year_id == current_ay.id)
+            .order_by(ExamType.id.desc())
+            .first()
+        )
+    if not target_exam:
+        return []
+
+    # Get all class_section_ids that have marks for this exam
+    cs_ids = (
+        db.query(StudentExamMark.class_section_id)
+        .filter(
+            StudentExamMark.exam_type_id == target_exam.id,
+            StudentExamMark.academic_year_id == current_ay.id,
+            StudentExamMark.class_section_id.isnot(None),
+        )
+        .distinct()
+        .all()
+    )
+    cs_ids = [r[0] for r in cs_ids]
+    if not cs_ids:
+        return []
+
+    # Load class-section labels
+    cs_map = {}
+    class_sections = (
+        db.query(ClassSection)
+        .options(joinedload(ClassSection.class_name), joinedload(ClassSection.section))
+        .filter(ClassSection.id.in_(cs_ids), ClassSection.is_active == True)
+        .all()
+    )
+    for cs in class_sections:
+        cn = cs.class_name.name if cs.class_name else ""
+        sn = cs.section.name if cs.section else ""
+        cs_map[cs.id] = f"{cn} - {sn}"
+
+    today = date.today()
+    results: List[dict] = []
+
+    for cs_id in cs_ids:
+        label = cs_map.get(cs_id)
+        if not label:
+            continue
+
+        cn_part, sn_part = label.split(" - ", 1) if " - " in label else (label, "")
+
+        # Get all marks for this class-section / exam / academic year
+        marks = (
+            db.query(
+                StudentExamMark.student_id,
+                func.sum(
+                    case(
+                        (and_(StudentExamMark.is_absent == False, StudentExamMark.marks_obtained.isnot(None)),
+                         StudentExamMark.marks_obtained),
+                        else_=literal(0),
+                    )
+                ).label("total_marks"),
+                func.sum(StudentExamMark.max_marks).label("total_max"),
+            )
+            .filter(
+                StudentExamMark.exam_type_id == target_exam.id,
+                StudentExamMark.academic_year_id == current_ay.id,
+                StudentExamMark.class_section_id == cs_id,
+            )
+            .group_by(StudentExamMark.student_id)
+            .all()
+        )
+        if not marks:
+            continue
+
+        # Find the student with the highest percentage
+        best = max(marks, key=lambda r: (r.total_marks / r.total_max * 100) if r.total_max else 0)
+        best_pct = (best.total_marks / best.total_max * 100) if best.total_max else 0
+
+        # Per-subject grade points for GPA
+        subj_marks = (
+            db.query(StudentExamMark)
+            .filter(
+                StudentExamMark.student_id == best.student_id,
+                StudentExamMark.exam_type_id == target_exam.id,
+                StudentExamMark.academic_year_id == current_ay.id,
+                StudentExamMark.class_section_id == cs_id,
+            )
+            .all()
+        )
+        total_gp = 0
+        subj_count = 0
+        for sm in subj_marks:
+            if sm.marks_obtained is not None and not sm.is_absent and sm.max_marks:
+                pct = sm.marks_obtained / sm.max_marks * 100
+                _, gp = _get_grade_for_percentage(db, pct)
+                total_gp += gp
+                subj_count += 1
+
+        cgpa = round(total_gp / subj_count, 1) if subj_count else 0
+        cg_label, _ = _get_grade_for_percentage(db, best_pct) if best_pct else ("—", 0)
+
+        # Student name
+        student = db.query(Student.first_name, Student.surname).filter(Student.id == best.student_id).first()
+        student_name = f"{student.first_name} {student.surname or ''}".strip() if student else "—"
+
+        # Attendance percentage (current academic year)
+        att_agg = (
+            db.query(
+                func.count(AttendanceLog.id).label("total"),
+                func.sum(case((AttendanceLog.status == "present", 1), else_=0)).label("present"),
+            )
+            .join(Student, AttendanceLog.student_id == Student.id)
+            .join(Class, Student.class_id == Class.id)
+            .filter(
+                AttendanceLog.student_id == best.student_id,
+                AttendanceLog.attendance_date >= (current_ay.start_date or today.replace(month=6, day=1)),
+            )
+            .first()
+        )
+
+        att_total = att_agg.total or 0 if att_agg else 0
+        att_present = att_agg.present or 0 if att_agg else 0
+        att_pct = round(att_present / att_total * 100, 1) if att_total > 0 else 0
+
+        results.append({
+            "class_section": label,
+            "student_name": student_name,
+            "cgpa": cgpa,
+            "cg": cg_label,
+            "attendance_percentage": att_pct,
+        })
+
+    # Sort by class name naturally
+    def _sort_key(item):
+        import re
+        m = re.search(r"\d+", item["class_section"])
+        return (int(m.group()) if m else 0, item["class_section"])
+
+    results.sort(key=_sort_key)
+    return results

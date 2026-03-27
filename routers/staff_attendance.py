@@ -7,6 +7,9 @@ from auth import get_current_user, require_page_access
 from typing import List, Optional
 from datetime import datetime, date, time, timedelta
 import logging
+import pandas as pd
+import numpy as np
+from utils.performance import calculate_working_days_vectorized
 
 logger = logging.getLogger(__name__)
 
@@ -353,13 +356,14 @@ async def get_staff_daily_attendance(
         day_status_counts = []
 
     sc = dict(day_status_counts)
-    summary_present = sc.get("present", 0)
+    summary_present_only = sc.get("present", 0)
     summary_late = sc.get("late", 0)
+    summary_present = summary_present_only + summary_late  # late counts as present
     summary_absent_marked = sc.get("absent", 0)
-    summary_total_marked = summary_present + summary_late + summary_absent_marked
+    summary_total_marked = summary_present_only + summary_late + summary_absent_marked
     summary_not_marked = max(0, total_staff - summary_total_marked)
     summary_total_absent = summary_absent_marked + summary_not_marked
-    summary_percentage = round((summary_present + summary_late) / total_staff * 100, 1) if total_staff > 0 else 0
+    summary_percentage = round(summary_present / total_staff * 100, 1) if total_staff > 0 else 0
 
     # Pagination
     staff_query = staff_query.order_by(Staff.first_name)
@@ -617,8 +621,8 @@ async def get_staff_weekly_summary(
     staff_query = _build_staff_summary_query(db, department, designation, search)
     total = staff_query.count()
 
-    working_days = sum(1 for d in range((effective_end - week_start_date).days + 1)
-                       if (week_start_date + timedelta(days=d)).weekday() < 6) if effective_end >= week_start_date else 0
+    # OPTIMIZED with NumPy/Pandas
+    working_days = calculate_working_days_vectorized(week_start_date, effective_end)
 
     all_ids = [r[0] for r in staff_query.with_entities(Staff.id).all()]
     s_present, s_late, s_absent_logged, s_total_records = _staff_attendance_stats(db, all_ids, week_start_date, effective_end)
@@ -684,8 +688,8 @@ async def get_staff_monthly_summary(
     staff_query = _build_staff_summary_query(db, department, designation, search)
     total = staff_query.count()
 
-    working_days = sum(1 for d in range((effective_end - month_start).days + 1)
-                       if (month_start + timedelta(days=d)).weekday() < 6) if effective_end >= month_start else 0
+    # OPTIMIZED with NumPy/Pandas
+    working_days = calculate_working_days_vectorized(month_start, effective_end)
 
     all_ids = [r[0] for r in staff_query.with_entities(Staff.id).all()]
     s_present, s_late, s_absent, s_total = _staff_attendance_stats(db, all_ids, month_start, effective_end)
@@ -751,8 +755,8 @@ async def get_staff_yearly_summary(
     staff_query = _build_staff_summary_query(db, department, designation, search)
     total = staff_query.count()
 
-    working_days = sum(1 for d in range((effective_end - year_start).days + 1)
-                       if (year_start + timedelta(days=d)).weekday() < 6) if effective_end >= year_start else 0
+    # OPTIMIZED with NumPy/Pandas
+    working_days = calculate_working_days_vectorized(year_start, effective_end)
 
     all_ids = [r[0] for r in staff_query.with_entities(Staff.id).all()]
     s_present, s_late, s_absent, s_total = _staff_attendance_stats(db, all_ids, year_start, effective_end)
@@ -818,8 +822,8 @@ async def get_staff_overall_summary(
         start_d, end_d = date_range
         today = date.today()
         effective_end = min(end_d, today)
-        working_days = sum(1 for d in range((effective_end - start_d).days + 1)
-                           if (start_d + timedelta(days=d)).weekday() < 6)
+        # OPTIMIZED with NumPy/Pandas
+        working_days = calculate_working_days_vectorized(start_d, effective_end)
     else:
         start_d = end_d = date.today()
         effective_end = date.today()
@@ -905,8 +909,8 @@ async def get_staff_attendance_history(
         start_d = date(today.year, 1, 1)
         effective_end = today
 
-    working_days = sum(1 for d in range((effective_end - start_d).days + 1)
-                       if (start_d + timedelta(days=d)).weekday() < 6)
+    # OPTIMIZED with NumPy/Pandas
+    working_days = calculate_working_days_vectorized(start_d, effective_end)
 
     present, absent, late, pct = _per_staff_counts(db, staff_id, start_d, effective_end, working_days)
 

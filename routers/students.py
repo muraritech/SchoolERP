@@ -15,6 +15,9 @@ import base64
 from datetime import datetime, date, timedelta
 from PIL import Image
 import time
+import pandas as pd
+import numpy as np
+from utils.performance import calculate_working_days_vectorized, calculate_marks_statistics
 
 router = APIRouter(prefix="/api/students", tags=["Student Management"])
 
@@ -702,9 +705,8 @@ async def get_student_performance_report(
     year_start = date(current_year, 1, 1)
     year_end = date.today()
     
-    # Calculate working days (exclude Sundays)
-    total_working_days = sum(1 for d in range((year_end - year_start).days + 1)
-                             if (year_start + timedelta(days=d)).weekday() < 6)
+    # Calculate working days (exclude Sundays) - OPTIMIZED with NumPy/Pandas
+    total_working_days = calculate_working_days_vectorized(year_start, year_end)
     
     # Get attendance counts for this student
     attendance_counts = db.query(

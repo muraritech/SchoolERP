@@ -18,6 +18,7 @@ const Devices: React.FC = () => {
     serial_number: '',
     ip_address: '',
     port: 6321,
+    comm_key: 0,
     connection_type: 'TCP/IP',
     location: '',
   });
@@ -102,6 +103,7 @@ const Devices: React.FC = () => {
           serial_number: formData.serial_number || undefined,
           ip_address: formData.ip_address,
           port: formData.port,
+          comm_key: formData.comm_key ?? 0,
           connection_type: formData.connection_type,
           location: formData.location || undefined,
         };
@@ -164,6 +166,7 @@ const Devices: React.FC = () => {
       serial_number: device.serial_number || '',
       ip_address: device.ip_address,
       port: device.port,
+      comm_key: device.comm_key ?? 0,
       connection_type: device.connection_type,
       location: device.location || '',
     });
@@ -177,6 +180,7 @@ const Devices: React.FC = () => {
       serial_number: '',
       ip_address: '',
       port: 6321,
+      comm_key: 0,
       connection_type: 'TCP/IP',
       location: '',
     });
@@ -570,19 +574,36 @@ const Devices: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Connection Type
-                </label>
-                <select
-                  value={formData.connection_type}
-                  onChange={(e) => setFormData({ ...formData, connection_type: e.target.value })}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                >
-                  <option value="TCP/IP">TCP/IP</option>
-                  <option value="RS485">RS485</option>
-                  <option value="Wiegand">Wiegand</option>
-                </select>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Connection Type
+                  </label>
+                  <select
+                    value={formData.connection_type}
+                    onChange={(e) => setFormData({ ...formData, connection_type: e.target.value })}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                  >
+                    <option value="TCP/IP">TCP/IP</option>
+                    <option value="ZKTeco">ZKTeco (ZK Protocol)</option>
+                    <option value="RS485">RS485</option>
+                    <option value="Wiegand">Wiegand</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Comm Key
+                  </label>
+                  <input
+                    type="number"
+                    value={formData.comm_key ?? 0}
+                    onChange={(e) => setFormData({ ...formData, comm_key: parseInt(e.target.value) || 0 })}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                    placeholder="0"
+                    min={0}
+                  />
+                  <p className="text-xs text-gray-400 mt-1">ZKTeco device password (0 if none)</p>
+                </div>
               </div>
 
               <div>

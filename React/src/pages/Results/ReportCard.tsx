@@ -223,43 +223,48 @@ const ReportCard = ({ reportCard, examName, academicYear, gradeScale, displayMar
               <table className="min-w-full">
                 <thead>
                   <tr className="bg-gradient-to-r from-orange-500 to-amber-500 text-white">
-                    <th className="px-4 py-2 text-left text-xs font-semibold uppercase" rowSpan={2}>Month</th>
-                    <th className="px-4 py-2 text-center text-xs font-semibold uppercase">No. of Working Days</th>
-                    <th className="px-4 py-2 text-center text-xs font-semibold uppercase">Attendance of Student</th>
-                    <th className="px-4 py-2 text-center text-xs font-semibold uppercase">Attendance %</th>
+                    <th className="px-3 py-2 text-left text-xs font-semibold"></th>
+                    {reportCard.attendance.map((att) => (
+                      <th key={`${att.month}_${att.year}`} className="px-3 py-2 text-center text-xs font-semibold">
+                        {att.month_name.substring(0, 3)}
+                      </th>
+                    ))}
+                    {reportCard.attendance.length > 1 && (
+                      <th className="px-3 py-2 text-center text-xs font-semibold">Total</th>
+                    )}
+                    <th className="px-3 py-2 text-center text-xs font-semibold">Att %</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {reportCard.attendance.map((att, idx) => (
-                    <tr key={`${att.month}_${att.year}`} className={idx % 2 === 0 ? 'bg-white' : 'bg-orange-50/30'}>
-                      <td className="px-4 py-2.5 text-sm font-medium text-gray-800">
-                        {att.month_name} {att.year}
-                      </td>
-                      <td className="px-4 py-2.5 text-center text-sm font-semibold text-blue-700">
+                  <tr className="bg-white">
+                    <td className="px-3 py-2 text-sm font-medium text-gray-800">Working days</td>
+                    {reportCard.attendance.map((att) => (
+                      <td key={`wd_${att.month}_${att.year}`} className="px-3 py-2 text-center text-sm font-semibold text-blue-700">
                         {att.total_working_days}
                       </td>
-                      <td className="px-4 py-2.5 text-center text-sm font-semibold text-green-700">
-                        {att.present_days}
-                      </td>
-                      <td className="px-4 py-2.5 text-center text-sm font-semibold text-orange-700">
-                        {att.total_working_days > 0 ? ((att.present_days / att.total_working_days) * 100).toFixed(1) : '0.0'}%
-                      </td>
-                    </tr>
-                  ))}
-                  {reportCard.attendance.length > 1 && (
-                    <tr className="bg-gray-100 font-bold">
-                      <td className="px-4 py-2.5 text-sm text-gray-800">Total</td>
-                      <td className="px-4 py-2.5 text-center text-sm text-blue-800">
+                    ))}
+                    {reportCard.attendance.length > 1 && (
+                      <td className="px-3 py-2 text-center text-sm font-bold text-blue-800">
                         {reportCard.attendance_total_working_days}
                       </td>
-                      <td className="px-4 py-2.5 text-center text-sm text-green-800">
+                    )}
+                    <td rowSpan={2} className="px-3 py-2 text-center text-sm font-bold text-orange-700 align-middle">
+                      {(reportCard.attendance_total_working_days ?? 0) > 0 ? (((reportCard.attendance_total_present_days ?? 0) / (reportCard.attendance_total_working_days ?? 1)) * 100).toFixed(1) : '0.0'}%
+                    </td>
+                  </tr>
+                  <tr className="bg-orange-50/30">
+                    <td className="px-3 py-2 text-sm font-medium text-gray-800">Present days</td>
+                    {reportCard.attendance.map((att) => (
+                      <td key={`pd_${att.month}_${att.year}`} className="px-3 py-2 text-center text-sm font-semibold text-green-700">
+                        {att.present_days}
+                      </td>
+                    ))}
+                    {reportCard.attendance.length > 1 && (
+                      <td className="px-3 py-2 text-center text-sm font-bold text-green-800">
                         {reportCard.attendance_total_present_days}
                       </td>
-                      <td className="px-4 py-2.5 text-center text-sm font-bold text-orange-800">
-                        {(reportCard.attendance_total_working_days ?? 0) > 0 ? (((reportCard.attendance_total_present_days ?? 0) / (reportCard.attendance_total_working_days ?? 1)) * 100).toFixed(1) : '0.0'}%
-                      </td>
-                    </tr>
-                  )}
+                    )}
+                  </tr>
                 </tbody>
               </table>
             </div>

@@ -13,6 +13,9 @@ from typing import List, Optional
 from datetime import datetime, date, time, timedelta
 import httpx
 import logging
+import pandas as pd
+import numpy as np
+from utils.performance import calculate_working_days_vectorized, calculate_attendance_summary_per_student
 
 logger = logging.getLogger(__name__)
 
@@ -399,13 +402,14 @@ async def get_daily_attendance(
         day_status_counts = []
     
     sc = dict(day_status_counts)
-    summary_present = sc.get("present", 0)
+    summary_present_only = sc.get("present", 0)
     summary_late = sc.get("late", 0)
+    summary_present = summary_present_only + summary_late  # late counts as present
     summary_absent_marked = sc.get("absent", 0)
-    summary_total_marked = summary_present + summary_late + summary_absent_marked
+    summary_total_marked = summary_present_only + summary_late + summary_absent_marked
     summary_not_marked = max(0, total_students - summary_total_marked)
     summary_total_absent = summary_absent_marked + summary_not_marked
-    summary_percentage = round((summary_present + summary_late) / total_students * 100, 1) if total_students > 0 else 0
+    summary_percentage = round(summary_present / total_students * 100, 1) if total_students > 0 else 0
     
     # ===== Apply pagination =====
     students_query = students_query.order_by(Student.first_name)
@@ -489,13 +493,8 @@ async def get_attendance_report(
     today = date.today()
     effective_end = min(to_date, today)
     
-    # Calculate total working days up to today
-    if effective_end >= from_date:
-        total_days = (effective_end - from_date).days + 1
-        working_days = sum(1 for d in range(total_days) 
-                          if (from_date + timedelta(days=d)).weekday() < 6)  # Mon-Sat
-    else:
-        working_days = 0
+    # Calculate total working days up to today - OPTIMIZED with NumPy/Pandas
+    working_days = calculate_working_days_vectorized(from_date, effective_end)
     
     # Get students
     students_query = db.query(Student).options(
@@ -1063,12 +1062,8 @@ async def get_weekly_attendance_summary(
     # Get total count
     total_students = students_query.count()
     
-    # Calculate working days only up to today (Mon-Sat)
-    if effective_end >= week_start_date:
-        working_days = sum(1 for d in range((effective_end - week_start_date).days + 1)
-                          if (week_start_date + timedelta(days=d)).weekday() < 6)
-    else:
-        working_days = 0
+    # Calculate working days only up to today (Mon-Sat) - OPTIMIZED with NumPy/Pandas
+    working_days = calculate_working_days_vectorized(week_start_date, effective_end)
     
     # ===== Compute summary across ALL students (before pagination) =====
     all_student_ids = [r[0] for r in students_query.with_entities(Student.id).all()]
@@ -1184,12 +1179,8 @@ async def get_monthly_attendance_summary(
     today = date.today()
     effective_end = min(month_end, today)
     
-    # Calculate working days only up to today (exclude Sundays)
-    if effective_end >= month_start:
-        days_elapsed = (effective_end - month_start).days + 1
-        working_days = sum(1 for d in range(days_elapsed) if (month_start + timedelta(days=d)).weekday() < 6)
-    else:
-        working_days = 0
+    # Calculate working days only up to today (exclude Sundays) - OPTIMIZED with NumPy/Pandas
+    working_days = calculate_working_days_vectorized(month_start, effective_end)
     
     # Get students
     students_query = db.query(Student).options(
@@ -1327,12 +1318,8 @@ async def get_yearly_attendance_summary(
     today = date.today()
     effective_end = min(year_end, today)
     
-    # Calculate working days only up to today (exclude Sundays)
-    if effective_end >= year_start:
-        working_days = sum(1 for d in range((effective_end - year_start).days + 1) 
-                           if (year_start + timedelta(days=d)).weekday() < 6)
-    else:
-        working_days = 0
+    # Calculate working days only up to today (exclude Sundays) - OPTIMIZED with NumPy/Pandas
+    working_days = calculate_working_days_vectorized(year_start, effective_end)
     
     # Get students
     students_query = db.query(Student).options(
@@ -1539,12 +1526,11 @@ async def get_overall_attendance_summary(
         first_attendance = stats.first_date
         last_attendance = stats.last_date
         
-        # Calculate working days between first and last attendance
+        # Calculate working days between first and last attendance - OPTIMIZED with NumPy/Pandas
         if first_attendance and last_attendance:
             today = date.today()
             effective_last = min(last_attendance, today)
-            working_days = sum(1 for d in range((effective_last - first_attendance).days + 1)
-                              if (first_attendance + timedelta(days=d)).weekday() < 6)
+            working_days = calculate_working_days_vectorized(first_attendance, effective_last)
         else:
             working_days = 0
         
