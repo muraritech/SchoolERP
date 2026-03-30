@@ -496,3 +496,6 @@ C:\Python312\               ← System-accessible Python copy
 | No folder permissions | Access denied / empty logs | `icacls` grant for `IIS APPPOOL\SMS` |
 | pip fails (files locked) | Access denied during install | Stop IIS first with `iisreset /stop` |
 | Using `icacls` without full path | "icacls not recognized" | Use `C:\Windows\System32\icacls.exe` |
+
+to run the code
+python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload

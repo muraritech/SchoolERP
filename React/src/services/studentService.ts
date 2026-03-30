@@ -69,6 +69,7 @@ export interface StudentUpdate {
   caste?: string;
   aadhaar_number?: string;
   pen?: string;
+  rfid_id?: string;
   photo_data?: string;
   photo_thumbnail?: string;
   mobile_number?: string;

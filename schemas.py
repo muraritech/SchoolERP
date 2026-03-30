@@ -406,6 +406,7 @@ class StudentUpdate(BaseModel):
     # Academic Details
     class_id: Optional[int] = None
     session_timings: Optional[str] = None
+    rfid_id: Optional[str] = None
     is_active: Optional[bool] = None
 
 class StudentSearchFilters(BaseModel):
@@ -842,6 +843,7 @@ class AttendanceDeviceBase(BaseModel):
     serial_number: Optional[str] = None
     ip_address: str
     port: int = 6321
+    comm_key: Optional[int] = 0
     connection_type: str = "TCP/IP"
     location: Optional[str] = None
 
@@ -858,6 +860,7 @@ class AttendanceDeviceUpdate(BaseModel):
     serial_number: Optional[str] = None
     ip_address: Optional[str] = None
     port: Optional[int] = None
+    comm_key: Optional[int] = None
     connection_type: Optional[str] = None
     location: Optional[str] = None
     is_active: Optional[bool] = None

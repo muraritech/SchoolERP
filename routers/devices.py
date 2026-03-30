@@ -165,6 +165,7 @@ async def connect_device(
                 device.id, device.ip_address, device.port, device.device_name,
                 connection_type=device.connection_type or "TCP/IP",
                 serial_number=device.serial_number,
+                comm_key=device.comm_key or 0,
             )
             return DeviceConnectionResponse(
                 device_id=device.id,
