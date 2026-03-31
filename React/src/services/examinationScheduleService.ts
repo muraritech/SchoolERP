@@ -15,6 +15,7 @@ export interface ExaminationScheduleSubject {
   start_time: string | null;
   end_time: string | null;
   max_marks: number;
+  pass_marks: number;
   display_order: number;
 }
 
@@ -24,6 +25,7 @@ export interface ExaminationScheduleSubjectInput {
   start_time?: string | null;
   end_time?: string | null;
   max_marks?: number;
+  pass_marks?: number;
   display_order?: number;
 }
 

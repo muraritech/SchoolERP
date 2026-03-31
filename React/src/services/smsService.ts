@@ -4,6 +4,7 @@ export interface SMSConfig {
   id: number;
   provider_name: string;
   api_key_masked: string;
+  api_secret_masked?: string | null;
   sender_id?: string;
   base_url?: string;
   is_active: boolean;
@@ -18,6 +19,7 @@ export interface SMSConfigCreate {
   api_secret?: string;
   sender_id?: string;
   base_url?: string;
+  is_active?: boolean;
   is_default?: boolean;
 }
 

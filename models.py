@@ -338,6 +338,7 @@ class ExaminationScheduleSubject(Base):
     start_time = Column(String(10), nullable=True)  # e.g., "09:00"
     end_time = Column(String(10), nullable=True)   # e.g., "12:00"
     max_marks = Column(Float, default=100)
+    pass_marks = Column(Float, default=35)
     display_order = Column(Integer, default=0)  # Sequence number for ordering subjects
     created_at = Column(DateTime, default=datetime.utcnow)
     
@@ -800,5 +801,57 @@ class StudentExamAttendance(Base):
 
     student = relationship("Student")
     exam_type = relationship("ExamType")
+    academic_year = relationship("AcademicYear")
+    class_section = relationship("ClassSection")
+
+
+# ==================== SCHOLASTIC AREAS ====================
+class ScholasticCategory(Base):
+    """Categories for scholastic / co-curricular areas (e.g., Mathematics, Games, Personality)."""
+    __tablename__ = "scholastic_categories"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False)                  # e.g. "MATHEMATICS", "GAMES"
+    group_name = Column(String(100), nullable=True)             # e.g. "SCHOLASTIC AREAS", "CO-CURRICULAR ACTIVITIES", "PHYSICAL ASPECTS"
+    display_order = Column(Integer, default=0)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    parameters = relationship("ScholasticParameter", back_populates="category", cascade="all, delete-orphan")
+
+
+class ScholasticParameter(Base):
+    """Parameters within a scholastic category (e.g., 'Conceptual Understanding' under Mathematics)."""
+    __tablename__ = "scholastic_parameters"
+
+    id = Column(Integer, primary_key=True, index=True)
+    category_id = Column(Integer, ForeignKey("scholastic_categories.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(150), nullable=False)                  # e.g. "Conceptual Understanding"
+    display_order = Column(Integer, default=0)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    category = relationship("ScholasticCategory", back_populates="parameters")
+
+
+class StudentScholasticGrade(Base):
+    """Grade entry for a student on a scholastic parameter for a specific term (1, 2, 3)."""
+    __tablename__ = "student_scholastic_grades"
+
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id"), nullable=False, index=True)
+    parameter_id = Column(Integer, ForeignKey("scholastic_parameters.id"), nullable=False, index=True)
+    term_number = Column(Integer, nullable=False, index=True)   # 1 = Term I, 2 = Term II, 3 = Term III
+    academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=True)
+    class_section_id = Column(Integer, ForeignKey("class_sections.id"), nullable=True)
+    grade = Column(String(10), nullable=True)                   # e.g. "A+", "A", "B+", "B"
+    numeric_value = Column(Float, nullable=True)                # for Physical Aspects (height/weight)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    student = relationship("Student")
+    parameter = relationship("ScholasticParameter")
     academic_year = relationship("AcademicYear")
     class_section = relationship("ClassSection")

@@ -38,6 +38,7 @@ class AnnualSubjectPerformance(BaseModel):
     subject_name: str
     student_marks: Optional[float] = None
     max_marks: float = 0
+    pass_marks: float = 35
     class_topper: float = 0
     class_average: float = 0
 
@@ -297,11 +298,14 @@ async def generate_annual_report(
     # marks_by_subject[subject_id][student_id] = {total_obtained, total_max}
     subject_names = {m.subject.id: m.subject.name for m in subject_mappings if m.subject and m.subject.is_active}
     marks_by_subject: dict = {}
+    subject_pass_marks: dict = {}
     for m in all_marks:
         marks_by_subject.setdefault(m.subject_id, {}).setdefault(m.student_id, {"obtained": 0.0, "max": 0.0})
         if m.marks_obtained is not None and not m.is_absent:
             marks_by_subject[m.subject_id][m.student_id]["obtained"] += m.marks_obtained
         marks_by_subject[m.subject_id][m.student_id]["max"] += (m.max_marks or 50)
+        if m.subject_id not in subject_pass_marks and m.min_marks is not None:
+            subject_pass_marks[m.subject_id] = m.min_marks
 
     # Compute per-subject stats: topper marks, class average
     subject_stats: dict = {}
@@ -420,6 +424,7 @@ async def generate_annual_report(
                 subject_name=subject_names.get(subj_id, f"Subject {subj_id}"),
                 student_marks=round(student_subj["obtained"], 1) if student_subj else None,
                 max_marks=stats["max_marks"],
+                pass_marks=subject_pass_marks.get(subj_id, 35),
                 class_topper=stats["topper"],
                 class_average=stats["average"],
             ))

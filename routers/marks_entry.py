@@ -87,7 +87,7 @@ async def get_marks_entry_grid(
                     subject_id=ess.subject.id,
                     subject_name=ess.subject.name,
                     max_marks=ess.max_marks,
-                    min_marks=18
+                    min_marks=ess.pass_marks if ess.pass_marks is not None else 35
                 ))
     
     # If no subjects from schedule, fall back to class section subject mappings

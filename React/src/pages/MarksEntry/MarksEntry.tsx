@@ -43,6 +43,9 @@ const MarksEntry: React.FC = () => {
   const [savingAttendance, setSavingAttendance] = useState(false);
   const [showAttendance, setShowAttendance] = useState(false);
   
+  // General search filter
+  const [generalSearch, setGeneralSearch] = useState('');
+
   // UI state
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -168,10 +171,7 @@ const MarksEntry: React.FC = () => {
               return academicMonthOrder(a.month) - academicMonthOrder(b.month);
             });
           setAttendanceMonths(sortedMonths);
-          // Auto-select first 2 months if none selected yet
-          if (sortedMonths.length > 0) {
-            setSelectedAttMonths(sortedMonths.slice(0, Math.min(5, sortedMonths.length)));
-          }
+          // No auto-selection — user picks months manually
           // Initialize attendance input from saved data
           const initialAtt: { [key: string]: string } = {};
           data.students.forEach(student => {
@@ -210,6 +210,7 @@ const MarksEntry: React.FC = () => {
     setSelectedAttMonths([]);
     setAttendanceInput({});
     setShowAttendance(false);
+    setGeneralSearch('');
     setError('');
     setSuccess('');
   };
@@ -301,6 +302,17 @@ const MarksEntry: React.FC = () => {
       setSaving(false);
     }
   };
+
+  // Filter students by search term
+  const searchTerm = generalSearch.toLowerCase().trim();
+  const filteredStudents = gridData
+    ? (searchTerm
+        ? gridData.students.filter(s =>
+            s.student_name.toLowerCase().includes(searchTerm) ||
+            (s.admission_number && s.admission_number.toLowerCase().includes(searchTerm))
+          )
+        : gridData.students)
+    : [];
 
   if (initialLoading) {
     return (
@@ -438,7 +450,7 @@ const MarksEntry: React.FC = () => {
           {/* Teal top bar */}
           <div className="h-1 bg-teal-500 rounded-t-lg"></div>
           {/* Quick Fill Actions */}
-          <div className="flex gap-2 px-4 py-2 border-b border-gray-200 bg-gray-50 sticky top-0 z-10">
+          <div className="flex flex-wrap gap-2 px-4 py-2 border-b border-gray-200 bg-gray-50 sticky top-0 z-10 items-center">
             <button className="bg-green-500 hover:bg-green-600 text-white px-3 py-1 rounded text-xs font-medium" onClick={() => {
               // Fill all as present (empty)
               const updated = { ...marksInput };
@@ -475,6 +487,15 @@ const MarksEntry: React.FC = () => {
             <button className="bg-orange-600 hover:bg-orange-700 text-white px-3 py-1 rounded text-xs font-medium" onClick={handleUpdateMarks} disabled={saving}>
               {saving ? 'Saving All...' : 'Save All'}
             </button>
+            <div className="ml-auto">
+              <input
+                type="text"
+                value={generalSearch}
+                onChange={(e) => setGeneralSearch(e.target.value)}
+                placeholder="🔍 Filter by name or admission no..."
+                className="px-3 py-1 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 w-64"
+              />
+            </div>
           </div>
           {/* Summary Feedback */}
           <div className="px-4 py-2 border-b border-gray-200 bg-gray-50">
@@ -560,14 +581,14 @@ const MarksEntry: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {gridData.students.length === 0 ? (
+                {filteredStudents.length === 0 ? (
                   <tr>
                     <td colSpan={gridData.subjects.length + 3 + selectedAttMonths.length * 2} className="px-4 py-8 text-center text-gray-500">
-                      No students found in this class section.
+                      {searchTerm ? 'No students match your search.' : 'No students found in this class section.'}
                     </td>
                   </tr>
                 ) : (
-                  gridData.students.map((student, index) => (
+                  filteredStudents.map((student, index) => (
                     <tr key={student.student_id} className={index % 2 === 1 ? 'bg-gray-50' : 'bg-white'}>
                       <td className="px-4 py-3 text-sm text-indigo-600 sticky left-0 bg-white">
                         {student.student_name}

@@ -147,7 +147,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       roles: ['super_admin', 'admin', 'teacher'],
       subItems: [
         { path: '/students', label: 'Student List', icon: FaClipboardList, roles: ['super_admin', 'admin', 'teacher'] },
-        { path: '/students/performance-report', label: 'Performance Report', icon: FaChartBar, roles: ['super_admin', 'admin', 'teacher'] },
+        { path: '/students/performance-report', label: 'Students Performance Report', icon: FaChartBar, roles: ['super_admin', 'admin', 'teacher'] },
       ]
     },
     {
@@ -170,6 +170,8 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         { path: '/examination/map-exams', label: 'Map Exams', icon: FaMapMarkerAlt, roles: ['super_admin', 'admin'] },
         { path: '/examination/marks-entry', label: 'Marks Entry', icon: FaPencilAlt, roles: ['super_admin', 'admin', 'teacher'] },
         { path: '/examination/results', label: 'Results', icon: FaChartBar, roles: ['super_admin', 'admin', 'teacher'] },
+        { path: '/reports/annual', label: 'Annual Report', icon: FaFileInvoiceDollar, roles: ['super_admin', 'admin', 'teacher'] },
+        { path: '/reports/assessment', label: 'Exam-wise Analysis', icon: FaClipboardCheck, roles: ['super_admin', 'admin', 'teacher'] },
       ]
     },
     {
@@ -190,14 +192,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         { path: '/fees/summary', label: 'Fee Summary', icon: FaReceipt, roles: ['super_admin', 'admin'] },
       ]
     },
-    {
-      path: '', label: 'Reports', icon: FaChartBar,
-      roles: ['super_admin', 'admin', 'teacher'],
-      subItems: [
-        { path: '/reports/annual', label: 'Annual Report', icon: FaFileInvoiceDollar, roles: ['super_admin', 'admin', 'teacher'] },
-        { path: '/reports/assessment', label: 'Assessment Report', icon: FaClipboardCheck, roles: ['super_admin', 'admin', 'teacher'] },
-      ]
-    },
+
     {
       path: '', label: 'Settings', icon: FaCog,
       roles: ['super_admin', 'admin'],
@@ -585,6 +580,11 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
 
       {/* Chat Widget - only show if user has access */}
       {(menuAccess === null || menuAccess.includes('/chat')) && <ChatWidget />}
+
+      {/* Powered by Venzora watermark */}
+      <div className="fixed top-2 right-3 z-[9999] pointer-events-none opacity-80">
+        <img src="/vengorasoft-logo.png" alt="Venzora" className="w-44 object-contain" />
+      </div>
 
       {/* Custom scrollbar styles */}
       <style>{`
