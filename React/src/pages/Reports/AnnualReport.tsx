@@ -818,9 +818,10 @@ const StudentReportCard: React.FC<StudentReportCardProps> = ({ student, academic
                   const topperPct = sp.max_marks > 0 ? (sp.class_topper / sp.max_marks) * 100 : 0;
                   const avgPct = sp.max_marks > 0 ? (sp.class_average / sp.max_marks) * 100 : 0;
                   const studentPct = sp.student_marks !== null && sp.max_marks > 0 ? (sp.student_marks / sp.max_marks) * 100 : 0;
+                  const isFail = sp.student_marks !== null && sp.pass_marks != null && sp.student_marks < sp.pass_marks;
                   return (
                     <div key={sp.subject_name} style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <div style={{ width: '90px', fontSize: '11px', fontWeight: 500, color: '#374151', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sp.subject_name}</div>
+                      <div style={{ width: '90px', fontSize: '11px', fontWeight: 500, color: isFail ? '#dc2626' : '#374151', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sp.subject_name}</div>
                       <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '6px' }}>
                         {/* Class Topper */}
                         <div style={{ flex: 1 }}>
@@ -841,7 +842,7 @@ const StudentReportCard: React.FC<StudentReportCardProps> = ({ student, academic
                         {/* Student */}
                         <div style={{ flex: 1 }}>
                           <div style={{ height: '16px', background: '#f3f4f6', borderRadius: '8px', overflow: 'hidden', position: 'relative' }}>
-                            <div style={{ height: '100%', width: `${Math.min(studentPct, 100)}%`, background: sp.student_marks !== null ? '#6366f1' : '#9ca3af', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingRight: '4px' }}>
+                            <div style={{ height: '100%', width: `${Math.min(studentPct, 100)}%`, background: isFail ? '#ef4444' : sp.student_marks !== null ? '#6366f1' : '#9ca3af', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingRight: '4px' }}>
                               {sp.student_marks !== null && <span style={{ fontSize: '9px', color: 'white', fontWeight: 700 }}>{Math.round(studentPct)}%</span>}
                             </div>
                           </div>

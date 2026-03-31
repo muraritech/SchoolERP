@@ -737,24 +737,17 @@ async def send_absence_sms(students: List[Student], attendance_date: date, db: S
 
 async def send_sms_via_provider(config: SMSConfig, phone: str, message: str) -> bool:
     """
-    Send SMS via configured provider.
-    This is a generic implementation - customize based on your SMS provider.
+    Send SMS via configured provider (Twilio, Fast2SMS, MSG91, or generic).
+    Delegates to the provider-specific implementations in routers.sms.
     """
     try:
-        # Example for generic HTTP API
-        if config.base_url:
-            async with httpx.AsyncClient() as client:
-                # Generic API format - customize per provider
-                params = {
-                    "apikey": config.api_key,
-                    "sender": config.sender_id,
-                    "numbers": phone,
-                    "message": message
-                }
-                response = await client.get(config.base_url, params=params, timeout=30.0)
-                return response.status_code == 200
-        return False
-    except Exception:
+        from routers.sms import send_sms_via_provider as _sms_send
+        success, response_text = await _sms_send(config, phone, message)
+        if not success:
+            logger.warning(f"SMS send failed: {response_text[:200]}")
+        return success
+    except Exception as e:
+        logger.error(f"SMS send error: {e}")
         return False
 
 
@@ -795,6 +788,8 @@ def _format_notification_message(template_text: str, student, event_type: str,
 
 _DEFAULT_TEMPLATES = {
     "check_in": "Dear Parent, your ward {student_name} ({class_name}) has arrived at school on {date} at {check_in_time}.",
+    "general": "Dear Parent, your ward {student_name} ({class_name}) has arrived at school on {date} at {check_in_time}.",
+    "attendance_late": "Dear Parent, your ward {student_name} ({class_name}) was late to school on {date}. Check-in time: {check_in_time}.",
     "check_out": "Dear Parent, your ward {student_name} ({class_name}) has left school on {date}. Check-in: {check_in_time}, Check-out: {check_out_time}.",
     "attendance_absent": "Dear Parent, your ward {student_name} ({class_name}) was absent from school on {date}. Please contact the school for more details.",
 }
@@ -886,9 +881,48 @@ async def send_attendance_notification_bg(student_id: int, attendance_log_id: in
         if not log:
             return
 
-        template_type = "check_in" if event_type == "check_in" else "check_out"
+        # Prevent duplicate SMS for the same event type (pyzk+push race).
+        # Check if an SMS log already exists for this attendance log + event type.
+        existing_sms = db.query(SMSLog).filter(
+            SMSLog.student_id == student_id,
+            SMSLog.message_type.like(f"attendance_%"),
+            SMSLog.status == "sent",
+        ).filter(
+            SMSLog.created_at >= log.created_at  # only SMS sent after this log was created
+        ).first()
+        if existing_sms and event_type == "check_in":
+            logger.info(f"[Notification] Check-in SMS already sent for log {attendance_log_id}, skipping")
+            return
+        # For checkout, check specifically for checkout SMS
+        if event_type == "check_out":
+            checkout_sms = db.query(SMSLog).filter(
+                SMSLog.student_id == student_id,
+                SMSLog.message_type == "attendance_check_out",
+                SMSLog.status == "sent",
+            ).filter(
+                SMSLog.created_at >= log.created_at
+            ).first()
+            if checkout_sms:
+                logger.info(f"[Notification] Check-out SMS already sent for log {attendance_log_id}, skipping")
+                return
+
+        # Always read times from the log to ensure check_in_time is available during checkout
+        check_in_time = check_in_time or log.check_in_time
+        check_out_time = check_out_time or log.check_out_time
+
+        # Determine template type based on event and time
+        if event_type == "check_in":
+            # Use attendance status to pick present vs late template
+            if log.status == "late":
+                template_type = "attendance_late"
+            else:
+                template_type = "general"  # present template
+        else:
+            template_type = "check_out"
+
         config, template = await _get_sms_config_and_template(db, template_type)
-        template_text = template.message_template if template else _DEFAULT_TEMPLATES.get(template_type, "")
+        # Fallback: try "check_in" default if no DB template found
+        template_text = template.message_template if template else _DEFAULT_TEMPLATES.get(template_type, _DEFAULT_TEMPLATES.get("check_in", ""))
 
         message = _format_notification_message(
             template_text, student, event_type,

@@ -338,6 +338,7 @@ class ExaminationScheduleSubject(Base):
     start_time = Column(String(10), nullable=True)  # e.g., "09:00"
     end_time = Column(String(10), nullable=True)   # e.g., "12:00"
     max_marks = Column(Float, default=100)
+    pass_marks = Column(Float, default=35)
     display_order = Column(Integer, default=0)  # Sequence number for ordering subjects
     created_at = Column(DateTime, default=datetime.utcnow)
     

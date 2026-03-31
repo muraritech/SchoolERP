@@ -100,12 +100,32 @@ diagnostic_logger = DiagnosticLogger()
 # ======================================================================
 # Attendance Processing (shared by all strategies)
 # ======================================================================
+_rfid_locks: dict = {}          # per-student lock to prevent race conditions
+_rfid_locks_guard = threading.Lock()  # guard for the dict itself
+
+
+def _get_student_lock(rfid_id: str) -> threading.Lock:
+    """Return a per-RFID lock (created lazily)."""
+    with _rfid_locks_guard:
+        if rfid_id not in _rfid_locks:
+            _rfid_locks[rfid_id] = threading.Lock()
+        return _rfid_locks[rfid_id]
+
+
 def process_rfid_scan(rfid_id: str, device_id: Optional[int] = None,
                       scan_time: Optional[datetime] = None) -> dict:
     """
     Process an RFID scan -- create or update attendance.
     Returns a dict with result details.
     """
+    lock = _get_student_lock(rfid_id)
+    with lock:
+        return _process_rfid_scan_inner(rfid_id, device_id, scan_time)
+
+
+def _process_rfid_scan_inner(rfid_id: str, device_id: Optional[int] = None,
+                      scan_time: Optional[datetime] = None) -> dict:
+    """Inner implementation — always called under per-student lock."""
     db: Session = SessionLocal()
     try:
         student = (
@@ -133,6 +153,18 @@ def process_rfid_scan(rfid_id: str, device_id: Optional[int] = None,
 
         if existing_log:
             if existing_log.check_in_time and not existing_log.check_out_time:
+                # Prevent duplicate processing: ignore checkout if within 60s of checkin
+                gap = (scan_time - existing_log.check_in_time).total_seconds()
+                if gap < 60:
+                    logger.info(
+                        f"[RFID] Duplicate scan ignored for {student.first_name} "
+                        f"(RFID {rfid_id}), gap={gap:.0f}s"
+                    )
+                    return {
+                        "status": "already_marked",
+                        "student_id": student.id,
+                        "student_name": f"{student.first_name} {student.surname or ''}".strip(),
+                    }
                 existing_log.check_out_time = scan_time
                 existing_log.updated_at = datetime.utcnow()
                 db.commit()
@@ -495,6 +527,7 @@ class ZKTecoListener:
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         self._zk_conn = None  # live pyzk connection (for cleanup)
+        self._loop = None  # main asyncio event loop (captured in start())
 
     # ------------------------------------------------------------------ start/stop
     async def start(self):
@@ -506,6 +539,7 @@ class ZKTecoListener:
                 "Run: pip install pyzk"
             )
             return
+        self._loop = asyncio.get_event_loop()  # capture main loop while on asyncio thread
         self._stop_event.clear()
         self._thread = threading.Thread(
             target=self._run, name=f"zkteco-{self.device_id}", daemon=True
@@ -652,7 +686,28 @@ class ZKTecoListener:
                 owner_name=name,
             )
         else:
-            process_rfid_scan(rfid, self.device_id, scan_time=dt)
+            result = process_rfid_scan(rfid, self.device_id, scan_time=dt)
+            # Trigger SMS/WhatsApp notification on successful checkin/checkout
+            if result.get("status") in ("checkin", "checkout"):
+                try:
+                    from routers.attendance import send_attendance_notification_bg
+                    event_type = "check_in" if result["status"] == "checkin" else "check_out"
+                    asyncio.run_coroutine_threadsafe(
+                        send_attendance_notification_bg(
+                            student_id=result["student_id"],
+                            attendance_log_id=result["log_id"],
+                            event_type=event_type,
+                            check_in_time=dt if event_type == "check_in" else None,
+                            check_out_time=dt if event_type == "check_out" else None,
+                        ),
+                        self._loop,
+                    )
+                    logger.info(
+                        f"[ZKTeco] Notification queued for "
+                        f"{result.get('student_name', rfid)} ({event_type})"
+                    )
+                except Exception as e:
+                    logger.error(f"[ZKTeco] Failed to queue notification: {e}")
 
     def _update_status(self, status: str):
         db: Session = SessionLocal()
@@ -775,22 +830,21 @@ class DeviceListenerManager:
         """
         ct = (connection_type or "TCP/IP").upper()
 
-        if ct == "ZKTECO":
-            # ZK protocol — the listener manages its own status/reconnect
-            await self.start_zkteco_listener(
-                device_id, ip_address, port, device_name, comm_key
-            )
-            return
-
-        # For non-ZKTeco devices: always start health monitor
+        # Always start health monitor for all device types
         await self.start_monitor(device_id, ip_address, port, device_name)
 
-        # Register for push if serial_number is available
+        # Always register for push if serial_number is available
+        # (ZKTeco devices may use ADMS HTTP push instead of ZK protocol)
         if serial_number:
             self.register_push_device(serial_number, device_id)
 
-        # Start raw TCP listener only for devices that use raw socket protocol
-        if ct == "RAW_TCP":
+        if ct == "ZKTECO":
+            # Also try ZK protocol via pyzk (live_capture / polling)
+            await self.start_zkteco_listener(
+                device_id, ip_address, port, device_name, comm_key
+            )
+        elif ct == "RAW_TCP":
+            # Start raw TCP listener for devices that use raw socket protocol
             await self.start_raw_listener(
                 device_id, ip_address, port, device_name
             )

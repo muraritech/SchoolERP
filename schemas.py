@@ -679,6 +679,7 @@ class ExaminationScheduleSubjectInfo(BaseModel):
     start_time: Optional[str] = None
     end_time: Optional[str] = None
     max_marks: float = 100
+    pass_marks: float = 35
     display_order: int = 0
 
 
@@ -689,6 +690,7 @@ class ExaminationScheduleSubjectInput(BaseModel):
     start_time: Optional[str] = None
     end_time: Optional[str] = None
     max_marks: float = 100
+    pass_marks: float = 35
     display_order: int = 0
 
 

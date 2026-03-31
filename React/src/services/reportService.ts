@@ -57,6 +57,7 @@ export interface AnnualSubjectPerformance {
   subject_name: string;
   student_marks: number | null;
   max_marks: number;
+  pass_marks: number;
   class_topper: number;
   class_average: number;
 }

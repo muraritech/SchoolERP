@@ -581,10 +581,9 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
       {/* Chat Widget - only show if user has access */}
       {(menuAccess === null || menuAccess.includes('/chat')) && <ChatWidget />}
 
-      {/* Powered by VengoraSoft watermark */}
-      <div className="fixed top-16 right-3 z-[9999] pointer-events-none flex items-center gap-1.5 opacity-80">
-        <img src="/vengorasoft-logo.png" alt="VengoraSoft" className="w-8 object-contain" />
-        <span className="text-xs font-semibold tracking-wide"><span className="text-gray-500 dark:text-gray-400">Vengora</span><span className="text-green-600 dark:text-green-400">SOFT</span></span>
+      {/* Powered by Venzora watermark */}
+      <div className="fixed top-2 right-3 z-[9999] pointer-events-none opacity-80">
+        <img src="/vengorasoft-logo.png" alt="Venzora" className="w-44 object-contain" />
       </div>
 
       {/* Custom scrollbar styles */}
