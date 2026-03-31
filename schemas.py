@@ -1017,6 +1017,7 @@ class SMSConfigBase(BaseModel):
 
 class SMSConfigCreate(SMSConfigBase):
     """SMS config creation schema."""
+    is_active: bool = True
     is_default: bool = False
 
 
@@ -1036,6 +1037,7 @@ class SMSConfigResponse(BaseModel):
     id: int
     provider_name: str
     api_key_masked: str  # Only show last 4 characters
+    api_secret_masked: Optional[str] = None
     sender_id: Optional[str] = None
     base_url: Optional[str] = None
     is_active: bool

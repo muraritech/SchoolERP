@@ -12,6 +12,7 @@ Protocol overview:
 Configure your ZKTeco device to push to:
     http://<your-server>:8000/iclock/cdata
 """
+import asyncio
 import logging
 from datetime import datetime
 from typing import Optional
@@ -179,6 +180,24 @@ async def iclock_cdata_post(
                 else:
                     result = process_rfid_scan(card_no, device_id, scan_time)
                     logger.info(f"[Push] Processed: card={card_no}, result={result}")
+
+                    # Auto-send SMS/WhatsApp notification on successful checkin/checkout
+                    if result.get("status") in ("checkin", "checkout"):
+                        try:
+                            from routers.attendance import send_attendance_notification_bg
+                            event_type = "check_in" if result["status"] == "checkin" else "check_out"
+                            asyncio.ensure_future(
+                                send_attendance_notification_bg(
+                                    student_id=result["student_id"],
+                                    attendance_log_id=result["log_id"],
+                                    event_type=event_type,
+                                    check_in_time=scan_time if event_type == "check_in" else None,
+                                    check_out_time=scan_time if event_type == "check_out" else None,
+                                )
+                            )
+                            logger.info(f"[Push] Notification queued for {result['student_name']} ({event_type})")
+                        except Exception as e:
+                            logger.error(f"[Push] Failed to queue notification: {e}")
                 processed += 1
             else:
                 logger.warning(f"[Push] Unparseable ATTLOG line: {line}")
