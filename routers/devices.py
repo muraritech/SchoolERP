@@ -551,7 +551,7 @@ async def push_cdata_get(request: Request, db: Session = Depends(get_db)):
         "ATTPHOTOStamp=0",
         "ErrorDelay=60",
         "Delay=10",
-        "TransTimes=00:00;14:05",
+        "TransTimes=00:00;23:59",
         "TransInterval=1",
         "TransFlag=TransData AttLog",
         "Realtime=1",
@@ -594,6 +594,7 @@ async def push_cdata_post(request: Request, db: Session = Depends(get_db)):
     errors = 0
 
     if table.upper() in ("ATTLOG", ""):
+        seen = set()  # deduplicate within a single push
         # Parse attendance log lines
         for line in body.strip().split("\n"):
             line = line.strip()
@@ -627,6 +628,13 @@ async def push_cdata_post(request: Request, db: Session = Depends(get_db)):
                 if not rfid:
                     logger.warning(f"[Push] No RFID in line: {line}")
                     continue
+
+                # Deduplicate: skip if we already processed this rfid+time
+                dedup_key = (rfid, time_str)
+                if dedup_key in seen:
+                    logger.debug(f"[Push] Skipping duplicate: {rfid} {time_str}")
+                    continue
+                seen.add(dedup_key)
 
                 scan_time = None
                 if time_str:
@@ -662,6 +670,21 @@ async def push_cdata_post(request: Request, db: Session = Depends(get_db)):
                     result = process_rfid_scan(rfid, device_id, scan_time)
                     if result["status"] != "error":
                         processed += 1
+                        # Auto-send SMS/WhatsApp notification on successful checkin/checkout
+                        if result.get("status") in ("checkin", "checkout"):
+                            try:
+                                from routers.attendance import send_attendance_notification_bg
+                                event_type = "check_in" if result["status"] == "checkin" else "check_out"
+                                await send_attendance_notification_bg(
+                                    student_id=result["student_id"],
+                                    attendance_log_id=result["log_id"],
+                                    event_type=event_type,
+                                    check_in_time=scan_time if event_type == "check_in" else None,
+                                    check_out_time=scan_time if event_type == "check_out" else None,
+                                )
+                                logger.info(f"[Push] Notification sent for {result.get('student_name', rfid)} ({event_type})")
+                            except Exception as e:
+                                logger.error(f"[Push] Failed to send notification: {e}")
                     else:
                         errors += 1
                         logger.warning(

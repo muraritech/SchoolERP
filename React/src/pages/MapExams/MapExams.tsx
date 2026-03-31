@@ -18,6 +18,7 @@ interface SubjectScheduleEntry {
   start_time: string;
   end_time: string;
   max_marks: number;
+  pass_marks: number;
   display_order: number;
 }
 
@@ -233,6 +234,7 @@ const MapExams: React.FC = () => {
           start_time: s.start_time || null,
           end_time: s.end_time || null,
           max_marks: s.max_marks,
+          pass_marks: s.pass_marks,
           display_order: s.display_order
         }));
 
@@ -284,6 +286,7 @@ const MapExams: React.FC = () => {
         start_time: s.start_time || '',
         end_time: s.end_time || '',
         max_marks: s.max_marks,
+        pass_marks: s.pass_marks ?? 35,
         display_order: s.display_order || 0
       }));
       // Sort by display_order
@@ -346,6 +349,7 @@ const MapExams: React.FC = () => {
       start_time: '',
       end_time: '',
       max_marks: 100,
+      pass_marks: 35,
       display_order: nextOrder
     }]);
   };
@@ -810,6 +814,7 @@ const MapExams: React.FC = () => {
                                   <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Start Time</th>
                                   <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">End Time</th>
                                   <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Max Marks</th>
+                                  <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Pass Marks</th>
                                   <th className="px-3 py-2 text-center text-xs font-medium text-gray-500 uppercase">Action</th>
                                 </tr>
                               </thead>
@@ -861,6 +866,15 @@ const MapExams: React.FC = () => {
                                         value={schedule.max_marks}
                                         min={0}
                                         onChange={(e) => updateSubjectSchedule(schedule.subject_id, 'max_marks', parseInt(e.target.value) || 0)}
+                                        className="w-20 px-2 py-1 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-indigo-500 focus:border-transparent outline-none"
+                                      />
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      <input
+                                        type="number"
+                                        value={schedule.pass_marks}
+                                        min={0}
+                                        onChange={(e) => updateSubjectSchedule(schedule.subject_id, 'pass_marks', parseInt(e.target.value) || 0)}
                                         className="w-20 px-2 py-1 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-indigo-500 focus:border-transparent outline-none"
                                       />
                                     </td>
