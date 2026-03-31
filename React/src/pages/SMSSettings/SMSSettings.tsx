@@ -12,6 +12,20 @@ const SMSSettings: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  // Auto-dismiss messages
+  useEffect(() => {
+    if (success) {
+      const t = setTimeout(() => setSuccess(null), 4000);
+      return () => clearTimeout(t);
+    }
+  }, [success]);
+  useEffect(() => {
+    if (error) {
+      const t = setTimeout(() => setError(null), 6000);
+      return () => clearTimeout(t);
+    }
+  }, [error]);
+
   // Config state
   const [configs, setConfigs] = useState<SMSConfig[]>([]);
   const [providers, setProviders] = useState<SMSProvider[]>([]);
@@ -23,6 +37,7 @@ const SMSSettings: React.FC = () => {
     api_secret: '',
     sender_id: '',
     base_url: '',
+    is_active: true,
     is_default: false,
   });
 
@@ -108,6 +123,7 @@ const SMSSettings: React.FC = () => {
           api_secret: configForm.api_secret || undefined,
           sender_id: configForm.sender_id || undefined,
           base_url: configForm.base_url || undefined,
+          is_active: configForm.is_active,
           is_default: configForm.is_default,
         });
         setSuccess('SMS configuration updated successfully');
@@ -160,6 +176,7 @@ const SMSSettings: React.FC = () => {
       api_secret: '',
       sender_id: '',
       base_url: '',
+      is_active: true,
       is_default: false,
     });
     setEditingConfig(null);
@@ -322,13 +339,23 @@ const SMSSettings: React.FC = () => {
 
                   <div className="space-y-2 text-sm mb-4">
                     <div className="flex justify-between">
-                      <span className="text-gray-500">API Key:</span>
+                      <span className="text-gray-500">{config.provider_name === 'Twilio' ? 'Account SID:' : 'API Key:'}</span>
                       <span className="font-mono">{config.api_key_masked}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-gray-500">Sender ID:</span>
+                      <span className="text-gray-500">{config.provider_name === 'Twilio' ? 'Auth Token:' : 'API Secret:'}</span>
+                      <span className="font-mono">{config.api_secret_masked || <span className="text-red-500 text-xs">Not configured</span>}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">{config.provider_name === 'Twilio' ? 'Phone Number:' : 'Sender ID:'}</span>
                       <span>{config.sender_id || '-'}</span>
                     </div>
+                    {config.base_url && (
+                      <div className="flex justify-between">
+                        <span className="text-gray-500">Base URL:</span>
+                        <span className="font-mono text-xs truncate max-w-[200px]" title={config.base_url}>{config.base_url}</span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex gap-2 pt-4 border-t">
@@ -350,6 +377,7 @@ const SMSSettings: React.FC = () => {
                           api_secret: '',
                           sender_id: config.sender_id || '',
                           base_url: config.base_url || '',
+                          is_active: config.is_active,
                           is_default: config.is_default,
                         });
                         setShowConfigModal(true);
@@ -616,33 +644,40 @@ const SMSSettings: React.FC = () => {
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
-                  API Key * {editingConfig && <span className="text-gray-400">(leave empty to keep existing)</span>}
+                  {configForm.provider_name === 'Twilio' ? 'Account SID' : 'API Key'} * {editingConfig && <span className="text-gray-400">(leave empty to keep existing)</span>}
                 </label>
                 <input
-                  type="password"
+                  type="text"
                   value={configForm.api_key}
                   onChange={(e) => setConfigForm({ ...configForm, api_key: e.target.value })}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2"
+                  placeholder={editingConfig ? `Current: ${editingConfig.api_key_masked} (enter new value to change)` : configForm.provider_name === 'Twilio' ? 'ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' : 'Your API key'}
                   required={!editingConfig}
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">API Secret</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  {configForm.provider_name === 'Twilio' ? 'Auth Token *' : 'API Secret'} {editingConfig && <span className="text-gray-400">(leave empty to keep existing)</span>}
+                </label>
                 <input
-                  type="password"
+                  type="text"
                   value={configForm.api_secret}
                   onChange={(e) => setConfigForm({ ...configForm, api_secret: e.target.value })}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2"
+                  placeholder={editingConfig && editingConfig.api_secret_masked ? `Current: ${editingConfig.api_secret_masked} (enter new value to change)` : configForm.provider_name === 'Twilio' ? 'Your Twilio Auth Token' : 'API secret (if required)'}
+                  required={configForm.provider_name === 'Twilio' && !editingConfig}
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Sender ID</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  {configForm.provider_name === 'Twilio' ? 'From Phone Number' : 'Sender ID'}
+                </label>
                 <input
                   type="text"
                   value={configForm.sender_id}
                   onChange={(e) => setConfigForm({ ...configForm, sender_id: e.target.value })}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2"
-                  placeholder="e.g., SCHOOL"
+                  placeholder={configForm.provider_name === 'Twilio' ? '+1xxxxxxxxxx (your Twilio phone number)' : 'e.g., SCHOOL'}
                 />
               </div>
               <div>
@@ -665,6 +700,18 @@ const SMSSettings: React.FC = () => {
                 />
                 <label htmlFor="isDefault" className="text-sm text-gray-700">
                   Set as default provider
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="isActive"
+                  checked={configForm.is_active !== false}
+                  onChange={(e) => setConfigForm({ ...configForm, is_active: e.target.checked })}
+                  className="h-4 w-4 text-green-600 rounded"
+                />
+                <label htmlFor="isActive" className="text-sm text-gray-700">
+                  Active (enable sending via this provider)
                 </label>
               </div>
               <div className="flex gap-3 pt-4">
