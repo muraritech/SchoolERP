@@ -171,20 +171,24 @@ const MarksEntry: React.FC = () => {
               return academicMonthOrder(a.month) - academicMonthOrder(b.month);
             });
           setAttendanceMonths(sortedMonths);
-          // No auto-selection — user picks months manually
           // Initialize attendance input from saved data
           const initialAtt: { [key: string]: string } = {};
+          const savedMonthKeys = new Set<string>();
           data.students.forEach(student => {
             months.forEach(m => {
               const key = `${student.student_id}_${m.month}_${m.year}`;
               if (savedAtt[key]) {
                 initialAtt[key] = savedAtt[key].present_days.toString();
+                savedMonthKeys.add(`${m.month}_${m.year}`);
               } else {
                 initialAtt[key] = '';
               }
             });
           });
           setAttendanceInput(initialAtt);
+          // Auto-select months that have saved attendance data
+          const autoSelected = sortedMonths.filter(m => savedMonthKeys.has(`${m.month}_${m.year}`));
+          setSelectedAttMonths(autoSelected);
           setShowAttendance(months.length > 0);
         } catch (err) {
           console.error('Failed to fetch attendance months:', err);
@@ -308,8 +312,8 @@ const MarksEntry: React.FC = () => {
   const filteredStudents = gridData
     ? (searchTerm
         ? gridData.students.filter(s =>
-            s.student_name.toLowerCase().includes(searchTerm) ||
-            (s.admission_number && s.admission_number.toLowerCase().includes(searchTerm))
+            (s.student_name || '').toLowerCase().includes(searchTerm) ||
+            (s.admission_number || '').toLowerCase().includes(searchTerm)
           )
         : gridData.students)
     : [];
@@ -487,7 +491,7 @@ const MarksEntry: React.FC = () => {
             <button className="bg-orange-600 hover:bg-orange-700 text-white px-3 py-1 rounded text-xs font-medium" onClick={handleUpdateMarks} disabled={saving}>
               {saving ? 'Saving All...' : 'Save All'}
             </button>
-            <div className="ml-auto">
+            <div className="ml-auto flex items-center gap-2">
               <input
                 type="text"
                 value={generalSearch}
@@ -495,6 +499,9 @@ const MarksEntry: React.FC = () => {
                 placeholder="🔍 Filter by name or admission no..."
                 className="px-3 py-1 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 w-64"
               />
+              {searchTerm && (
+                <span className="text-xs text-gray-500">{filteredStudents.length}/{gridData.students.length}</span>
+              )}
             </div>
           </div>
           {/* Summary Feedback */}
@@ -545,9 +552,9 @@ const MarksEntry: React.FC = () => {
             </div>
           )}
           {/* Table */}
-          <div className="overflow-x-auto">
+          <div className="overflow-auto" style={{ maxHeight: 'calc(100vh - 320px)' }}>
             <table className="min-w-full">
-              <thead className="sticky top-[56px] z-10 bg-gray-50">
+              <thead className="sticky top-0 z-10 bg-gray-50">
                 <tr className="bg-gray-50">
                   <th className="px-4 py-2 text-left text-sm font-medium text-gray-700 border-b sticky left-0 bg-gray-50">Student Name</th>
                   <th className="px-4 py-2 text-left text-xs font-medium text-gray-700 border-b sticky left-32 bg-gray-50">Admission No</th>
