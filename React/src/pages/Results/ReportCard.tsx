@@ -54,7 +54,7 @@ const ReportCard = ({ reportCard, examName, academicYear, gradeScale, displayMar
   };
 
   return (
-    <div className={`bg-white rounded-xl shadow-lg overflow-hidden ${!isLast ? 'break-after-page' : ''}`}>
+    <div className={`report-card-print bg-white rounded-xl shadow-lg overflow-hidden ${!isLast ? 'break-after-page' : ''}`}>
       {/* Header */}
       <div className="bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 px-6 py-5 text-white">
         <div className="flex items-center justify-between">

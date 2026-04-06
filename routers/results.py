@@ -6,8 +6,8 @@ from database import get_db
 from models import (
     StudentExamMark, Student, Subject, ExamType, AcademicYear,
     ClassSection, ClassName, Section, SubjectClassSection, Class,
-    GradeCriteria, ExaminationSchedule, ExaminationScheduleClassSection, User,
-    StudentExamAttendance
+    GradeCriteria, ExaminationSchedule, ExaminationScheduleClassSection,
+    ExaminationScheduleSubject, User, StudentExamAttendance
 )
 from auth import get_current_user, require_role
 from datetime import datetime
@@ -177,23 +177,48 @@ async def get_report_cards(
         if academic_year:
             academic_year_name = academic_year.name
     
-    # Get subjects mapped to this class section
-    subject_mappings = db.query(SubjectClassSection).options(
-        joinedload(SubjectClassSection.subject)
+    # Get subjects from the examination schedule (only mapped subjects)
+    exam_schedule = db.query(ExaminationSchedule).join(
+        ExaminationScheduleClassSection,
+        ExaminationSchedule.id == ExaminationScheduleClassSection.examination_schedule_id
     ).filter(
-        SubjectClassSection.class_section_id == class_section_id,
-        SubjectClassSection.is_active == True
-    ).order_by(SubjectClassSection.id).all()
-    
+        ExaminationSchedule.exam_type_id == exam_type_id,
+        ExaminationScheduleClassSection.class_section_id == class_section_id,
+        ExaminationSchedule.is_active == True
+    )
+    if academic_year_id:
+        exam_schedule = exam_schedule.filter(
+            ExaminationSchedule.academic_year_id == academic_year_id
+        )
+    exam_schedule = exam_schedule.order_by(
+        ExaminationSchedule.from_date.desc(),
+        ExaminationSchedule.created_at.desc()
+    ).first()
+
     subjects = []
     subject_ids = []
-    for mapping in subject_mappings:
-        if mapping.subject and mapping.subject.is_active:
-            subjects.append({
-                "id": mapping.subject.id,
-                "name": mapping.subject.name
-            })
-            subject_ids.append(mapping.subject.id)
+    if exam_schedule:
+        schedule_subjects = db.query(ExaminationScheduleSubject).options(
+            joinedload(ExaminationScheduleSubject.subject)
+        ).filter(
+            ExaminationScheduleSubject.examination_schedule_id == exam_schedule.id
+        ).order_by(ExaminationScheduleSubject.display_order).all()
+        for ss in schedule_subjects:
+            if ss.subject and ss.subject.is_active:
+                subjects.append({"id": ss.subject.id, "name": ss.subject.name})
+                subject_ids.append(ss.subject.id)
+    else:
+        # Fallback: use class-level subject mappings if no schedule exists
+        subject_mappings = db.query(SubjectClassSection).options(
+            joinedload(SubjectClassSection.subject)
+        ).filter(
+            SubjectClassSection.class_section_id == class_section_id,
+            SubjectClassSection.is_active == True
+        ).order_by(SubjectClassSection.id).all()
+        for mapping in subject_mappings:
+            if mapping.subject and mapping.subject.is_active:
+                subjects.append({"id": mapping.subject.id, "name": mapping.subject.name})
+                subject_ids.append(mapping.subject.id)
     
     # Get students in this class
     students = db.query(Student).join(Class).filter(

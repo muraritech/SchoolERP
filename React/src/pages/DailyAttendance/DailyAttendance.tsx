@@ -58,6 +58,11 @@ const DailyAttendance: React.FC = () => {
   const [sendSMS, setSendSMS] = useState(false);
   const [markingAbsent, setMarkingAbsent] = useState(false);
 
+  // Inline status editing
+  const [editingStudentId, setEditingStudentId] = useState<number | null>(null);
+  const [editingStatus, setEditingStatus] = useState<string>('');
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+
   // Checkbox selection for notifications
   const [selectedStudentIds, setSelectedStudentIds] = useState<Set<number>>(new Set());
   const [sendingNotifications, setSendingNotifications] = useState(false);
@@ -477,6 +482,38 @@ const DailyAttendance: React.FC = () => {
     }
   };
 
+  const handleInlineStatusUpdate = async (record: DailyAttendanceRecord, newStatus: string) => {
+    if (newStatus === record.status) {
+      setEditingStudentId(null);
+      return;
+    }
+    try {
+      setUpdatingStatus(true);
+      if (record.attendance_id) {
+        // Update existing record
+        await attendanceService.updateAttendance(record.attendance_id, { status: newStatus });
+      } else {
+        // No log exists (absent by default) — create via manual entry
+        await attendanceService.createManualAttendanceWithNotify({
+          student_id: record.student_id,
+          attendance_date: record.attendance_date,
+          status: newStatus,
+          send_sms: false,
+          send_whatsapp: false,
+          update_existing: true,
+        });
+      }
+      setSuccess(`Status updated to ${newStatus} for ${record.student_name}`);
+      setEditingStudentId(null);
+      fetchAttendance();
+    } catch (err) {
+      setError('Failed to update attendance status');
+      console.error(err);
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
   const getStatusBadge = (status: string) => {
     const styles: Record<string, string> = {
       present: 'bg-green-100 text-green-800',
@@ -828,7 +865,32 @@ const DailyAttendance: React.FC = () => {
                     {formatTime(record.check_out_time)}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap">
-                    {getStatusBadge(record.status)}
+                    {editingStudentId === record.student_id ? (
+                      <select
+                        value={editingStatus}
+                        onChange={(e) => {
+                          setEditingStatus(e.target.value);
+                          handleInlineStatusUpdate(record, e.target.value);
+                        }}
+                        onBlur={() => !updatingStatus && setEditingStudentId(null)}
+                        autoFocus
+                        disabled={updatingStatus}
+                        className="border border-gray-300 rounded px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="present">Present</option>
+                        <option value="absent">Absent</option>
+                        <option value="late">Late</option>
+                        <option value="half_day">Half Day</option>
+                      </select>
+                    ) : (
+                      <span
+                        onClick={() => { setEditingStudentId(record.student_id); setEditingStatus(record.status); }}
+                        className="cursor-pointer hover:opacity-70"
+                        title="Click to change status"
+                      >
+                        {getStatusBadge(record.status)}
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap text-center">
                     {record.sms_sent ? (
