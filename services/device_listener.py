@@ -152,10 +152,10 @@ def _process_rfid_scan_inner(rfid_id: str, device_id: Optional[int] = None,
         )
 
         if existing_log:
-            if existing_log.check_in_time and not existing_log.check_out_time:
+            if existing_log.check_in_time:
                 # Prevent duplicate processing: ignore checkout if within 60s of checkin
                 gap = (scan_time - existing_log.check_in_time).total_seconds()
-                if gap < 60:
+                if gap < 60 and not existing_log.check_out_time:
                     logger.info(
                         f"[RFID] Duplicate scan ignored for {student.first_name} "
                         f"(RFID {rfid_id}), gap={gap:.0f}s"
@@ -165,11 +165,13 @@ def _process_rfid_scan_inner(rfid_id: str, device_id: Optional[int] = None,
                         "student_id": student.id,
                         "student_name": f"{student.first_name} {student.surname or ''}".strip(),
                     }
+                was_checked_out = existing_log.check_out_time is not None
                 existing_log.check_out_time = scan_time
                 existing_log.updated_at = datetime.utcnow()
                 db.commit()
+                action_label = "Re-checkout" if was_checked_out else "Check-out"
                 logger.info(
-                    f"[RFID] Check-out for {student.first_name} {student.surname or ''} "
+                    f"[RFID] {action_label} for {student.first_name} {student.surname or ''} "
                     f"(RFID {rfid_id})"
                 )
                 return {
@@ -177,15 +179,6 @@ def _process_rfid_scan_inner(rfid_id: str, device_id: Optional[int] = None,
                     "student_id": student.id,
                     "student_name": f"{student.first_name} {student.surname or ''}".strip(),
                     "log_id": existing_log.id,
-                }
-            else:
-                logger.info(
-                    f"[RFID] Already fully marked: {student.first_name} (RFID {rfid_id})"
-                )
-                return {
-                    "status": "already_marked",
-                    "student_id": student.id,
-                    "student_name": f"{student.first_name} {student.surname or ''}".strip(),
                 }
 
         # Determine late status

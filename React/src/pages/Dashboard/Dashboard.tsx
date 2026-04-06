@@ -129,8 +129,6 @@ const Dashboard = () => {
   const attendancePieData = [
     { name: 'Present', value: stats.attendance.today.present, color: '#10B981' },
     { name: 'Absent', value: stats.attendance.today.absent, color: '#EF4444' },
-    { name: 'Late', value: stats.attendance.today.late, color: '#F59E0B' },
-    { name: 'Not Marked', value: stats.attendance.today.not_marked, color: '#94A3B8' }
   ].filter(d => d.value > 0);
 
   // If no attendance data at all, show full "Not Marked"
@@ -341,7 +339,6 @@ const Dashboard = () => {
               { label: 'Present', value: stats.attendance.today.present, color: 'bg-green-500' },
               { label: 'Absent', value: stats.attendance.today.absent, color: 'bg-red-500' },
               { label: 'Late', value: stats.attendance.today.late, color: 'bg-yellow-500' },
-              { label: 'Not Marked', value: stats.attendance.today.not_marked, color: 'bg-gray-400' }
             ].map(item => (
               <div key={item.label} className="flex items-center gap-2 text-sm">
                 <span className={`w-2.5 h-2.5 rounded-full ${item.color}`}></span>
@@ -466,8 +463,25 @@ const Dashboard = () => {
                 tickLine={false}
               />
               <Tooltip
-                contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
-                formatter={(value) => [value, 'Students']}
+                contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', padding: '10px 14px' }}
+                content={({ active, payload }) => {
+                  if (!active || !payload || !payload.length) return null;
+                  const d = payload[0].payload as { class_name: string; count: number; class_teachers: string[] };
+                  return (
+                    <div style={{ background: '#fff', borderRadius: 12, boxShadow: '0 4px 12px rgba(0,0,0,0.1)', padding: '10px 14px', minWidth: 160 }}>
+                      <p style={{ fontWeight: 700, marginBottom: 4, color: '#111827' }}>{d.class_name}</p>
+                      <p style={{ color: '#6366F1', fontSize: 13 }}>{d.count} students</p>
+                      {d.class_teachers && d.class_teachers.length > 0 && (
+                        <div style={{ marginTop: 6, borderTop: '1px solid #F3F4F6', paddingTop: 6 }}>
+                          <p style={{ fontSize: 11, color: '#6B7280', marginBottom: 2, fontWeight: 600 }}>Class Teacher(s)</p>
+                          {d.class_teachers.map((t, i) => (
+                            <p key={i} style={{ fontSize: 12, color: '#D97706' }}>👩‍🏫 {t}</p>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }}
               />
               <Bar dataKey="count" fill="#6366F1" radius={[6, 6, 0, 0]} />
             </BarChart>

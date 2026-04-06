@@ -31,6 +31,7 @@ const emptyForm: StaffCreateRequest = {
   employee_id: '',
   class_section_ids: [],
   subject_ids: [],
+  class_teacher_of_ids: [],
 };
 
 const StaffPage: React.FC = () => {
@@ -206,6 +207,7 @@ const StaffPage: React.FC = () => {
       employee_id: s.employee_id || '',
       class_section_ids: s.class_section_ids || [],
       subject_ids: s.subject_ids || [],
+      class_teacher_of_ids: s.class_teacher_of_ids || [],
     });
     setEditingId(s.id);
     setPhotoPreview(s.photo_data || null);
@@ -928,6 +930,58 @@ const StaffPage: React.FC = () => {
                       )}
                     </div>
                   </div>
+                </div>
+
+                {/* ── Class Teacher Assignment ── */}
+                <div className="border-t border-gray-200 dark:border-gray-700 pt-5 mt-2">
+                  <h3 className="text-sm font-semibold text-gray-800 dark:text-white flex items-center gap-2 mb-1">
+                    <FaUserTie className="text-amber-500" size={15} />
+                    Class Teacher Assignment
+                  </h3>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+                    Select the class(es) and section(s) where this staff is the <strong>main class teacher</strong>. Only one class teacher per section is allowed.
+                  </p>
+                  <div className="border border-amber-200 dark:border-amber-700 rounded-lg max-h-44 overflow-y-auto bg-white dark:bg-gray-700">
+                    {classSections.length === 0 ? (
+                      <p className="p-3 text-xs text-gray-400">No class-sections available</p>
+                    ) : (
+                      classSections.map(cs => {
+                        const checked = (formData.class_teacher_of_ids || []).includes(cs.id);
+                        return (
+                          <label
+                            key={cs.id}
+                            className={`flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors text-sm ${
+                              checked ? 'bg-amber-50 dark:bg-amber-900/30' : ''
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                const current = formData.class_teacher_of_ids || [];
+                                const next = checked
+                                  ? current.filter(id => id !== cs.id)
+                                  : [...current, cs.id];
+                                handleFormChange('class_teacher_of_ids', next);
+                              }}
+                              className="rounded text-amber-600 focus:ring-amber-500"
+                            />
+                            <span className="text-gray-800 dark:text-gray-200">
+                              {cs.class_name} — {cs.section_name}
+                            </span>
+                            {checked && (
+                              <span className="ml-auto text-xs font-medium text-amber-600 dark:text-amber-400">Class Teacher</span>
+                            )}
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                  {(formData.class_teacher_of_ids || []).length > 0 && (
+                    <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                      Class teacher of {(formData.class_teacher_of_ids || []).length} section(s)
+                    </p>
+                  )}
                 </div>
               </div>
 

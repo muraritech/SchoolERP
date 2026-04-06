@@ -48,6 +48,11 @@ const DailyAttendance: React.FC = () => {
   const [selectedSection, setSelectedSection] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [searchText, setSearchText] = useState<string>('');
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchText), 400);
+    return () => clearTimeout(t);
+  }, [searchText]);
   
   // Available classes from class-sections API
   const [classOptions, setClassOptions] = useState<ClassOption[]>([]);
@@ -91,6 +96,11 @@ const DailyAttendance: React.FC = () => {
   const [staffLiveScans, setStaffLiveScans] = useState<any[]>([]);
   const [staffLoading, setStaffLoading] = useState(false);
   const [staffSearchText, setStaffSearchText] = useState('');
+  const [debouncedStaffSearch, setDebouncedStaffSearch] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedStaffSearch(staffSearchText), 400);
+    return () => clearTimeout(t);
+  }, [staffSearchText]);
   const [staffStatusFilter, setStaffStatusFilter] = useState('');
 
   // Staff Manual Attendance Modal
@@ -114,6 +124,11 @@ const DailyAttendance: React.FC = () => {
   const [showStaffMarkAbsentModal, setShowStaffMarkAbsentModal] = useState(false);
   const [markingStaffAbsent, setMarkingStaffAbsent] = useState(false);
 
+  // Summary stats from API (covers all students, not just current page)
+  const [attendanceSummary, setAttendanceSummary] = useState<{
+    present: number; absent: number; late: number; not_marked?: number; percentage: number;
+  } | null>(null);
+
   // Staff Stats
   const staffStats = {
     total: staffRecords.length,
@@ -130,9 +145,10 @@ const DailyAttendance: React.FC = () => {
         class_name: selectedClass || undefined,
         section_name: selectedSection || undefined,
         status_filter: statusFilter || undefined,
-        search: searchText || undefined,
+        search: debouncedSearch || undefined,
       });
       setAttendanceRecords(response.data);
+      if (response.summary) setAttendanceSummary(response.summary);
       setError(null);
     } catch (err) {
       setError('Failed to fetch attendance data');
@@ -140,7 +156,7 @@ const DailyAttendance: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [selectedDate, selectedClass, selectedSection, statusFilter, searchText]);
+  }, [selectedDate, selectedClass, selectedSection, statusFilter, debouncedSearch]);
 
   const fetchClassSections = useCallback(async () => {
     try {
@@ -201,7 +217,7 @@ const DailyAttendance: React.FC = () => {
       const response = await staffAttendanceService.getStaffDailyAttendance({
         attendance_date: selectedDate,
         status_filter: staffStatusFilter || undefined,
-        search: staffSearchText || undefined,
+        search: debouncedStaffSearch || undefined,
       });
       setStaffRecords(response.data);
     } catch (err) {
@@ -209,7 +225,7 @@ const DailyAttendance: React.FC = () => {
     } finally {
       setStaffLoading(false);
     }
-  }, [selectedDate, staffStatusFilter, staffSearchText]);
+  }, [selectedDate, staffStatusFilter, debouncedStaffSearch]);
 
   const fetchStaffLiveScans = useCallback(async () => {
     try {
@@ -263,8 +279,10 @@ const DailyAttendance: React.FC = () => {
     });
   };
 
-  // Only students with at least one unsent notification are eligible
-  const eligibleForNotify = attendanceRecords.filter(r => !r.sms_sent || !r.whatsapp_sent);
+  // Students eligible to receive SMS: either no SMS sent, OR checked-out (checkout SMS may not have been sent yet)
+  const eligibleForNotify = attendanceRecords.filter(r =>
+    !r.sms_sent || !r.whatsapp_sent || (r.check_out_time && r.sms_sent)
+  );
 
   const toggleSelectAll = () => {
     if (selectedStudentIds.size === eligibleForNotify.length && eligibleForNotify.length > 0) {
@@ -533,8 +551,13 @@ const DailyAttendance: React.FC = () => {
     return new Date(timeStr).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
-  // Calculate summary stats
-  const stats = {
+  // Calculate summary stats — use backend summary (covers all students) when available
+  const stats = attendanceSummary ? {
+    total: attendanceSummary.present + attendanceSummary.absent, // present(incl.late) + absent(incl.not_marked) = total students
+    present: attendanceSummary.present,
+    absent: attendanceSummary.absent,
+    late: attendanceSummary.late,
+  } : {
     total: attendanceRecords.length,
     present: attendanceRecords.filter(r => r.status === 'present' || r.status === 'late').length,
     absent: attendanceRecords.filter(r => r.status === 'absent').length,
