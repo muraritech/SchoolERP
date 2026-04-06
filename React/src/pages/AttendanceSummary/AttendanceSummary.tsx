@@ -51,6 +51,11 @@ const AttendanceSummary = () => {
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedSection, setSelectedSection] = useState('');
   const [searchText, setSearchText] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchText), 400);
+    return () => clearTimeout(t);
+  }, [searchText]);
   const [classes, setClasses] = useState<ClassOption[]>([]);
   const [uniqueClasses, setUniqueClasses] = useState<string[]>([]);
   const [filteredSections, setFilteredSections] = useState<string[]>([]);
@@ -124,7 +129,7 @@ const AttendanceSummary = () => {
   // Reset page when view or filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection, searchText, activeTab]);
+  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection, debouncedSearch, activeTab]);
 
   // Load data when view, filters, or page change
   useEffect(() => {
@@ -133,7 +138,7 @@ const AttendanceSummary = () => {
     } else {
       loadStaffData();
     }
-  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection, searchText, currentPage, activeTab]);
+  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection, debouncedSearch, currentPage, activeTab]);
 
   const loadClasses = async () => {
     try {
@@ -157,7 +162,7 @@ const AttendanceSummary = () => {
             attendance_date: selectedDate,
             class_name: selectedClass || undefined,
             section_name: selectedSection || undefined,
-            search: searchText || undefined,
+            search: debouncedSearch || undefined,
             page: currentPage,
             page_size: pageSize
           });
@@ -173,7 +178,7 @@ const AttendanceSummary = () => {
             selectedSection || undefined,
             currentPage,
             pageSize,
-            searchText || undefined
+            debouncedSearch || undefined
           );
           setWeeklyData(weekly.data);
           setTotalPages(weekly.total_pages);
@@ -188,7 +193,7 @@ const AttendanceSummary = () => {
             selectedSection || undefined,
             currentPage,
             pageSize,
-            searchText || undefined
+            debouncedSearch || undefined
           );
           setMonthlyData(monthly.data);
           setTotalPages(monthly.total_pages);
@@ -202,7 +207,7 @@ const AttendanceSummary = () => {
             selectedSection || undefined,
             currentPage,
             pageSize,
-            searchText || undefined
+            debouncedSearch || undefined
           );
           setYearlyData(yearly.data);
           setTotalPages(yearly.total_pages);
@@ -215,7 +220,7 @@ const AttendanceSummary = () => {
             selectedSection || undefined,
             currentPage,
             pageSize,
-            searchText || undefined
+            debouncedSearch || undefined
           );
           setOverallData(overall.data);
           setTotalPages(overall.total_pages);
@@ -257,7 +262,7 @@ const AttendanceSummary = () => {
         case 'daily': {
           const daily = await staffAttendanceService.getStaffDailyAttendance({
             attendance_date: selectedDate,
-            search: searchText || undefined,
+            search: debouncedSearch || undefined,
             page: currentPage,
             page_size: pageSize
           });
@@ -272,7 +277,7 @@ const AttendanceSummary = () => {
             selectedWeekStart,
             undefined, undefined,
             currentPage, pageSize,
-            searchText || undefined
+            debouncedSearch || undefined
           );
           setStaffWeeklyData(weekly.data);
           setTotalPages(weekly.total_pages);
@@ -285,7 +290,7 @@ const AttendanceSummary = () => {
             selectedYear, selectedMonth,
             undefined, undefined,
             currentPage, pageSize,
-            searchText || undefined
+            debouncedSearch || undefined
           );
           setStaffMonthlyData(monthly.data);
           setTotalPages(monthly.total_pages);
@@ -298,7 +303,7 @@ const AttendanceSummary = () => {
             selectedYear,
             undefined, undefined,
             currentPage, pageSize,
-            searchText || undefined
+            debouncedSearch || undefined
           );
           setStaffYearlySummary(yearly.data);
           setTotalPages(yearly.total_pages);
@@ -310,7 +315,7 @@ const AttendanceSummary = () => {
           const overall = await staffAttendanceService.getStaffOverallAttendance(
             undefined, undefined,
             currentPage, pageSize,
-            searchText || undefined
+            debouncedSearch || undefined
           );
           setStaffOverallData(overall.data);
           setTotalPages(overall.total_pages);

@@ -37,6 +37,7 @@ export interface StaffMember {
   subjects: SubjectBrief[];
   class_section_ids: number[];
   subject_ids: number[];
+  class_teacher_of_ids: number[];
   created_at: string;
   updated_at: string;
 }
@@ -61,6 +62,7 @@ export interface StaffCreateRequest {
   photo_data?: string;
   class_section_ids?: number[];
   subject_ids?: number[];
+  class_teacher_of_ids?: number[];
 }
 
 export type StaffUpdateRequest = Partial<StaffCreateRequest> & { is_active?: boolean };
@@ -96,6 +98,18 @@ const staffService = {
 
   permanentDelete: async (id: number): Promise<void> => {
     await api.delete(`/staff/${id}/permanent`);
+  },
+
+  listClassTeachers: async (): Promise<{
+    class_section_id: number;
+    class_name: string;
+    section_name: string;
+    staff_id: number;
+    teacher_name: string;
+    designation?: string | null;
+  }[]> => {
+    const res = await api.get('/staff/class-teachers/all');
+    return res.data;
   },
 };
 

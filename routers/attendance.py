@@ -91,8 +91,9 @@ async def process_rfid_scan(
     ).first()
     
     if existing_log:
-        # Update check-out time if already checked in
-        if existing_log.check_in_time and not existing_log.check_out_time:
+        # Any scan after check-in updates check-out time (allow re-checkout)
+        if existing_log.check_in_time:
+            was_checked_out = existing_log.check_out_time is not None
             existing_log.check_out_time = scan_time
             db.commit()
             # Send check-out notification in background
@@ -104,9 +105,10 @@ async def process_rfid_scan(
                 check_in_time=existing_log.check_in_time,
                 check_out_time=scan_time
             )
+            action_msg = "Check-out updated" if was_checked_out else "Check-out recorded"
             return RFIDScanResponse(
                 success=True,
-                message=f"Check-out recorded for {student.first_name}",
+                message=f"{action_msg} for {student.first_name}",
                 student_id=student.id,
                 student_name=f"{student.first_name} {student.surname or ''}",
                 attendance_id=existing_log.id,
@@ -309,11 +311,22 @@ async def create_manual_attendance_entry(
             template_type = "check_in"
 
         config, template = await _get_sms_config_and_template(db, template_type)
-        template_text = template.message_template if template else _DEFAULT_TEMPLATES.get(template_type, "")
-        message = _format_notification_message(
-            template_text, student, template_type,
-            att_date, log.check_in_time, log.check_out_time
-        )
+        template_text = template.message_template if template else _DEFAULT_TEMPLATES.get(template_type, _DEFAULT_TEMPLATES["check_in"])
+        try:
+            message = _format_notification_message(
+                template_text, student, template_type,
+                att_date, log.check_in_time, log.check_out_time
+            )
+        except (KeyError, ValueError, IndexError) as fmt_err:
+            logger.warning(f"SMS template formatting failed for '{template_type}': {fmt_err}. Using default.")
+            fallback = _DEFAULT_TEMPLATES.get(template_type, _DEFAULT_TEMPLATES["check_in"])
+            try:
+                message = _format_notification_message(
+                    fallback, student, template_type,
+                    att_date, log.check_in_time, log.check_out_time
+                )
+            except Exception:
+                message = f"Attendance update for {student.first_name} {student.surname or ''}".strip()
 
         if data.send_sms and config and student.mobile_number:
             sms_ok = await _send_sms_for_log(db, config, student, message, f"attendance_{template_type}")
@@ -387,19 +400,16 @@ async def get_daily_attendance(
     # Get total count before pagination
     total_students = students_query.count()
     
-    # ===== Compute summary across ALL students (before pagination) =====
-    all_student_ids = [r[0] for r in students_query.with_entities(Student.id).all()]
-    
-    if all_student_ids:
-        day_status_counts = db.query(
-            AttendanceLog.status,
-            func.count(func.distinct(AttendanceLog.student_id))
-        ).filter(
-            AttendanceLog.attendance_date == attendance_date,
-            AttendanceLog.student_id.in_(all_student_ids)
-        ).group_by(AttendanceLog.status).all()
-    else:
-        day_status_counts = []
+    # ===== Compute summary across ALL students (subquery — no Python round-trip) =====
+    student_id_subq = students_query.with_entities(Student.id).subquery()
+
+    day_status_counts = db.query(
+        AttendanceLog.status,
+        func.count(func.distinct(AttendanceLog.student_id))
+    ).filter(
+        AttendanceLog.attendance_date == attendance_date,
+        AttendanceLog.student_id.in_(student_id_subq)
+    ).group_by(AttendanceLog.status).all()
     
     sc = dict(day_status_counts)
     summary_present_only = sc.get("present", 0)
@@ -735,20 +745,21 @@ async def send_absence_sms(students: List[Student], attendance_date: date, db: S
     return sms_count
 
 
-async def send_sms_via_provider(config: SMSConfig, phone: str, message: str) -> bool:
+async def send_sms_via_provider(config: SMSConfig, phone: str, message: str) -> tuple:
     """
     Send SMS via configured provider (Twilio, Fast2SMS, MSG91, or generic).
     Delegates to the provider-specific implementations in routers.sms.
+    Returns (success: bool, response_text: str).
     """
     try:
         from routers.sms import send_sms_via_provider as _sms_send
         success, response_text = await _sms_send(config, phone, message)
         if not success:
             logger.warning(f"SMS send failed: {response_text[:200]}")
-        return success
+        return success, response_text
     except Exception as e:
         logger.error(f"SMS send error: {e}")
-        return False
+        return False, str(e)
 
 
 # ==================== NOTIFICATION HELPERS ====================
@@ -807,17 +818,18 @@ async def _send_sms_for_log(db: Session, config: SMSConfig, student, message: st
     )
     db.add(sms_log)
     try:
-        success = await send_sms_via_provider(config, phone, message)
+        success, response_text = await send_sms_via_provider(config, phone, message)
         if success:
             sms_log.status = "sent"
             sms_log.sent_at = datetime.utcnow()
             db.commit()
             return True
         sms_log.status = "failed"
+        sms_log.provider_response = (response_text or "")[:500]
         db.commit()
     except Exception as e:
         sms_log.status = "failed"
-        sms_log.provider_response = str(e)
+        sms_log.provider_response = str(e)[:500]
         db.commit()
     return False
 
@@ -874,37 +886,45 @@ async def send_attendance_notification_bg(student_id: int, attendance_log_id: in
         student = db.query(Student).options(
             joinedload(Student.class_info)
         ).filter(Student.id == student_id).first()
-        if not student or not student.mobile_number:
+        if not student:
+            logger.warning(f"[Notification] Student id={student_id} not found, skipping")
+            return
+
+        # Resolve phone number: prefer mobile_number, fall back to phone_number
+        phone = (student.mobile_number or "").strip() or (student.phone_number or "").strip()
+        if not phone:
+            logger.warning(
+                f"[Notification] No phone number for student id={student_id} "
+                f"({student.first_name} {student.surname or ''}), skipping SMS"
+            )
             return
 
         log = db.query(AttendanceLog).filter(AttendanceLog.id == attendance_log_id).first()
         if not log:
+            logger.warning(f"[Notification] AttendanceLog id={attendance_log_id} not found, skipping")
             return
 
-        # Prevent duplicate SMS for the same event type (pyzk+push race).
-        # Check if an SMS log already exists for this attendance log + event type.
+        # Deduplicate: skip only if an SMS for this exact log+event was already sent within the last 5 minutes
+        from datetime import timedelta
+        dedup_cutoff = datetime.utcnow() - timedelta(minutes=5)
+        sms_type_for_event = f"attendance_check_out" if event_type == "check_out" else f"attendance_check_in"
+        # For late check-in, the message_type is "attendance_attendance_late" so we match with a prefix
         existing_sms = db.query(SMSLog).filter(
             SMSLog.student_id == student_id,
-            SMSLog.message_type.like(f"attendance_%"),
             SMSLog.status == "sent",
+            SMSLog.created_at >= dedup_cutoff,
         ).filter(
-            SMSLog.created_at >= log.created_at  # only SMS sent after this log was created
+            SMSLog.message_type.like(
+                "attendance_check_out%" if event_type == "check_out" else "attendance_check_in%"
+            ) if event_type in ("check_in", "check_out")
+            else SMSLog.message_type.like("attendance_attendance_%")
         ).first()
-        if existing_sms and event_type == "check_in":
-            logger.info(f"[Notification] Check-in SMS already sent for log {attendance_log_id}, skipping")
+        if existing_sms:
+            logger.info(
+                f"[Notification] Duplicate skipped — {event_type} SMS already sent "
+                f"for student_id={student_id} within last 5 min"
+            )
             return
-        # For checkout, check specifically for checkout SMS
-        if event_type == "check_out":
-            checkout_sms = db.query(SMSLog).filter(
-                SMSLog.student_id == student_id,
-                SMSLog.message_type == "attendance_check_out",
-                SMSLog.status == "sent",
-            ).filter(
-                SMSLog.created_at >= log.created_at
-            ).first()
-            if checkout_sms:
-                logger.info(f"[Notification] Check-out SMS already sent for log {attendance_log_id}, skipping")
-                return
 
         # Always read times from the log to ensure check_in_time is available during checkout
         check_in_time = check_in_time or log.check_in_time
@@ -912,32 +932,54 @@ async def send_attendance_notification_bg(student_id: int, attendance_log_id: in
 
         # Determine template type based on event and time
         if event_type == "check_in":
-            # Use attendance status to pick present vs late template
             if log.status == "late":
                 template_type = "attendance_late"
             else:
-                template_type = "general"  # present template
+                template_type = "check_in"
         else:
             template_type = "check_out"
 
         config, template = await _get_sms_config_and_template(db, template_type)
-        # Fallback: try "check_in" default if no DB template found
-        template_text = template.message_template if template else _DEFAULT_TEMPLATES.get(template_type, _DEFAULT_TEMPLATES.get("check_in", ""))
+        if not config:
+            logger.warning(
+                f"[Notification] No active default SMS config found — "
+                f"cannot send {event_type} SMS for student_id={student_id}. "
+                f"Please configure an SMS provider in Settings → SMS Configurations."
+            )
+        template_text = template.message_template if template else _DEFAULT_TEMPLATES.get(template_type, _DEFAULT_TEMPLATES["check_in"])
 
-        message = _format_notification_message(
-            template_text, student, event_type,
-            log.attendance_date, check_in_time, check_out_time
-        )
+        # Safe formatting: fall back to default if DB template has unknown placeholders
+        try:
+            message = _format_notification_message(
+                template_text, student, event_type,
+                log.attendance_date, check_in_time, check_out_time
+            )
+        except (KeyError, ValueError, IndexError) as fmt_err:
+            logger.warning(f"SMS template formatting failed for '{template_type}': {fmt_err}. Falling back to default.")
+            fallback = _DEFAULT_TEMPLATES.get(template_type, _DEFAULT_TEMPLATES["check_in"])
+            try:
+                message = _format_notification_message(
+                    fallback, student, event_type,
+                    log.attendance_date, check_in_time, check_out_time
+                )
+            except Exception:
+                message = f"Attendance update for {student.first_name} {student.surname or ''}".strip()
 
-        # Send SMS
+        logger.info(f"[Notification] Sending {event_type} SMS to {phone} for student {student.first_name}: {message[:80]}")
+
+        # Send SMS using resolved phone (not just student.mobile_number)
         sms_ok = False
         if config:
+            # Temporarily override student.mobile_number with resolved phone for _send_sms_for_log
+            original_phone = student.mobile_number
+            student.mobile_number = phone
             sms_ok = await _send_sms_for_log(db, config, student, message, f"attendance_{template_type}")
+            student.mobile_number = original_phone
         if sms_ok:
             log.sms_sent = True
 
-        # Send WhatsApp
-        wa_ok = await _send_whatsapp_for_log(db, student.mobile_number, message)
+        # Send WhatsApp using resolved phone
+        wa_ok = await _send_whatsapp_for_log(db, phone, message)
         if wa_ok:
             log.whatsapp_sent = True
 
@@ -998,20 +1040,43 @@ async def send_attendance_notifications(
             template_type = "check_in"
 
         _, template = await _get_sms_config_and_template(db, template_type)
-        template_text = template.message_template if template else _DEFAULT_TEMPLATES.get(template_type, "")
-
-        message = _format_notification_message(
-            template_text, student, template_type,
-            log.attendance_date, log.check_in_time, log.check_out_time
-        )
+        template_text = template.message_template if template else _DEFAULT_TEMPLATES.get(template_type, _DEFAULT_TEMPLATES["check_in"])
+        try:
+            message = _format_notification_message(
+                template_text, student, template_type,
+                log.attendance_date, log.check_in_time, log.check_out_time
+            )
+        except (KeyError, ValueError, IndexError) as fmt_err:
+            logger.warning(f"SMS template formatting failed for '{template_type}': {fmt_err}. Using default.")
+            fallback = _DEFAULT_TEMPLATES.get(template_type, _DEFAULT_TEMPLATES["check_in"])
+            try:
+                message = _format_notification_message(
+                    fallback, student, template_type,
+                    log.attendance_date, log.check_in_time, log.check_out_time
+                )
+            except Exception:
+                message = f"Attendance update for {student.first_name} {student.surname or ''}".strip()
 
         phone = student.mobile_number
         if not phone:
             errors.append(f"{student.first_name}: No phone number")
             continue
 
-        # Send SMS if required and not already sent
-        if send_sms_flag and not log.sms_sent:
+        # Check if a checkout SMS was specifically sent for this log
+        checkout_sms_sent = False
+        if log.check_out_time and log.sms_sent:
+            checkout_sms_sent = db.query(SMSLog).filter(
+                SMSLog.student_id == sid,
+                SMSLog.message_type == "attendance_check_out",
+                SMSLog.status == "sent",
+                SMSLog.created_at >= log.created_at
+            ).first() is not None
+
+        # Allow sending SMS if: never sent, OR it's a checkout and checkout SMS not yet sent
+        sms_eligible = not log.sms_sent or (template_type == "check_out" and not checkout_sms_sent)
+
+        # Send SMS if required and eligible
+        if send_sms_flag and sms_eligible:
             if config:
                 sms_ok = await _send_sms_for_log(db, config, student, message, f"attendance_{template_type}")
                 if sms_ok:
@@ -1099,17 +1164,17 @@ async def get_weekly_attendance_summary(
     # Calculate working days only up to today (Mon-Sat) - OPTIMIZED with NumPy/Pandas
     working_days = calculate_working_days_vectorized(week_start_date, effective_end)
     
-    # ===== Compute summary across ALL students (before pagination) =====
-    all_student_ids = [r[0] for r in students_query.with_entities(Student.id).all()]
-    
-    if all_student_ids:
+    # ===== Compute summary across ALL students (subquery — no Python round-trip) =====
+    student_id_subq = students_query.with_entities(Student.id).subquery()
+
+    if total_students > 0:
         agg = db.query(
             func.sum(case((AttendanceLog.status == "present", 1), else_=0)).label('present'),
             func.sum(case((AttendanceLog.status == "late", 1), else_=0)).label('late'),
             func.sum(case((AttendanceLog.status == "absent", 1), else_=0)).label('absent'),
             func.count(AttendanceLog.id).label('total_records')
         ).filter(
-            AttendanceLog.student_id.in_(all_student_ids),
+            AttendanceLog.student_id.in_(student_id_subq),
             AttendanceLog.attendance_date >= week_start_date,
             AttendanceLog.attendance_date <= effective_end
         ).first()
@@ -1135,19 +1200,27 @@ async def get_weekly_attendance_summary(
     offset = (page - 1) * page_size
     students = students_query.offset(offset).limit(page_size).all()
     
-    results = []
-    for student in students:
-        # Get attendance counts
-        attendance_counts = db.query(
+    # ===== Bulk per-page attendance query (eliminates N+1) =====
+    page_student_ids = [s.id for s in students]
+    if page_student_ids:
+        bulk_rows = db.query(
+            AttendanceLog.student_id,
             AttendanceLog.status,
-            func.count(AttendanceLog.id)
+            func.count(AttendanceLog.id).label('cnt')
         ).filter(
-            AttendanceLog.student_id == student.id,
+            AttendanceLog.student_id.in_(page_student_ids),
             AttendanceLog.attendance_date >= week_start_date,
             AttendanceLog.attendance_date <= effective_end
-        ).group_by(AttendanceLog.status).all()
-        
-        counts_dict = {status: count for status, count in attendance_counts}
+        ).group_by(AttendanceLog.student_id, AttendanceLog.status).all()
+        counts_by_sid = {}
+        for sid, status, cnt in bulk_rows:
+            counts_by_sid.setdefault(sid, {})[status] = cnt
+    else:
+        counts_by_sid = {}
+
+    results = []
+    for student in students:
+        counts_dict = counts_by_sid.get(student.id, {})
         present_days = counts_dict.get("present", 0) + counts_dict.get("late", 0)
         late_days = counts_dict.get("late", 0)
         total_logged = sum(counts_dict.values())
@@ -1240,17 +1313,17 @@ async def get_monthly_attendance_summary(
     # Get total count
     total_students = students_query.count()
     
-    # ===== Compute summary across ALL students (before pagination) =====
-    all_student_ids = [r[0] for r in students_query.with_entities(Student.id).all()]
-    
-    if all_student_ids:
+    # ===== Compute summary across ALL students (subquery — no Python round-trip) =====
+    student_id_subq = students_query.with_entities(Student.id).subquery()
+
+    if total_students > 0:
         agg = db.query(
             func.sum(case((AttendanceLog.status == "present", 1), else_=0)).label('present'),
             func.sum(case((AttendanceLog.status == "late", 1), else_=0)).label('late'),
             func.sum(case((AttendanceLog.status == "absent", 1), else_=0)).label('absent'),
             func.count(AttendanceLog.id).label('total_records')
         ).filter(
-            AttendanceLog.student_id.in_(all_student_ids),
+            AttendanceLog.student_id.in_(student_id_subq),
             AttendanceLog.attendance_date >= month_start,
             AttendanceLog.attendance_date <= effective_end
         ).first()
@@ -1276,18 +1349,27 @@ async def get_monthly_attendance_summary(
     offset = (page - 1) * page_size
     students = students_query.offset(offset).limit(page_size).all()
     
-    results = []
-    for student in students:
-        attendance_counts = db.query(
+    # ===== Bulk per-page attendance query (eliminates N+1) =====
+    page_student_ids = [s.id for s in students]
+    if page_student_ids:
+        bulk_rows = db.query(
+            AttendanceLog.student_id,
             AttendanceLog.status,
-            func.count(AttendanceLog.id)
+            func.count(AttendanceLog.id).label('cnt')
         ).filter(
-            AttendanceLog.student_id == student.id,
+            AttendanceLog.student_id.in_(page_student_ids),
             AttendanceLog.attendance_date >= month_start,
             AttendanceLog.attendance_date <= effective_end
-        ).group_by(AttendanceLog.status).all()
-        
-        counts_dict = {status: count for status, count in attendance_counts}
+        ).group_by(AttendanceLog.student_id, AttendanceLog.status).all()
+        counts_by_sid = {}
+        for sid, status, cnt in bulk_rows:
+            counts_by_sid.setdefault(sid, {})[status] = cnt
+    else:
+        counts_by_sid = {}
+
+    results = []
+    for student in students:
+        counts_dict = counts_by_sid.get(student.id, {})
         present_days = counts_dict.get("present", 0) + counts_dict.get("late", 0)
         late_days = counts_dict.get("late", 0)
         total_logged = sum(counts_dict.values())
@@ -1379,17 +1461,17 @@ async def get_yearly_attendance_summary(
     # Get total count
     total_students = students_query.count()
     
-    # ===== Compute summary across ALL students (before pagination) =====
-    all_student_ids = [r[0] for r in students_query.with_entities(Student.id).all()]
-    
-    if all_student_ids:
+    # ===== Compute summary across ALL students (subquery — no Python round-trip) =====
+    student_id_subq = students_query.with_entities(Student.id).subquery()
+
+    if total_students > 0:
         agg = db.query(
             func.sum(case((AttendanceLog.status == "present", 1), else_=0)).label('present'),
             func.sum(case((AttendanceLog.status == "late", 1), else_=0)).label('late'),
             func.sum(case((AttendanceLog.status == "absent", 1), else_=0)).label('absent'),
             func.count(AttendanceLog.id).label('total_records')
         ).filter(
-            AttendanceLog.student_id.in_(all_student_ids),
+            AttendanceLog.student_id.in_(student_id_subq),
             AttendanceLog.attendance_date >= year_start,
             AttendanceLog.attendance_date <= effective_end
         ).first()
@@ -1415,18 +1497,27 @@ async def get_yearly_attendance_summary(
     offset = (page - 1) * page_size
     students = students_query.offset(offset).limit(page_size).all()
     
-    results = []
-    for student in students:
-        attendance_counts = db.query(
+    # ===== Bulk per-page attendance query (eliminates N+1) =====
+    page_student_ids = [s.id for s in students]
+    if page_student_ids:
+        bulk_rows = db.query(
+            AttendanceLog.student_id,
             AttendanceLog.status,
-            func.count(AttendanceLog.id)
+            func.count(AttendanceLog.id).label('cnt')
         ).filter(
-            AttendanceLog.student_id == student.id,
+            AttendanceLog.student_id.in_(page_student_ids),
             AttendanceLog.attendance_date >= year_start,
             AttendanceLog.attendance_date <= effective_end
-        ).group_by(AttendanceLog.status).all()
-        
-        counts_dict = {status: count for status, count in attendance_counts}
+        ).group_by(AttendanceLog.student_id, AttendanceLog.status).all()
+        counts_by_sid = {}
+        for sid, status, cnt in bulk_rows:
+            counts_by_sid.setdefault(sid, {})[status] = cnt
+    else:
+        counts_by_sid = {}
+
+    results = []
+    for student in students:
+        counts_dict = counts_by_sid.get(student.id, {})
         present_days = counts_dict.get("present", 0) + counts_dict.get("late", 0)
         late_days = counts_dict.get("late", 0)
         total_logged = sum(counts_dict.values())
@@ -1503,10 +1594,10 @@ async def get_overall_attendance_summary(
     # Get total count
     total_students = students_query.count()
     
-    # ===== Compute summary across ALL students (before pagination) =====
-    all_student_ids = [r[0] for r in students_query.with_entities(Student.id).all()]
-    
-    if all_student_ids:
+    # ===== Compute summary across ALL students (subquery — no Python round-trip) =====
+    student_id_subq = students_query.with_entities(Student.id).subquery()
+
+    if total_students > 0:
         agg = db.query(
             func.sum(case((AttendanceLog.status.in_(["present", "late"]), 1), else_=0)).label('present'),
             func.sum(case((AttendanceLog.status == "late", 1), else_=0)).label('late'),
@@ -1514,7 +1605,7 @@ async def get_overall_attendance_summary(
             func.count(AttendanceLog.id).label('total_records'),
             func.count(func.distinct(AttendanceLog.attendance_date)).label('total_days')
         ).filter(
-            AttendanceLog.student_id.in_(all_student_ids)
+            AttendanceLog.student_id.in_(student_id_subq)
         ).first()
         s_present = int(agg.present or 0)
         s_late = int(agg.late or 0)
@@ -1539,39 +1630,61 @@ async def get_overall_attendance_summary(
     offset = (page - 1) * page_size
     students = students_query.offset(offset).limit(page_size).all()
     
+    # ===== Bulk per-page queries (eliminates N+1 and per-student pandas overhead) =====
+    page_student_ids = [s.id for s in students]
+    today = date.today()
+    if page_student_ids:
+        bulk_status = db.query(
+            AttendanceLog.student_id,
+            AttendanceLog.status,
+            func.count(AttendanceLog.id).label('cnt')
+        ).filter(
+            AttendanceLog.student_id.in_(page_student_ids)
+        ).group_by(AttendanceLog.student_id, AttendanceLog.status).all()
+
+        bulk_dates = db.query(
+            AttendanceLog.student_id,
+            func.min(AttendanceLog.attendance_date).label('first_date'),
+            func.max(AttendanceLog.attendance_date).label('last_date'),
+            func.count(AttendanceLog.id).label('total_logs')
+        ).filter(
+            AttendanceLog.student_id.in_(page_student_ids)
+        ).group_by(AttendanceLog.student_id).all()
+
+        counts_by_sid = {}
+        for sid, status, cnt in bulk_status:
+            counts_by_sid.setdefault(sid, {})[status] = cnt
+
+        dates_by_sid = {sid: (first, last, total) for sid, first, last, total in bulk_dates}
+    else:
+        counts_by_sid = {}
+        dates_by_sid = {}
+
     results = []
     for student in students:
-        # Get attendance stats in a single query
-        stats = db.query(
-            func.count(AttendanceLog.id).label('total'),
-            func.sum(case((AttendanceLog.status.in_(["present", "late"]), 1), else_=0)).label('present'),
-            func.sum(case((AttendanceLog.status == "late", 1), else_=0)).label('late'),
-            func.sum(case((AttendanceLog.status == "absent", 1), else_=0)).label('absent'),
-            func.min(AttendanceLog.attendance_date).label('first_date'),
-            func.max(AttendanceLog.attendance_date).label('last_date')
-        ).filter(
-            AttendanceLog.student_id == student.id
-        ).first()
-        
-        total_logs = stats.total or 0
-        present_logs = int(stats.present or 0)
-        late_logs = int(stats.late or 0)
-        absent_logged = int(stats.absent or 0)
-        first_attendance = stats.first_date
-        last_attendance = stats.last_date
-        
-        # Calculate working days between first and last attendance - OPTIMIZED with NumPy/Pandas
-        if first_attendance and last_attendance:
-            today = date.today()
+        counts_dict = counts_by_sid.get(student.id, {})
+        present_logs = counts_dict.get('present', 0) + counts_dict.get('late', 0)
+        late_logs = counts_dict.get('late', 0)
+        absent_logged = counts_dict.get('absent', 0)
+        total_logs = sum(counts_dict.values())
+
+        date_info = dates_by_sid.get(student.id)
+        if date_info:
+            first_attendance, last_attendance, _ = date_info
             effective_last = min(last_attendance, today)
-            working_days = calculate_working_days_vectorized(first_attendance, effective_last)
+            working_days = int(np.busday_count(
+                first_attendance.isoformat(),
+                (effective_last + timedelta(days=1)).isoformat(),
+                weekmask='1111110'
+            ))
         else:
+            first_attendance = last_attendance = None
             working_days = 0
-        
+
         not_marked_days = max(0, working_days - total_logs)
         absent_days = absent_logged + not_marked_days
         percentage = (present_logs / working_days * 100) if working_days > 0 else 0
-        
+
         results.append({
             "student_id": student.id,
             "student_name": f"{student.first_name} {student.surname or ''}".strip(),

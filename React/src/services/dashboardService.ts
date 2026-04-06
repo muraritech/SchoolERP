@@ -49,7 +49,7 @@ export interface DashboardStats {
     total_expected: number;
   };
   charts: {
-    class_wise_students: { class_name: string; count: number }[];
+    class_wise_students: { class_name: string; count: number; class_teachers: string[] }[];
     gender_distribution: { label: string; value: number; color: string }[];
   };
   recent_students: {

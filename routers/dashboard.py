@@ -7,7 +7,7 @@ from database import get_db
 from models import (
     Student, Class, User, Role, AcademicYear, ClassSection, ClassName, Section,
     AttendanceLog, Subject, ExamType, StudentExamMark, SubjectClassSection,
-    FeePayment, FeeStructure, Staff, Department, GradeCriteria
+    FeePayment, FeeStructure, Staff, Department, GradeCriteria, ClassTeacherMapping
 )
 from auth import get_current_user
 import pandas as pd
@@ -82,11 +82,13 @@ async def get_dashboard_stats(
         AttendanceLog.attendance_date == today
     ).first()
 
-    present_today = attendance_agg.present or 0
-    absent_today = attendance_agg.absent or 0
+    present_only_today = attendance_agg.present or 0
+    absent_marked_today = attendance_agg.absent or 0
     late_today = attendance_agg.late or 0
+    present_today = present_only_today + late_today  # late counts as present (consistent with attendance summary)
     marked_count = attendance_agg.marked_count or 0
     not_marked_today = max(0, total_students - marked_count)
+    absent_today = absent_marked_today + not_marked_today  # not marked = absent (consistent with attendance summary)
 
     attendance_percentage = round(
         (present_today / total_students * 100) if total_students > 0 else 0, 1
@@ -136,8 +138,29 @@ async def get_dashboard_stats(
         Student.is_active == True
     ).group_by(Class.class_name).order_by(Class.class_name).all()
 
+    # Build class teacher lookup: class_name -> list of "section: Teacher Name"
+    class_teacher_rows = db.query(
+        ClassTeacherMapping, ClassSection, ClassName, Section, Staff
+    ).join(ClassSection, ClassTeacherMapping.class_section_id == ClassSection.id
+    ).join(ClassName, ClassSection.class_name_id == ClassName.id
+    ).join(Section, ClassSection.section_id == Section.id
+    ).join(Staff, ClassTeacherMapping.staff_id == Staff.id).all()
+
+    # Group by class_name: { "Class 1": ["Lily: Arun Kumar", "Rose: Priya S"] }
+    teacher_by_class: dict = {}
+    for row in class_teacher_rows:
+        ctm, cs, cn, sec, s = row
+        class_name = cn.name
+        teacher_name = f"{s.first_name} {s.last_name or ''}".strip()
+        entry = f"{sec.name}: {teacher_name}"
+        teacher_by_class.setdefault(class_name, []).append(entry)
+
     class_wise_students = [
-        {"class_name": row.class_name, "count": row.count}
+        {
+            "class_name": row.class_name,
+            "count": row.count,
+            "class_teachers": teacher_by_class.get(row.class_name, []),
+        }
         for row in class_distribution
     ]
 
