@@ -17,11 +17,20 @@ class ApiClient {
       },
     });
 
-    // Request interceptor to add token
+    // Request interceptor to add token and normalize URL
     this.client.interceptors.request.use(
       async (config) => {
+        // Append trailing slash to base API paths (e.g. /api/students → /api/students/)
+        // to avoid 307 redirects that drop the Authorization header.
+        // Only for paths with exactly 2 segments like /api/resource-name.
+        if (config.url) {
+          const [urlPath, queryString] = config.url.split('?');
+          const segments = urlPath.split('/').filter(Boolean);
+          if (segments.length === 2 && segments[0] === 'api' && !urlPath.endsWith('/')) {
+            config.url = urlPath + '/' + (queryString ? '?' + queryString : '');
+          }
+        }
         const token = await AsyncStorage.getItem(APP_CONFIG.TOKEN_KEY);
-        console.log('[API REQ]', config.method?.toUpperCase(), config.url, token ? `token=${token.substring(0, 20)}...` : 'NO TOKEN');
         if (token) {
           config.headers.Authorization = `Bearer ${token}`;
         }
@@ -39,7 +48,6 @@ class ApiClient {
         const originalRequest = error.config;
         const status = error.response?.status;
         const detail = error.response?.data?.detail;
-        console.log('[API ERR]', status, originalRequest?.url, detail);
 
         // If 401 and not already a retry and not a refresh/login call
         if (

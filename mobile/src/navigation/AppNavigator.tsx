@@ -18,6 +18,7 @@ import StaffSalaryScreen from '../screens/StaffSalaryScreen';
 import SubjectsScreen from '../screens/SubjectsScreen';
 import AcademicYearScreen from '../screens/AcademicYearScreen';
 import ManageExamsScreen from '../screens/ManageExamsScreen';
+import MapExamsScreen from '../screens/MapExamsScreen';
 import MarksEntryScreen from '../screens/MarksEntryScreen';
 import ClassSectionsScreen from '../screens/ClassSectionsScreen';
 import AcademicCalendarScreen from '../screens/AcademicCalendarScreen';
@@ -33,6 +34,7 @@ import UserManagementScreen from '../screens/UserManagementScreen';
 import RoleAccessScreen from '../screens/RoleAccessScreen';
 import DevicesScreen from '../screens/DevicesScreen';
 import PaymentGatewayScreen from '../screens/PaymentGatewayScreen';
+import ResultsScreen from '../screens/ResultsScreen';
 import AnnualReportScreen from '../screens/AnnualReportScreen';
 import AssessmentReportScreen from '../screens/AssessmentReportScreen';
 import PerformanceReportScreen from '../screens/PerformanceReportScreen';
@@ -102,7 +104,9 @@ const DrawerNavigator = () => {
       <Drawer.Screen name="Subjects" component={SubjectsScreen} options={{ title: 'Subjects' }} />
       <Drawer.Screen name="AcademicYear" component={AcademicYearScreen} options={{ title: 'Academic Year' }} />
       <Drawer.Screen name="ManageExams" component={ManageExamsScreen} options={{ title: 'Manage Exams' }} />
+      <Drawer.Screen name="MapExams" component={MapExamsScreen} options={{ title: 'Map Exams' }} />
       <Drawer.Screen name="MarksEntry" component={MarksEntryScreen} options={{ title: 'Marks Entry' }} />
+      <Drawer.Screen name="Results" component={ResultsScreen} options={{ title: 'Results' }} />
       {/* Attendance */}
       <Drawer.Screen name="Devices" component={DevicesScreen} options={{ title: 'Devices' }} />
       <Drawer.Screen name="AcademicCalendar" component={AcademicCalendarScreen} options={{ title: 'Academic Calendar' }} />

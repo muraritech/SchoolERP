@@ -86,8 +86,16 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
   const login = async (email: string, password: string) => {
     try {
+      console.log('[AUTH] Starting login...');
       const response = await authService.login(email, password);
+      console.log('[AUTH] Login response received, token:', response?.access_token?.substring(0, 20) + '...');
+      
+      // Verify token was stored
+      const storedToken = await authService.getToken();
+      console.log('[AUTH] Token in AsyncStorage after login:', storedToken ? storedToken.substring(0, 20) + '...' : 'NULL!');
+      
       const currentUser = await authService.getCurrentUser();
+      console.log('[AUTH] Current user:', currentUser?.email, currentUser?.role);
       setUser(currentUser);
       const demo = await authService.isDemoMode();
       setIsDemoMode(demo);
@@ -95,6 +103,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         await fetchMenuAccess();
       }
     } catch (error) {
+      console.log('[AUTH] Login error:', error);
       throw error;
     }
   };

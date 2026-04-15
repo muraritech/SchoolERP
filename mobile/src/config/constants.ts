@@ -43,6 +43,10 @@ export const API_ENDPOINTS = {
   // Students
   STUDENTS: '/api/students',
   STUDENT_DETAIL: (id: number) => `/api/students/${id}`,
+  STUDENTS_SEARCH_OPTIONS: '/api/students/search-options',
+  STUDENTS_CLASSES: '/api/students/classes',
+  STUDENTS_IMPORT_CSV: '/api/students/import-csv',
+  STUDENTS_EXPORT_CSV: '/api/students/export/csv',
   
   // Classes
   CLASS_NAMES: '/api/class-names',
@@ -51,8 +55,20 @@ export const API_ENDPOINTS = {
   
   // Attendance
   ATTENDANCE: '/api/attendance',
+  ATTENDANCE_DAILY: '/api/attendance/daily',
   ATTENDANCE_SUMMARY: '/api/attendance/summary',
   ATTENDANCE_DEVICE: '/api/attendance/device',
+  ATTENDANCE_STUDENT_HISTORY: (id: number) => `/api/attendance/student/${id}/history`,
+  ATTENDANCE_SEND_NOTIFICATIONS: '/api/attendance/send-notifications',
+  ATTENDANCE_MANUAL_ENTRY: '/api/attendance/manual-entry',
+  ATTENDANCE_MARK_BULK_ABSENT: '/api/attendance/mark-bulk-absent',
+
+  // Staff Attendance
+  STAFF_ATTENDANCE_DAILY: '/api/staff-attendance/daily',
+  STAFF_ATTENDANCE_SUMMARY: '/api/staff-attendance/summary',
+  STAFF_ATTENDANCE_HISTORY: (id: number) => `/api/staff-attendance/staff/${id}/history`,
+  STAFF_ATTENDANCE_MANUAL_ENTRY: '/api/staff-attendance/manual-entry',
+  STAFF_ATTENDANCE_MARK_BULK_ABSENT: '/api/staff-attendance/mark-bulk-absent',
   
   // Subjects
   SUBJECTS: '/api/subjects',

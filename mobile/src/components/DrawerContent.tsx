@@ -135,13 +135,15 @@ const DrawerContent = (props: any) => {
                 <>
                   <SubMenuItem icon="📅" label="Academic Year" onPress={() => nav('AcademicYear')} />
                   <SubMenuItem icon="📋" label="Manage Exams" onPress={() => nav('ManageExams')} />
+                  <SubMenuItem icon="🔗" label="Map Exams" onPress={() => nav('MapExams')} />
                 </>
               )}
               {(isAdmin || isTeacher) && (
                 <>
                   <SubMenuItem icon="✍️" label="Marks Entry" onPress={() => nav('MarksEntry')} />
-                  <SubMenuItem icon="📊" label="Results" onPress={() => nav('Exams')} />
+                  <SubMenuItem icon="📊" label="Results" onPress={() => nav('Results')} />
                   <SubMenuItem icon="📈" label="Annual Report" onPress={() => nav('AnnualReport')} />
+                  <SubMenuItem icon="📉" label="Exam-wise Analysis" onPress={() => nav('AssessmentReport')} />
                 </>
               )}
             </ExpandableMenu>
@@ -210,7 +212,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   drawerContent: {
-    flex: 1,
+    flexGrow: 1,
   },
   userSection: {
     padding: 20,
