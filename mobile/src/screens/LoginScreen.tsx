@@ -46,7 +46,7 @@ const LoginScreen = () => {
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.logoContainer}>
           <View style={styles.logoPlaceholder}>
-            <Text style={styles.logoText}>School ERP</Text>
+            <Text style={styles.logoText}>KRISHNAVENI{"\n"}TALENT HIGH SCHOOL</Text>
           </View>
           <Text style={styles.welcomeText}>Welcome Back</Text>
           <Text style={styles.subtitleText}>Sign in to continue</Text>
@@ -119,16 +119,16 @@ const styles = StyleSheet.create({
     marginBottom: 48,
   },
   logoPlaceholder: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
+    width: 140,
+    height: 140,
+    borderRadius: 70,
     backgroundColor: COLORS.primary,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 24,
   },
   logoText: {
-    fontSize: 20,
+    fontSize: 13,
     fontWeight: 'bold',
     color: '#ffffff',
     textAlign: 'center',

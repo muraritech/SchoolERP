@@ -146,7 +146,7 @@ export const API_ENDPOINTS = {
 
 // App Configuration
 export const APP_CONFIG = {
-  APP_NAME: 'School ERP',
+  APP_NAME: 'KRISHNAVENI TALENT HIGH SCHOOL',
   VERSION: '1.0.0',
   TOKEN_KEY: 'access_token',
   USER_KEY: 'user_data',

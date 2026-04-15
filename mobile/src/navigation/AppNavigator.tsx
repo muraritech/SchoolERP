@@ -40,10 +40,59 @@ import AssessmentReportScreen from '../screens/AssessmentReportScreen';
 import PerformanceReportScreen from '../screens/PerformanceReportScreen';
 import DrawerContent from '../components/DrawerContent';
 import { COLORS } from '../config/constants';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, View, TouchableOpacity, Text, StyleSheet } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 
 const Stack = createStackNavigator();
 const Drawer = createDrawerNavigator();
+
+const FloatingBackButton = () => {
+  const navigation = useNavigation<any>();
+  return (
+    <TouchableOpacity
+      style={fabStyles.button}
+      onPress={() => navigation.goBack()}
+      activeOpacity={0.8}
+    >
+      <Text style={fabStyles.arrow}>←</Text>
+    </TouchableOpacity>
+  );
+};
+
+const fabStyles = StyleSheet.create({
+  button: {
+    position: 'absolute',
+    bottom: 24,
+    left: 20,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: COLORS.primary,
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    zIndex: 999,
+  },
+  arrow: {
+    color: '#fff',
+    fontSize: 24,
+    fontWeight: 'bold',
+    marginTop: -2,
+  },
+});
+
+const withBackButton = (ScreenComponent: React.ComponentType<any>) => {
+  return (props: any) => (
+    <View style={{ flex: 1 }}>
+      <ScreenComponent {...props} />
+      <FloatingBackButton />
+    </View>
+  );
+};
 
 const DrawerNavigator = () => {
   return (
@@ -52,11 +101,19 @@ const DrawerNavigator = () => {
       screenOptions={{
         headerStyle: {
           backgroundColor: COLORS.primary,
+          height: 100,
         },
         headerTintColor: '#fff',
         headerTitleStyle: {
           fontWeight: 'bold',
         },
+        headerTitle: () => (
+          <View style={{ alignItems: 'center' }}>
+            <Text style={{ color: '#fff', fontSize: 11, fontWeight: '600', letterSpacing: 0.5 }}>
+              KRISHNAVENI TALENT HIGH SCHOOL
+            </Text>
+          </View>
+        ),
         drawerActiveTintColor: COLORS.primary,
         drawerInactiveTintColor: COLORS.textSecondary,
       }}
@@ -68,66 +125,66 @@ const DrawerNavigator = () => {
       />
       <Drawer.Screen
         name="Students"
-        component={StudentsScreen}
+        component={withBackButton(StudentsScreen)}
         options={{ title: 'Students' }}
       />
       <Drawer.Screen
         name="Attendance"
-        component={AttendanceScreen}
+        component={withBackButton(AttendanceScreen)}
         options={{ title: 'Attendance' }}
       />
       <Drawer.Screen
         name="Exams"
-        component={ExamsScreen}
+        component={withBackButton(ExamsScreen)}
         options={{ title: 'Exams & Results' }}
       />
       <Drawer.Screen
         name="Fees"
-        component={FeesScreen}
+        component={withBackButton(FeesScreen)}
         options={{ title: 'Fee Management' }}
       />
       <Drawer.Screen
         name="Profile"
-        component={ProfileScreen}
+        component={withBackButton(ProfileScreen)}
         options={{ title: 'Profile' }}
       />
       <Drawer.Screen
         name="ChangePassword"
-        component={ChangePasswordScreen}
+        component={withBackButton(ChangePasswordScreen)}
         options={{ title: 'Change Password' }}
       />
       {/* Staff */}
-      <Drawer.Screen name="Departments" component={DepartmentsScreen} options={{ title: 'Departments' }} />
-      <Drawer.Screen name="Staff" component={StaffScreen} options={{ title: 'Staff List' }} />
-      <Drawer.Screen name="StaffSalary" component={StaffSalaryScreen} options={{ title: 'Staff Salary' }} />
+      <Drawer.Screen name="Departments" component={withBackButton(DepartmentsScreen)} options={{ title: 'Departments' }} />
+      <Drawer.Screen name="Staff" component={withBackButton(StaffScreen)} options={{ title: 'Staff List' }} />
+      <Drawer.Screen name="StaffSalary" component={withBackButton(StaffSalaryScreen)} options={{ title: 'Staff Salary' }} />
       {/* Examination */}
-      <Drawer.Screen name="Subjects" component={SubjectsScreen} options={{ title: 'Subjects' }} />
-      <Drawer.Screen name="AcademicYear" component={AcademicYearScreen} options={{ title: 'Academic Year' }} />
-      <Drawer.Screen name="ManageExams" component={ManageExamsScreen} options={{ title: 'Manage Exams' }} />
-      <Drawer.Screen name="MapExams" component={MapExamsScreen} options={{ title: 'Map Exams' }} />
-      <Drawer.Screen name="MarksEntry" component={MarksEntryScreen} options={{ title: 'Marks Entry' }} />
-      <Drawer.Screen name="Results" component={ResultsScreen} options={{ title: 'Results' }} />
+      <Drawer.Screen name="Subjects" component={withBackButton(SubjectsScreen)} options={{ title: 'Subjects' }} />
+      <Drawer.Screen name="AcademicYear" component={withBackButton(AcademicYearScreen)} options={{ title: 'Academic Year' }} />
+      <Drawer.Screen name="ManageExams" component={withBackButton(ManageExamsScreen)} options={{ title: 'Manage Exams' }} />
+      <Drawer.Screen name="MapExams" component={withBackButton(MapExamsScreen)} options={{ title: 'Map Exams' }} />
+      <Drawer.Screen name="MarksEntry" component={withBackButton(MarksEntryScreen)} options={{ title: 'Marks Entry' }} />
+      <Drawer.Screen name="Results" component={withBackButton(ResultsScreen)} options={{ title: 'Results' }} />
       {/* Attendance */}
-      <Drawer.Screen name="Devices" component={DevicesScreen} options={{ title: 'Devices' }} />
-      <Drawer.Screen name="AcademicCalendar" component={AcademicCalendarScreen} options={{ title: 'Academic Calendar' }} />
+      <Drawer.Screen name="Devices" component={withBackButton(DevicesScreen)} options={{ title: 'Devices' }} />
+      <Drawer.Screen name="AcademicCalendar" component={withBackButton(AcademicCalendarScreen)} options={{ title: 'Academic Calendar' }} />
       {/* Fee Management */}
-      <Drawer.Screen name="FeeStructure" component={FeeStructureScreen} options={{ title: 'Fee Structure' }} />
-      <Drawer.Screen name="FeePayment" component={FeePaymentScreen} options={{ title: 'Fee Payment' }} />
-      <Drawer.Screen name="FeeSummary" component={FeeSummaryScreen} options={{ title: 'Fee Summary' }} />
-      <Drawer.Screen name="FeeSettings" component={FeeSettingsScreen} options={{ title: 'Fee Settings' }} />
+      <Drawer.Screen name="FeeStructure" component={withBackButton(FeeStructureScreen)} options={{ title: 'Fee Structure' }} />
+      <Drawer.Screen name="FeePayment" component={withBackButton(FeePaymentScreen)} options={{ title: 'Fee Payment' }} />
+      <Drawer.Screen name="FeeSummary" component={withBackButton(FeeSummaryScreen)} options={{ title: 'Fee Summary' }} />
+      <Drawer.Screen name="FeeSettings" component={withBackButton(FeeSettingsScreen)} options={{ title: 'Fee Settings' }} />
       {/* Reports */}
-      <Drawer.Screen name="AnnualReport" component={AnnualReportScreen} options={{ title: 'Annual Report' }} />
-      <Drawer.Screen name="AssessmentReport" component={AssessmentReportScreen} options={{ title: 'Assessment Report' }} />
-      <Drawer.Screen name="PerformanceReport" component={PerformanceReportScreen} options={{ title: 'Performance Report' }} />
+      <Drawer.Screen name="AnnualReport" component={withBackButton(AnnualReportScreen)} options={{ title: 'Annual Report' }} />
+      <Drawer.Screen name="AssessmentReport" component={withBackButton(AssessmentReportScreen)} options={{ title: 'Assessment Report' }} />
+      <Drawer.Screen name="PerformanceReport" component={withBackButton(PerformanceReportScreen)} options={{ title: 'Performance Report' }} />
       {/* Settings */}
-      <Drawer.Screen name="ClassSections" component={ClassSectionsScreen} options={{ title: 'Classes & Sections' }} />
-      <Drawer.Screen name="Grades" component={GradesScreen} options={{ title: 'Grades' }} />
-      <Drawer.Screen name="RoleAccess" component={RoleAccessScreen} options={{ title: 'Role Access' }} />
-      <Drawer.Screen name="PaymentGateway" component={PaymentGatewayScreen} options={{ title: 'Payment Gateway' }} />
-      <Drawer.Screen name="SMSSettings" component={SMSSettingsScreen} options={{ title: 'SMS Settings' }} />
-      <Drawer.Screen name="WhatsAppSettings" component={WhatsAppSettingsScreen} options={{ title: 'WhatsApp Settings' }} />
-      <Drawer.Screen name="SchoolSettings" component={SchoolSettingsScreen} options={{ title: 'School Settings' }} />
-      <Drawer.Screen name="UserManagement" component={UserManagementScreen} options={{ title: 'User Management' }} />
+      <Drawer.Screen name="ClassSections" component={withBackButton(ClassSectionsScreen)} options={{ title: 'Classes & Sections' }} />
+      <Drawer.Screen name="Grades" component={withBackButton(GradesScreen)} options={{ title: 'Grades' }} />
+      <Drawer.Screen name="RoleAccess" component={withBackButton(RoleAccessScreen)} options={{ title: 'Role Access' }} />
+      <Drawer.Screen name="PaymentGateway" component={withBackButton(PaymentGatewayScreen)} options={{ title: 'Payment Gateway' }} />
+      <Drawer.Screen name="SMSSettings" component={withBackButton(SMSSettingsScreen)} options={{ title: 'SMS Settings' }} />
+      <Drawer.Screen name="WhatsAppSettings" component={withBackButton(WhatsAppSettingsScreen)} options={{ title: 'WhatsApp Settings' }} />
+      <Drawer.Screen name="SchoolSettings" component={withBackButton(SchoolSettingsScreen)} options={{ title: 'School Settings' }} />
+      <Drawer.Screen name="UserManagement" component={withBackButton(UserManagementScreen)} options={{ title: 'User Management' }} />
     </Drawer.Navigator>
   );
 };
