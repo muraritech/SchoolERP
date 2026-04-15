@@ -1070,8 +1070,8 @@ const AttendanceScreen = () => {
     : (isDaily ? renderStaffDailyItem : renderStaffSummaryItem);
 
   const keyExtractor = isStudents
-    ? (isDaily ? (item: any) => `${item.student_id}-${item.attendance_date}` : (item: any) => `${item.student_id}`)
-    : (isDaily ? (item: any) => `${item.staff_id}-${item.attendance_date}` : (item: any) => `${item.staff_id}`);
+    ? (isDaily ? (item: any) => `${item.id || item.student_id}-${item.attendance_date}` : (item: any) => `${item.student_id}`)
+    : (isDaily ? (item: any) => `${item.id || item.staff_id}-${item.attendance_date}` : (item: any) => `${item.staff_id}`);
 
   return (
     <View style={{ flex: 1 }}>

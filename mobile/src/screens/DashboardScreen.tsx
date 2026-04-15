@@ -180,8 +180,8 @@ const DashboardScreen = () => {
             <View style={styles.actionsGrid}>
               <QuickActionButton title={isDemoMode ? "View Attendance" : "Mark Attendance"} icon="✓" onPress={() => navigation.navigate('Attendance')} />
               <QuickActionButton title={isDemoMode ? "My Children" : "View Students"} icon="👥" onPress={() => navigation.navigate('Students')} />
-              <QuickActionButton title={isDemoMode ? "Fee Details" : "Fee Collection"} icon="💳" onPress={() => navigation.navigate('Fees')} />
-              <QuickActionButton title="Exam Results" icon="📊" onPress={() => navigation.navigate('Exams')} />
+              <QuickActionButton title={isDemoMode ? "Fee Details" : "Fee Structure"} icon="💳" onPress={() => navigation.navigate('FeeStructure')} />
+              <QuickActionButton title="Exam Results" icon="📊" onPress={() => navigation.navigate('Results')} />
             </View>
           </View>
         </>
