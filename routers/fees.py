@@ -263,7 +263,7 @@ async def create_fee_payment(
         receipt_number=receipt,
         status="completed",
         remarks=data.remarks,
-        created_by=current_user.id,
+        created_by_user_id=current_user.id,
     )
     db.add(payment)
     db.commit()
@@ -674,7 +674,7 @@ async def verify_razorpay_payment(
         receipt_number=receipt,
         status="completed",
         remarks=data.remarks,
-        created_by=current_user.id,
+        created_by_user_id=current_user.id,
     )
     db.add(payment)
     db.commit()

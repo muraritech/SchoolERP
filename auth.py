@@ -8,6 +8,7 @@ from config import settings
 from sqlalchemy.orm import Session
 from database import get_db
 from models import User, UserMenuAccess
+from database import current_user_name as _audit_user_name
 
 # Password hashing
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -134,6 +135,8 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive"
         )
+    # Set audit context so created_by / modified_by are populated automatically
+    _audit_user_name.set(user.full_name or user.username)
     return user
 
 # Dependency to verify role-based access

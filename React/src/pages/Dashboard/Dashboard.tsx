@@ -580,18 +580,18 @@ const Dashboard = () => {
             <div className="grid grid-cols-2 gap-2">
               {[
                 { href: '/students', icon: '🎓', label: 'Students', bg: 'bg-blue-50 hover:bg-blue-100' },
-                { href: '/daily-attendance', icon: '📋', label: 'Attendance', bg: 'bg-green-50 hover:bg-green-100' },
+                { href: '/attendance/daily', icon: '📋', label: 'Attendance', bg: 'bg-green-50 hover:bg-green-100' },
                 { href: '/examination/marks-entry', icon: '✏️', label: 'Marks', bg: 'bg-purple-50 hover:bg-purple-100' },
-                { href: '/results', icon: '📊', label: 'Results', bg: 'bg-orange-50 hover:bg-orange-100' }
+                { href: '/examination/results', icon: '📊', label: 'Results', bg: 'bg-orange-50 hover:bg-orange-100' }
               ].map(action => (
-                <a
+                <button
                   key={action.href}
-                  href={action.href}
+                  onClick={() => navigate(action.href)}
                   className={`flex flex-col items-center p-3 rounded-xl transition-colors ${action.bg}`}
                 >
                   <span className="text-xl mb-1">{action.icon}</span>
                   <span className="text-xs font-medium text-gray-700">{action.label}</span>
-                </a>
+                </button>
               ))}
             </div>
           </div>

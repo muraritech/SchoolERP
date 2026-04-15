@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   TouchableOpacity,
 } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../contexts/AuthContext';
 import apiClient from '../services/apiClient';
 import { API_ENDPOINTS, COLORS } from '../config/constants';
@@ -49,6 +50,7 @@ interface ParentDashboardData {
 
 const DashboardScreen = () => {
   const { user, isDemoMode } = useAuth();
+  const navigation = useNavigation<any>();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [parentData, setParentData] = useState<ParentDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -74,7 +76,7 @@ const DashboardScreen = () => {
         const mapped: DashboardStats = {
           total_students: data.students?.total ?? 0,
           total_teachers: data.staff?.teachers ?? 0,
-          total_classes: data.academics?.classes ?? 0,
+          total_classes: data.academics?.class_sections ?? 0,
           present_today: data.attendance?.today?.present ?? 0,
           absent_today: data.attendance?.today?.absent ?? 0,
           pending_fees: data.fees?.pending_this_year ?? 0,
@@ -176,10 +178,10 @@ const DashboardScreen = () => {
           <View style={styles.quickActions}>
             <Text style={styles.sectionTitle}>Quick Actions</Text>
             <View style={styles.actionsGrid}>
-              <QuickActionButton title={isDemoMode ? "View Attendance" : "Mark Attendance"} icon="✓" />
-              <QuickActionButton title={isDemoMode ? "My Children" : "View Students"} icon="👥" />
-              <QuickActionButton title={isDemoMode ? "Fee Details" : "Fee Collection"} icon="💳" />
-              <QuickActionButton title="Exam Results" icon="📊" />
+              <QuickActionButton title={isDemoMode ? "View Attendance" : "Mark Attendance"} icon="✓" onPress={() => navigation.navigate('Attendance')} />
+              <QuickActionButton title={isDemoMode ? "My Children" : "View Students"} icon="👥" onPress={() => navigation.navigate('Students')} />
+              <QuickActionButton title={isDemoMode ? "Fee Details" : "Fee Collection"} icon="💳" onPress={() => navigation.navigate('Fees')} />
+              <QuickActionButton title="Exam Results" icon="📊" onPress={() => navigation.navigate('Exams')} />
             </View>
           </View>
         </>
@@ -209,10 +211,11 @@ const StatCard: React.FC<StatCardProps> = ({ title, value, color, icon }) => (
 interface QuickActionButtonProps {
   title: string;
   icon: string;
+  onPress?: () => void;
 }
 
-const QuickActionButton: React.FC<QuickActionButtonProps> = ({ title, icon }) => (
-  <TouchableOpacity style={styles.actionButton}>
+const QuickActionButton: React.FC<QuickActionButtonProps> = ({ title, icon, onPress }) => (
+  <TouchableOpacity style={styles.actionButton} onPress={onPress}>
     <Text style={styles.actionIcon}>{icon}</Text>
     <Text style={styles.actionTitle}>{title}</Text>
   </TouchableOpacity>

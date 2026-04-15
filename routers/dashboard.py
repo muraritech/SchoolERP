@@ -83,10 +83,12 @@ async def get_dashboard_stats(
     ).first()
 
     present_today = attendance_agg.present or 0
-    absent_today = attendance_agg.absent or 0
+    explicitly_absent = attendance_agg.absent or 0
     late_today = attendance_agg.late or 0
     marked_count = attendance_agg.marked_count or 0
     not_marked_today = max(0, total_students - marked_count)
+    # Treat unmarked students as absent
+    absent_today = explicitly_absent + not_marked_today
 
     attendance_percentage = round(
         (present_today / total_students * 100) if total_students > 0 else 0, 1
@@ -110,9 +112,9 @@ async def get_dashboard_stats(
             "date": record.attendance_date.isoformat(),
             "day": record.attendance_date.strftime("%a"),
             "present": record.present,
-            "absent": record.absent,
+            "absent": record.absent + max(0, total_students - (record.present + record.absent + record.late)),
             "late": record.late,
-            "total": record.total
+            "total": total_students
         }
         for record in weekly_attendance
     ]
