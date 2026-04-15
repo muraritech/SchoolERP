@@ -13,7 +13,7 @@ from models import User, UserMenuAccess
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 # HTTP Bearer for token authentication
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
 
 class AuthService:
     """Service for authentication operations."""
@@ -62,10 +62,48 @@ class AuthService:
             role: str = payload.get("role")
             
             if user_id is None or role is None:
+                print(f"[AUTH DEBUG] Token decoded but missing user_id or role: {payload}")
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Invalid token"
                 )
+            print(f"[AUTH DEBUG] Token valid - user_id={user_id}, role={role}")
+            return {"user_id": user_id, "role": role}
+        except JWTError as e:
+            print(f"[AUTH DEBUG] Token decode failed: {e}")
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid token"
+            )
+
+    @staticmethod
+    def verify_token_allow_expired(token: str) -> dict:
+        """Verify token but allow expired tokens (for refresh within grace period)."""
+        try:
+            payload = jwt.decode(
+                token,
+                settings.SECRET_KEY,
+                algorithms=[settings.ALGORITHM],
+                options={"verify_exp": False}
+            )
+            user_id: int = payload.get("user_id")
+            role: str = payload.get("role")
+            exp = payload.get("exp")
+            
+            if user_id is None or role is None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid token"
+                )
+            # Allow refresh within 90 days of expiry
+            if exp:
+                expired_at = datetime.utcfromtimestamp(exp)
+                grace_limit = expired_at + timedelta(days=90)
+                if datetime.utcnow() > grace_limit:
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="Token expired beyond refresh window"
+                    )
             return {"user_id": user_id, "role": role}
         except JWTError:
             raise HTTPException(
@@ -80,11 +118,14 @@ async def get_current_user(
 ) -> User:
     """Get current authenticated user from token."""
     if credentials is None:
+        print(f"[AUTH DEBUG] No credentials provided - returning 401")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid credentials"
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
         )
     token = credentials.credentials
+    print(f"[AUTH DEBUG] Token received: {token[:30]}...")
     token_data = AuthService.verify_token(token)
     
     user = db.query(User).filter(User.id == token_data["user_id"]).first()

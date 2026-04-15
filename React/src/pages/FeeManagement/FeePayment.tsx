@@ -15,6 +15,7 @@ interface StudentOption {
   id: number;
   name: string;
   admission_number: string;
+  class_name: string | null;
 }
 
 const FeePaymentPage: React.FC = () => {
@@ -32,10 +33,13 @@ const FeePaymentPage: React.FC = () => {
 
   // Payment Form
   const [showPayForm, setShowPayForm] = useState(false);
+  const [selectedFormClassId, setSelectedFormClassId] = useState<number | null>(null);
+  const [selectedFormTerm, setSelectedFormTerm] = useState<number>(1);
   const [payForm, setPayForm] = useState({
     student_id: '',
     academic_year_id: 0,
     fee_structure_id: '',
+    term: 1 as number,
     amount_paid: '',
     payment_method: 'cash',
     discount_type: 'amount' as 'amount' | 'percent',
@@ -116,6 +120,7 @@ const FeePaymentPage: React.FC = () => {
         id: s.id,
         name: `${s.first_name} ${s.surname || ''}`.trim(),
         admission_number: s.admission_number,
+        class_name: s.class_name || null,
       }));
       setStudentResults(students);
     } catch { setStudentResults([]); }
@@ -125,7 +130,14 @@ const FeePaymentPage: React.FC = () => {
     setSelectedStudent(s);
     setStudentSearch(s.name);
     setStudentResults([]);
-    setPayForm(p => ({ ...p, student_id: String(s.id) }));
+    setPayForm(p => ({ ...p, student_id: String(s.id), fee_structure_id: '' }));
+    // Auto-detect class from student
+    if (s.class_name) {
+      const matchedClass = classNames.find(c => s.class_name && c.name.toLowerCase() === s.class_name.toLowerCase());
+      if (matchedClass) {
+        setSelectedFormClassId(matchedClass.id);
+      }
+    }
   };
 
   const handleCashPayment = async (e: React.FormEvent) => {
@@ -141,6 +153,7 @@ const FeePaymentPage: React.FC = () => {
         student_id: parseInt(payForm.student_id),
         academic_year_id: payForm.academic_year_id || selectedAYId || 0,
         fee_structure_id: payForm.fee_structure_id ? parseInt(payForm.fee_structure_id) : undefined,
+        term: selectedFormTerm,
         amount_paid: parseFloat(payForm.amount_paid),
         payment_method: payForm.payment_method,
         discount_type: payForm.discount_value ? payForm.discount_type : undefined,
@@ -216,6 +229,7 @@ const FeePaymentPage: React.FC = () => {
             academic_year_id: payForm.academic_year_id || selectedAYId || 0,
             amount: parseFloat(payForm.amount_paid),
             fee_structure_id: payForm.fee_structure_id ? parseInt(payForm.fee_structure_id) : undefined,
+            term: selectedFormTerm,
             remarks: payForm.remarks || undefined,
           });
           setSuccess('Online payment successful!');
@@ -241,6 +255,7 @@ const FeePaymentPage: React.FC = () => {
       student_id: '',
       academic_year_id: selectedAYId || 0,
       fee_structure_id: '',
+      term: 1,
       amount_paid: '',
       payment_method: 'cash',
       discount_type: 'amount',
@@ -251,6 +266,8 @@ const FeePaymentPage: React.FC = () => {
     setSelectedStudent(null);
     setStudentSearch('');
     setStudentResults([]);
+    setSelectedFormClassId(null);
+    setSelectedFormTerm(1);
   };
 
   const formatCurrency = (amt: number) =>
@@ -368,7 +385,8 @@ const FeePaymentPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              {/* Academic Year, Class, Term */}
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-sm text-gray-600 mb-1">Academic Year</label>
                   <select
@@ -380,25 +398,62 @@ const FeePaymentPage: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm text-gray-600 mb-1">Fee Component</label>
+                  <label className="block text-sm text-gray-600 mb-1">Class</label>
                   <select
-                    value={payForm.fee_structure_id}
+                    value={selectedFormClassId || ''}
                     onChange={e => {
-                      const fsId = e.target.value;
-                      setPayForm(p => ({ ...p, fee_structure_id: fsId }));
-                      if (fsId) {
-                        const fs = feeStructures.find(f => f.id === parseInt(fsId));
-                        if (fs) setPayForm(p => ({ ...p, amount_paid: String(fs.amount) }));
-                      }
+                      setSelectedFormClassId(e.target.value ? parseInt(e.target.value) : null);
+                      setPayForm(p => ({ ...p, fee_structure_id: '' }));
                     }}
                     className="w-full px-3 py-2 border border-gray-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
                   >
-                    <option value="">General Payment</option>
-                    {feeStructures.map(f => (
-                      <option key={f.id} value={f.id}>{f.fee_type} - {f.class_name} ({formatCurrency(f.amount)})</option>
-                    ))}
+                    <option value="">Select Class</option>
+                    {classNames.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </div>
+                <div>
+                  <label className="block text-sm text-gray-600 mb-1">Term</label>
+                  <select
+                    value={selectedFormTerm}
+                    onChange={e => {
+                      setSelectedFormTerm(parseInt(e.target.value));
+                      setPayForm(p => ({ ...p, fee_structure_id: '' }));
+                    }}
+                    className="w-full px-3 py-2 border border-gray-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  >
+                    <option value={1}>Term 1</option>
+                    <option value={2}>Term 2</option>
+                    <option value={3}>Term 3</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Fee Component filtered by class + term */}
+              <div>
+                <label className="block text-sm text-gray-600 mb-1">Fee Component</label>
+                <select
+                  value={payForm.fee_structure_id}
+                  onChange={e => {
+                    const fsId = e.target.value;
+                    setPayForm(p => ({ ...p, fee_structure_id: fsId }));
+                    if (fsId) {
+                      const fs = feeStructures.find(f => f.id === parseInt(fsId));
+                      if (fs) setPayForm(p => ({ ...p, amount_paid: String(fs.amount) }));
+                    }
+                  }}
+                  className="w-full px-3 py-2 border border-gray-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                >
+                  <option value="">General Payment</option>
+                  {feeStructures
+                    .filter(f =>
+                      (!selectedFormClassId || f.class_name_id === selectedFormClassId) &&
+                      f.term === selectedFormTerm
+                    )
+                    .map(f => (
+                      <option key={f.id} value={f.id}>{f.fee_type} ({formatCurrency(f.amount)})</option>
+                    ))
+                  }
+                </select>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -561,6 +616,7 @@ const FeePaymentPage: React.FC = () => {
                 <th className="px-4 py-3">Student</th>
                 <th className="px-4 py-3">Admission No</th>
                 <th className="px-4 py-3">Fee Type</th>
+                <th className="px-4 py-3">Term</th>
                 <th className="px-4 py-3">Amount</th>
                 <th className="px-4 py-3">Method</th>
                 <th className="px-4 py-3">Status</th>
@@ -570,7 +626,7 @@ const FeePaymentPage: React.FC = () => {
             </thead>
             <tbody>
               {payments.length === 0 ? (
-                <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-500">No payments found</td></tr>
+                <tr><td colSpan={10} className="px-4 py-8 text-center text-gray-500">No payments found</td></tr>
               ) : (
                 payments.map((p, i) => (
                   <tr key={p.id} className={i % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
@@ -578,6 +634,13 @@ const FeePaymentPage: React.FC = () => {
                     <td className="px-4 py-3 text-sm font-medium text-gray-900">{p.student_name || '-'}</td>
                     <td className="px-4 py-3 text-sm text-gray-500">{p.admission_number || '-'}</td>
                     <td className="px-4 py-3 text-sm text-gray-600">{p.fee_type || 'General'}</td>
+                    <td className="px-4 py-3 text-sm">
+                      {p.term ? (
+                        <span className="inline-flex px-2 py-0.5 text-xs font-medium rounded-full bg-indigo-100 text-indigo-700">
+                          Term {p.term}
+                        </span>
+                      ) : '-'}
+                    </td>
                     <td className="px-4 py-3 text-sm font-semibold text-gray-900">{formatCurrency(p.amount_paid)}</td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full capitalize ${getMethodBadge(p.payment_method)}`}>

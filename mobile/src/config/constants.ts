@@ -3,7 +3,7 @@
 
 // Development URL - Update with your local IP address
 // For Android Emulator, use http://10.0.2.2:8000
-const DEV_API_URL = 'http://10.0.2.2:8000';
+const DEV_API_URL = 'http://192.168.1.8:8000';
 
 // Production URL - Update with your production server URL
 const PROD_API_URL = 'https://api.schoolerp.com';
@@ -38,6 +38,7 @@ export const API_ENDPOINTS = {
   REGISTER: '/api/auth/register',
   USERS: '/api/auth/users',
   ROLES: '/api/auth/roles',
+  CHANGE_PASSWORD: '/api/auth/change-password',
   
   // Students
   STUDENTS: '/api/students',
@@ -58,13 +59,13 @@ export const API_ENDPOINTS = {
   
   // Exams & Results
   EXAM_TYPES: '/api/exam-types',
-  EXAMS: '/api/exams',
+  EXAMINATION_SCHEDULES: '/api/examination-schedules',
   MARKS_ENTRY: '/api/marks-entry',
   RESULTS: '/api/results',
   
   // Fees
-  FEE_STRUCTURE: '/api/fees/structure',
-  FEE_PAYMENT: '/api/fees/payment',
+  FEE_STRUCTURE: '/api/fees/structures',
+  FEE_PAYMENT: '/api/fees/payments',
   FEE_SUMMARY: '/api/fees/summary',
   
   // Staff
@@ -75,18 +76,56 @@ export const API_ENDPOINTS = {
   
   // Dashboard
   DASHBOARD: '/api/dashboard',
+  DASHBOARD_STATS: '/api/dashboard/stats',
+  DASHBOARD_PARENT: '/api/dashboard/parent',
+  
+  // Parent-specific
+  MY_CHILDREN: '/api/students/my-children',
+  MY_CHILDREN_ATTENDANCE: '/api/attendance/my-children',
+  MY_CHILDREN_FEES: '/api/fees/my-children',
+  MY_CHILDREN_RESULTS: '/api/results/my-children',
   
   // Academic
   ACADEMIC_YEARS: '/api/academic-years',
   ACADEMIC_CALENDAR: '/api/academic-calendar',
   
   // Reports
-  REPORTS_ANNUAL: '/api/reports/annual',
-  REPORTS_PERFORMANCE: '/api/reports/performance',
+  REPORTS_ANNUAL: '/api/reports/annual-report',
+  REPORTS_ASSESSMENT: '/api/reports/assessment-report',
   
   // Settings
   SCHOOL_SETTINGS: '/api/school-settings',
   ROLE_ACCESS: '/api/role-access',
+
+  // Push Notifications
+  REGISTER_PUSH_TOKEN: '/api/notifications/register-token',
+  UNREGISTER_PUSH_TOKEN: '/api/notifications/unregister-token',
+
+  // Staff
+  STAFF_LIST: '/api/staff',
+
+  // Class Management
+  GRADES: '/api/grades',
+
+  // Devices
+  DEVICES: '/api/devices',
+
+  // Payment Gateway
+  PAYMENT_GATEWAY: '/api/payment-gateway/configs',
+
+  // SMS / WhatsApp
+  SMS_SETTINGS: '/api/sms',
+  WHATSAPP_SETTINGS: '/api/whatsapp',
+
+  // User Management
+  USER_MANAGEMENT: '/api/auth/users',
+
+  // Notifications (admin send)
+  SEND_FEE_REMINDERS: '/api/notifications/send-fee-reminders',
+  SEND_FEE_EMAILS: '/api/notifications/send-fee-emails',
+
+  // Term Due Dates
+  TERM_DUE_DATES: '/api/fees/term-due-dates',
 };
 
 // App Configuration

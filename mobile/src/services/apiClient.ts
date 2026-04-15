@@ -1,9 +1,12 @@
-import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
+import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL, APP_CONFIG } from '../config/constants';
 
 class ApiClient {
   private client: AxiosInstance;
+  private onAuthFailed?: () => void;
+  private isRefreshing = false;
+  private refreshPromise: Promise<string | null> | null = null;
 
   constructor() {
     this.client = axios.create({
@@ -18,6 +21,7 @@ class ApiClient {
     this.client.interceptors.request.use(
       async (config) => {
         const token = await AsyncStorage.getItem(APP_CONFIG.TOKEN_KEY);
+        console.log('[API REQ]', config.method?.toUpperCase(), config.url, token ? `token=${token.substring(0, 20)}...` : 'NO TOKEN');
         if (token) {
           config.headers.Authorization = `Bearer ${token}`;
         }
@@ -28,21 +32,109 @@ class ApiClient {
       }
     );
 
-    // Response interceptor for error handling
+    // Response interceptor — auto-refresh on 401
     this.client.interceptors.response.use(
       (response) => response,
       async (error) => {
-        if (error.response?.status === 401) {
-          // Token expired or invalid - clear auth data
+        const originalRequest = error.config;
+        const status = error.response?.status;
+        const detail = error.response?.data?.detail;
+        console.log('[API ERR]', status, originalRequest?.url, detail);
+
+        // If 401 and not already a retry and not a refresh/login call
+        if (
+          status === 401 &&
+          !originalRequest._retry &&
+          !originalRequest.url?.includes('/api/auth/login') &&
+          !originalRequest.url?.includes('/api/auth/refresh')
+        ) {
+          originalRequest._retry = true;
+
+          const newToken = await this.tryRefreshToken();
+          if (newToken) {
+            originalRequest.headers.Authorization = `Bearer ${newToken}`;
+            return this.client(originalRequest);
+          }
+
+          // Refresh failed — force logout
           await AsyncStorage.multiRemove([
             APP_CONFIG.TOKEN_KEY,
             APP_CONFIG.USER_KEY,
             APP_CONFIG.MENU_ACCESS_KEY,
           ]);
+          if (this.onAuthFailed) {
+            this.onAuthFailed();
+          }
         }
+
         return Promise.reject(error);
       }
     );
+  }
+
+  private async tryRefreshToken(): Promise<string | null> {
+    // If already refreshing, wait for that to finish
+    if (this.isRefreshing && this.refreshPromise) {
+      return this.refreshPromise;
+    }
+
+    this.isRefreshing = true;
+    this.refreshPromise = (async () => {
+      try {
+        const oldToken = await AsyncStorage.getItem(APP_CONFIG.TOKEN_KEY);
+        if (!oldToken) return null;
+
+        const response = await axios.post(
+          `${API_BASE_URL}/api/auth/refresh`,
+          {},
+          {
+            headers: { Authorization: `Bearer ${oldToken}` },
+            timeout: 10000,
+          }
+        );
+
+        const newToken = response.data?.access_token;
+        if (newToken) {
+          await AsyncStorage.setItem(APP_CONFIG.TOKEN_KEY, newToken);
+          return newToken;
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        this.isRefreshing = false;
+        this.refreshPromise = null;
+      }
+    })();
+
+    return this.refreshPromise;
+  }
+
+  setOnAuthFailed(callback: () => void) {
+    this.onAuthFailed = callback;
+  }
+
+  /** Silently refresh token on app startup */
+  async refreshTokenIfNeeded(): Promise<void> {
+    const token = await AsyncStorage.getItem(APP_CONFIG.TOKEN_KEY);
+    if (!token) return;
+
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}/api/auth/refresh`,
+        {},
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          timeout: 10000,
+        }
+      );
+      const newToken = response.data?.access_token;
+      if (newToken) {
+        await AsyncStorage.setItem(APP_CONFIG.TOKEN_KEY, newToken);
+      }
+    } catch {
+      // Refresh failed silently — the old token may still be valid
+    }
   }
 
   async get<T>(url: string, config?: AxiosRequestConfig): Promise<T> {

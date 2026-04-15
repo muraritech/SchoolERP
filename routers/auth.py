@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPBearer
 from sqlalchemy.orm import Session
 from typing import List
+from pydantic import BaseModel
 from database import get_db
 from schemas import LoginRequest, TokenResponse, UserCreate, UserResponse, UserUpdate
 from auth import AuthService, require_role, get_current_user
@@ -33,7 +35,38 @@ async def login(
     return TokenResponse(
         access_token=access_token,
         user_id=user.id,
+        role=user.role.name,
+        full_name=user.full_name or ""
+    )
+
+@router.post("/refresh", response_model=TokenResponse, summary="Refresh Token")
+async def refresh_token(
+    credentials=Depends(HTTPBearer(auto_error=False)),
+    db: Session = Depends(get_db)
+):
+    """
+    Refresh an expired or valid JWT token.
+    Accepts tokens that expired within the last 90 days and issues a fresh token.
+    """
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Token required")
+    
+    token_data = AuthService.verify_token_allow_expired(credentials.credentials)
+    
+    user = db.query(User).filter(User.id == token_data["user_id"]).first()
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="User not found or inactive")
+    
+    new_token = AuthService.create_access_token(
+        user_id=user.id,
         role=user.role.name
+    )
+    
+    return TokenResponse(
+        access_token=new_token,
+        user_id=user.id,
+        role=user.role.name,
+        full_name=user.full_name or ""
     )
 
 @router.post("/register", response_model=UserResponse, summary="Register New User")
@@ -149,3 +182,24 @@ async def delete_user(
     db.delete(user)
     db.commit()
     return {"message": f"User '{user.username}' deleted successfully"}
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+@router.post("/change-password", summary="Change Password")
+async def change_password(
+    data: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Change password for the currently logged-in user."""
+    UserAuthService.change_password(
+        user=current_user,
+        current_password=data.current_password,
+        new_password=data.new_password,
+        db=db
+    )
+    return {"message": "Password changed successfully"}

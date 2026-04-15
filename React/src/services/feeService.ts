@@ -8,6 +8,7 @@ export interface FeeStructure {
   fee_type: string;
   amount: number;
   frequency: string;
+  term: number;
   description: string | null;
   is_mandatory: boolean;
   is_active: boolean;
@@ -25,6 +26,7 @@ export interface FeePayment {
   academic_year_id: number;
   academic_year_name: string | null;
   fee_structure_id: number | null;
+  term: number | null;
   fee_type: string | null;
   gross_amount: number | null;
   discount_type: string | null;
@@ -94,17 +96,18 @@ export interface FeeDashboardStats {
 // ==================== SERVICE ====================
 const feeService = {
   // Fee Structures
-  listStructures: async (academicYearId?: number, classNameId?: number): Promise<FeeStructure[]> => {
+  listStructures: async (academicYearId?: number, classNameId?: number, term?: number): Promise<FeeStructure[]> => {
     const params = new URLSearchParams();
     if (academicYearId) params.append('academic_year_id', String(academicYearId));
     if (classNameId) params.append('class_name_id', String(classNameId));
+    if (term) params.append('term', String(term));
     const res = await api.get<FeeStructure[]>(`/fees/structures?${params}`);
     return res.data;
   },
 
   createStructure: async (data: {
     academic_year_id: number; class_name_id: number; fee_type: string;
-    amount: number; frequency?: string; description?: string; is_mandatory?: boolean;
+    amount: number; frequency?: string; term?: number; description?: string; is_mandatory?: boolean;
   }): Promise<FeeStructure> => {
     const res = await api.post<FeeStructure>('/fees/structures', data);
     return res.data;
@@ -143,7 +146,7 @@ const feeService = {
 
   createPayment: async (data: {
     student_id: number; academic_year_id: number; fee_structure_id?: number;
-    amount_paid: number; payment_method?: string; remarks?: string;
+    term?: number; amount_paid: number; payment_method?: string; remarks?: string;
     discount_type?: string; discount_value?: number; tax_percent?: number;
   }): Promise<FeePayment> => {
     const res = await api.post<FeePayment>('/fees/payments', data);

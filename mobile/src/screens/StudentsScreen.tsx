@@ -11,14 +11,32 @@ import {
 } from 'react-native';
 import { useAuth } from '../contexts/AuthContext';
 import apiClient from '../services/apiClient';
-import { API_ENDPOINTS, COLORS } from '../config/constants';
+import { API_ENDPOINTS, COLORS, ROLES } from '../config/constants';
 import { Student } from '../types';
 import OfflineIndicator from '../components/OfflineIndicator';
 import { demoStudents } from '../services/demoData';
 
+interface ChildInfo {
+  id: number;
+  first_name: string;
+  surname: string;
+  admission_number: string;
+  class_name: string | null;
+  section_name: string | null;
+  gender: string | null;
+  date_of_birth: string | null;
+  father_guardian_name: string | null;
+  mother_name: string | null;
+  mobile_number: string | null;
+  photo_thumbnail: string | null;
+  is_active: boolean;
+}
+
 const StudentsScreen = () => {
-  const { isDemoMode } = useAuth();
+  const { isDemoMode, user } = useAuth();
+  const isParent = user?.role === ROLES.PARENT;
   const [students, setStudents] = useState<Student[]>([]);
+  const [children, setChildren] = useState<ChildInfo[]>([]);
   const [filteredStudents, setFilteredStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -33,9 +51,15 @@ const StudentsScreen = () => {
       return;
     }
     try {
-      const data = await apiClient.get<Student[]>(API_ENDPOINTS.STUDENTS);
-      setStudents(data);
-      setFilteredStudents(data);
+      if (isParent) {
+        const data = await apiClient.get<ChildInfo[]>(API_ENDPOINTS.MY_CHILDREN);
+        setChildren(data);
+      } else {
+        const data = await apiClient.get<any>(API_ENDPOINTS.STUDENTS);
+        const list: Student[] = Array.isArray(data) ? data : (data.students || []);
+        setStudents(list);
+        setFilteredStudents(list);
+      }
     } catch (error) {
       console.error('Failed to fetch students:', error);
     } finally {
@@ -54,9 +78,9 @@ const StudentsScreen = () => {
     } else {
       const filtered = students.filter(
         (student) =>
-          student.first_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          student.last_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          student.admission_number.toLowerCase().includes(searchQuery.toLowerCase())
+          student.first_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (student.surname || student.last_name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+          student.admission_number?.toLowerCase().includes(searchQuery.toLowerCase())
       );
       setFilteredStudents(filtered);
     }
@@ -71,18 +95,18 @@ const StudentsScreen = () => {
     <TouchableOpacity style={styles.studentCard}>
       <View style={styles.studentAvatar}>
         <Text style={styles.avatarText}>
-          {item.first_name.charAt(0)}{item.last_name.charAt(0)}
+          {item.first_name?.charAt(0)}{(item.surname || item.last_name || '').charAt(0)}
         </Text>
       </View>
       <View style={styles.studentInfo}>
         <Text style={styles.studentName}>
-          {item.first_name} {item.middle_name || ''} {item.last_name}
+          {item.first_name} {item.surname || item.last_name || ''}
         </Text>
         <Text style={styles.studentDetail}>
           Admission No: {item.admission_number}
         </Text>
         <Text style={styles.studentDetail}>
-          Class: {item.class_section?.class_name?.name} - {item.class_section?.section?.name}
+          Class: {item.class_name || item.class_section?.class_name?.name || ''} - {item.section_name || item.class_section?.section?.name || ''}
         </Text>
         <View style={[styles.statusBadge, item.is_active ? styles.activeBadge : styles.inactiveBadge]}>
           <Text style={styles.statusText}>{item.is_active ? 'Active' : 'Inactive'}</Text>
@@ -91,10 +115,64 @@ const StudentsScreen = () => {
     </TouchableOpacity>
   );
 
+  const renderChild = ({ item }: { item: ChildInfo }) => (
+    <View style={styles.studentCard}>
+      <View style={styles.studentAvatar}>
+        <Text style={styles.avatarText}>
+          {item.first_name.charAt(0)}{(item.surname || '').charAt(0)}
+        </Text>
+      </View>
+      <View style={styles.studentInfo}>
+        <Text style={styles.studentName}>
+          {item.first_name} {item.surname || ''}
+        </Text>
+        <Text style={styles.studentDetail}>
+          Admission No: {item.admission_number}
+        </Text>
+        <Text style={styles.studentDetail}>
+          Class: {item.class_name} {item.section_name ? `- ${item.section_name}` : ''}
+        </Text>
+        {item.gender && (
+          <Text style={styles.studentDetail}>Gender: {item.gender}</Text>
+        )}
+        {item.date_of_birth && (
+          <Text style={styles.studentDetail}>DOB: {new Date(item.date_of_birth).toLocaleDateString()}</Text>
+        )}
+      </View>
+    </View>
+  );
+
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color={COLORS.primary} />
+      </View>
+    );
+  }
+
+  if (isParent) {
+    return (
+      <View style={{ flex: 1 }}>
+        <OfflineIndicator />
+        <View style={styles.container}>
+          <View style={styles.countContainer}>
+            <Text style={styles.countText}>My Children: {children.length}</Text>
+          </View>
+          <FlatList
+            data={children}
+            renderItem={renderChild}
+            keyExtractor={(item) => item.id.toString()}
+            contentContainerStyle={styles.listContainer}
+            refreshControl={
+              <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+            }
+            ListEmptyComponent={
+              <View style={styles.emptyContainer}>
+                <Text style={styles.emptyText}>No children linked</Text>
+              </View>
+            }
+          />
+        </View>
       </View>
     );
   }

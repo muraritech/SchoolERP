@@ -512,9 +512,10 @@ class FeeStructure(Base):
     id = Column(Integer, primary_key=True, index=True)
     academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=False)
     class_name_id = Column(Integer, ForeignKey("class_names.id"), nullable=False)
+    term = Column(Integer, nullable=False, default=1)  # 1, 2, or 3
     fee_type = Column(String(100), nullable=False)  # e.g., "Tuition Fee", "Lab Fee", "Transport Fee"
     amount = Column(Float, nullable=False)
-    frequency = Column(String(30), default="yearly")  # yearly, half_yearly, quarterly, monthly, one_time
+    frequency = Column(String(30), default="term")  # term, yearly, one_time
     description = Column(String(255), nullable=True)
     is_mandatory = Column(Boolean, default=True)
     is_active = Column(Boolean, default=True)
@@ -534,6 +535,7 @@ class FeePayment(Base):
     student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
     academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=False)
     fee_structure_id = Column(Integer, ForeignKey("fee_structures.id"), nullable=True)
+    term = Column(Integer, nullable=True)  # 1, 2, or 3
     amount_paid = Column(Float, nullable=False)
     discount_type = Column(String(10), nullable=True)       # 'amount' or 'percent'
     discount_value = Column(Float, nullable=True, default=0)  # discount amount or %
@@ -855,3 +857,34 @@ class StudentScholasticGrade(Base):
     parameter = relationship("ScholasticParameter")
     academic_year = relationship("AcademicYear")
     class_section = relationship("ClassSection")
+
+
+# ==================== MOBILE PUSH TOKENS ====================
+class MobilePushToken(Base):
+    """Expo push tokens registered by mobile app users."""
+    __tablename__ = "mobile_push_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token = Column(String(255), nullable=False, unique=True)
+    device_name = Column(String(100), nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    user = relationship("User")
+
+
+# ==================== TERM DUE DATES ====================
+class TermDueDate(Base):
+    """Admin-configurable due dates for each term per academic year."""
+    __tablename__ = "term_due_dates"
+
+    id = Column(Integer, primary_key=True, index=True)
+    academic_year_id = Column(Integer, ForeignKey("academic_years.id", ondelete="CASCADE"), nullable=False, index=True)
+    term = Column(Integer, nullable=False)  # 1, 2, or 3
+    due_date = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    academic_year = relationship("AcademicYear")

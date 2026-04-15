@@ -3,6 +3,7 @@ export interface User {
   email: string;
   username: string;
   full_name: string;
+  phone?: string;
   role_id: number;
   role: string;
   is_active: boolean;
@@ -19,22 +20,28 @@ export interface LoginResponse {
   access_token: string;
   user_id: number;
   role: string;
+  full_name?: string;
 }
 
 export interface Student {
   id: number;
   first_name: string;
   middle_name?: string;
-  last_name: string;
+  last_name?: string;
+  surname?: string;
   date_of_birth: string;
   gender: string;
   blood_group?: string;
   admission_number: string;
-  admission_date: string;
-  class_section_id: number;
+  admission_date?: string;
+  class_section_id?: number;
+  class_id?: number;
   parent_id?: number;
   is_active: boolean;
   photo_url?: string;
+  photo_thumbnail?: string;
+  class_name?: string;
+  section_name?: string;
   class_section?: ClassSection;
 }
 
