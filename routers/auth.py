@@ -6,6 +6,7 @@ from schemas import LoginRequest, TokenResponse, UserCreate, UserResponse, UserU
 from auth import AuthService, require_role, get_current_user
 from services.auth_service import UserAuthService
 from models import User, Role
+from config import settings
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -33,7 +34,28 @@ async def login(
     return TokenResponse(
         access_token=access_token,
         user_id=user.id,
-        role=user.role.name
+        role=user.role.name,
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+    )
+
+
+@router.post("/refresh", response_model=TokenResponse, summary="Refresh Token")
+async def refresh_token(
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Issue a new token for an authenticated user.
+    Call this before the current token expires to keep the session alive.
+    """
+    new_token = AuthService.create_access_token(
+        user_id=current_user.id,
+        role=current_user.role.name
+    )
+    return TokenResponse(
+        access_token=new_token,
+        user_id=current_user.id,
+        role=current_user.role.name,
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
     )
 
 @router.post("/register", response_model=UserResponse, summary="Register New User")

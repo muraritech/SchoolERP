@@ -10,6 +10,7 @@ export interface LoginResponse {
   token_type: string;
   user_id: number;
   role: string;
+  expires_in: number;  // seconds until token expiry
 }
 
 export interface RegisterRequest {
@@ -56,6 +57,11 @@ const authService = {
   logout: () => {
     localStorage.removeItem('access_token');
     localStorage.removeItem('user');
+  },
+
+  refreshToken: async (): Promise<LoginResponse> => {
+    const response = await api.post<LoginResponse>('/auth/refresh', {});
+    return response.data;
   },
 
   getCurrentUser: (): User | null => {
