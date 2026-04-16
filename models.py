@@ -691,6 +691,7 @@ class Staff(Base):
     department = relationship("Department", back_populates="staff")
     class_sections = relationship("StaffClassSection", back_populates="staff", cascade="all, delete-orphan")
     subjects = relationship("StaffSubject", back_populates="staff", cascade="all, delete-orphan")
+    class_teacher_of = relationship("ClassTeacherMapping", back_populates="staff", cascade="all, delete-orphan")
 
 
 class StaffClassSection(Base):
@@ -737,6 +738,20 @@ class StaffAttendance(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     staff = relationship("Staff")
+
+
+class ClassTeacherMapping(Base):
+    """Maps a staff member as the class teacher for a specific class-section."""
+    __tablename__ = "class_teacher_mappings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    staff_id = Column(Integer, ForeignKey("staff.id", ondelete="CASCADE"), nullable=False, index=True)
+    class_section_id = Column(Integer, ForeignKey("class_sections.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    staff = relationship("Staff", back_populates="class_teacher_of")
+    class_section = relationship("ClassSection")
 
 
 class StaffSalaryRecord(Base):
