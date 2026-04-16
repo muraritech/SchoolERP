@@ -8,6 +8,7 @@ from schemas import LoginRequest, TokenResponse, UserCreate, UserResponse, UserU
 from auth import AuthService, require_role, get_current_user
 from services.auth_service import UserAuthService
 from models import User, Role
+from config import settings
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -36,30 +37,27 @@ async def login(
         access_token=access_token,
         user_id=user.id,
         role=user.role.name,
-        full_name=user.full_name or ""
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
     )
+
 
 @router.post("/refresh", response_model=TokenResponse, summary="Refresh Token")
 async def refresh_token(
-    credentials=Depends(HTTPBearer(auto_error=False)),
-    db: Session = Depends(get_db)
+    current_user: User = Depends(get_current_user),
 ):
     """
-    Refresh an expired or valid JWT token.
-    Accepts tokens that expired within the last 90 days and issues a fresh token.
+    Issue a new token for an authenticated user.
+    Call this before the current token expires to keep the session alive.
     """
-    if credentials is None:
-        raise HTTPException(status_code=401, detail="Token required")
-    
-    token_data = AuthService.verify_token_allow_expired(credentials.credentials)
-    
-    user = db.query(User).filter(User.id == token_data["user_id"]).first()
-    if user is None or not user.is_active:
-        raise HTTPException(status_code=401, detail="User not found or inactive")
-    
     new_token = AuthService.create_access_token(
-        user_id=user.id,
-        role=user.role.name
+        user_id=current_user.id,
+        role=current_user.role.name
+    )
+    return TokenResponse(
+        access_token=new_token,
+        user_id=current_user.id,
+        role=current_user.role.name,
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
     )
     
     return TokenResponse(

@@ -17,6 +17,7 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     user_id: int
     role: str
+    expires_in: int = 28800  # seconds until token expiry
     full_name: str = ""
 
 class LoginRequest(BaseModel):
