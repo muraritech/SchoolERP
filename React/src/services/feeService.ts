@@ -195,7 +195,7 @@ const feeService = {
   verifyRazorpayPayment: async (data: {
     razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string;
     student_id: number; academic_year_id: number; amount: number;
-    fee_structure_id?: number; remarks?: string;
+    fee_structure_id?: number; term?: number; remarks?: string;
   }) => {
     const res = await api.post('/fees/razorpay/verify-payment', data);
     return res.data;
