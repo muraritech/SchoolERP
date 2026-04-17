@@ -48,6 +48,11 @@ const DailyAttendance: React.FC = () => {
   const [selectedSection, setSelectedSection] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [searchText, setSearchText] = useState<string>('');
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchText), 400);
+    return () => clearTimeout(t);
+  }, [searchText]);
   
   // Available classes from class-sections API
   const [classOptions, setClassOptions] = useState<ClassOption[]>([]);
@@ -57,6 +62,11 @@ const DailyAttendance: React.FC = () => {
   const [showMarkAbsentModal, setShowMarkAbsentModal] = useState(false);
   const [sendSMS, setSendSMS] = useState(false);
   const [markingAbsent, setMarkingAbsent] = useState(false);
+
+  // Inline status editing
+  const [editingStudentId, setEditingStudentId] = useState<number | null>(null);
+  const [editingStatus, setEditingStatus] = useState<string>('');
+  const [updatingStatus, setUpdatingStatus] = useState(false);
 
   // Checkbox selection for notifications
   const [selectedStudentIds, setSelectedStudentIds] = useState<Set<number>>(new Set());
@@ -86,6 +96,11 @@ const DailyAttendance: React.FC = () => {
   const [staffLiveScans, setStaffLiveScans] = useState<any[]>([]);
   const [staffLoading, setStaffLoading] = useState(false);
   const [staffSearchText, setStaffSearchText] = useState('');
+  const [debouncedStaffSearch, setDebouncedStaffSearch] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedStaffSearch(staffSearchText), 400);
+    return () => clearTimeout(t);
+  }, [staffSearchText]);
   const [staffStatusFilter, setStaffStatusFilter] = useState('');
 
   // Staff Manual Attendance Modal
@@ -109,6 +124,11 @@ const DailyAttendance: React.FC = () => {
   const [showStaffMarkAbsentModal, setShowStaffMarkAbsentModal] = useState(false);
   const [markingStaffAbsent, setMarkingStaffAbsent] = useState(false);
 
+  // Summary stats from API (covers all students, not just current page)
+  const [attendanceSummary, setAttendanceSummary] = useState<{
+    present: number; absent: number; late: number; not_marked?: number; percentage: number;
+  } | null>(null);
+
   // Staff Stats
   const staffStats = {
     total: staffRecords.length,
@@ -125,9 +145,10 @@ const DailyAttendance: React.FC = () => {
         class_name: selectedClass || undefined,
         section_name: selectedSection || undefined,
         status_filter: statusFilter || undefined,
-        search: searchText || undefined,
+        search: debouncedSearch || undefined,
       });
       setAttendanceRecords(response.data);
+      if (response.summary) setAttendanceSummary(response.summary);
       setError(null);
     } catch (err) {
       setError('Failed to fetch attendance data');
@@ -135,7 +156,7 @@ const DailyAttendance: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [selectedDate, selectedClass, selectedSection, statusFilter, searchText]);
+  }, [selectedDate, selectedClass, selectedSection, statusFilter, debouncedSearch]);
 
   const fetchClassSections = useCallback(async () => {
     try {
@@ -196,7 +217,7 @@ const DailyAttendance: React.FC = () => {
       const response = await staffAttendanceService.getStaffDailyAttendance({
         attendance_date: selectedDate,
         status_filter: staffStatusFilter || undefined,
-        search: staffSearchText || undefined,
+        search: debouncedStaffSearch || undefined,
       });
       setStaffRecords(response.data);
     } catch (err) {
@@ -204,7 +225,7 @@ const DailyAttendance: React.FC = () => {
     } finally {
       setStaffLoading(false);
     }
-  }, [selectedDate, staffStatusFilter, staffSearchText]);
+  }, [selectedDate, staffStatusFilter, debouncedStaffSearch]);
 
   const fetchStaffLiveScans = useCallback(async () => {
     try {
@@ -258,8 +279,10 @@ const DailyAttendance: React.FC = () => {
     });
   };
 
-  // Only students with at least one unsent notification are eligible
-  const eligibleForNotify = attendanceRecords.filter(r => !r.sms_sent || !r.whatsapp_sent);
+  // Students eligible to receive SMS: either no SMS sent, OR checked-out (checkout SMS may not have been sent yet)
+  const eligibleForNotify = attendanceRecords.filter(r =>
+    !r.sms_sent || !r.whatsapp_sent || (r.check_out_time && r.sms_sent)
+  );
 
   const toggleSelectAll = () => {
     if (selectedStudentIds.size === eligibleForNotify.length && eligibleForNotify.length > 0) {
@@ -477,6 +500,38 @@ const DailyAttendance: React.FC = () => {
     }
   };
 
+  const handleInlineStatusUpdate = async (record: DailyAttendanceRecord, newStatus: string) => {
+    if (newStatus === record.status) {
+      setEditingStudentId(null);
+      return;
+    }
+    try {
+      setUpdatingStatus(true);
+      if (record.attendance_id) {
+        // Update existing record
+        await attendanceService.updateAttendance(record.attendance_id, { status: newStatus });
+      } else {
+        // No log exists (absent by default) — create via manual entry
+        await attendanceService.createManualAttendanceWithNotify({
+          student_id: record.student_id,
+          attendance_date: record.attendance_date,
+          status: newStatus,
+          send_sms: false,
+          send_whatsapp: false,
+          update_existing: true,
+        });
+      }
+      setSuccess(`Status updated to ${newStatus} for ${record.student_name}`);
+      setEditingStudentId(null);
+      fetchAttendance();
+    } catch (err) {
+      setError('Failed to update attendance status');
+      console.error(err);
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
   const getStatusBadge = (status: string) => {
     const styles: Record<string, string> = {
       present: 'bg-green-100 text-green-800',
@@ -496,8 +551,13 @@ const DailyAttendance: React.FC = () => {
     return new Date(timeStr).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
-  // Calculate summary stats
-  const stats = {
+  // Calculate summary stats — use backend summary (covers all students) when available
+  const stats = attendanceSummary ? {
+    total: attendanceSummary.present + attendanceSummary.absent, // present(incl.late) + absent(incl.not_marked) = total students
+    present: attendanceSummary.present,
+    absent: attendanceSummary.absent,
+    late: attendanceSummary.late,
+  } : {
     total: attendanceRecords.length,
     present: attendanceRecords.filter(r => r.status === 'present' || r.status === 'late').length,
     absent: attendanceRecords.filter(r => r.status === 'absent').length,
@@ -828,7 +888,32 @@ const DailyAttendance: React.FC = () => {
                     {formatTime(record.check_out_time)}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap">
-                    {getStatusBadge(record.status)}
+                    {editingStudentId === record.student_id ? (
+                      <select
+                        value={editingStatus}
+                        onChange={(e) => {
+                          setEditingStatus(e.target.value);
+                          handleInlineStatusUpdate(record, e.target.value);
+                        }}
+                        onBlur={() => !updatingStatus && setEditingStudentId(null)}
+                        autoFocus
+                        disabled={updatingStatus}
+                        className="border border-gray-300 rounded px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="present">Present</option>
+                        <option value="absent">Absent</option>
+                        <option value="late">Late</option>
+                        <option value="half_day">Half Day</option>
+                      </select>
+                    ) : (
+                      <span
+                        onClick={() => { setEditingStudentId(record.student_id); setEditingStatus(record.status); }}
+                        className="cursor-pointer hover:opacity-70"
+                        title="Click to change status"
+                      >
+                        {getStatusBadge(record.status)}
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap text-center">
                     {record.sms_sent ? (

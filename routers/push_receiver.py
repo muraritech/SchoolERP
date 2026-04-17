@@ -12,10 +12,11 @@ Protocol overview:
 Configure your ZKTeco device to push to:
     http://<your-server>:8000/iclock/cdata
 """
+import asyncio
 import logging
 from datetime import datetime
 from typing import Optional
-from fastapi import APIRouter, Request, Query
+from fastapi import APIRouter, Request, Query, Response
 from services.device_listener import device_listener_manager, process_rfid_scan, diagnostic_logger
 from database import SessionLocal
 from models import AttendanceDevice, Student, Staff
@@ -60,7 +61,7 @@ def _resolve_device(serial_number: str) -> Optional[int]:
     return None
 
 
-@router.get("/iclock/cdata")
+@router.get("/iclock/cdata", response_class=Response)
 async def iclock_cdata_get(
     SN: str = Query(default="", alias="SN"),
     options: str = Query(default="", alias="options"),
@@ -72,18 +73,18 @@ async def iclock_cdata_get(
     Device sends this on boot to register with the server.
     """
     if not SN:
-        return "UNKNOWN Device"
+        return Response(content="UNKNOWN Device", media_type="text/plain")
 
     device_id = _resolve_device(SN)
     if device_id is None:
         logger.warning(f"[Push] Unknown device SN={SN} (not in our DB)")
         # Still accept it -- log for diagnostics
-        return "OK"
+        return Response(content="OK", media_type="text/plain")
 
     logger.info(f"[Push] Device handshake: SN={SN}, device_id={device_id}, pushver={pushver}")
 
     # Return server configuration for the device
-    # The device expects key=value pairs separated by \n
+    # The device expects key=value pairs separated by \r\n
     config_lines = [
         "GET OPTION FROM: " + SN,
         "ATTLOGStamp=0",
@@ -94,13 +95,15 @@ async def iclock_cdata_get(
         "TransTimes=00:00;23:59",
         "TransInterval=1",
         "TransFlag=TransData AttLog\tOpLog",
+        "Realtime=1",
+        "TimeZone=5.5",
         "ServerVer=2.4.1",
         "PushProtVer=2.4.1",
     ]
-    return "\n".join(config_lines)
+    return Response(content="\r\n".join(config_lines), media_type="text/plain")
 
 
-@router.post("/iclock/cdata")
+@router.post("/iclock/cdata", response_class=Response)
 async def iclock_cdata_post(
     request: Request,
     SN: str = Query(default="", alias="SN"),
@@ -125,6 +128,7 @@ async def iclock_cdata_post(
 
     if table.upper() == "ATTLOG" and body_text:
         processed = 0
+        seen = set()  # deduplicate within a single push
         for line in body_text.splitlines():
             line = line.strip()
             if not line:
@@ -151,6 +155,13 @@ async def iclock_cdata_post(
                         f"[Push] Could not parse timestamp '{timestamp_str}', "
                         f"using current time"
                     )
+
+                # Deduplicate: skip if we already processed this card+time
+                dedup_key = (card_no, timestamp_str)
+                if dedup_key in seen:
+                    logger.debug(f"[Push] Skipping duplicate: {card_no} {timestamp_str}")
+                    continue
+                seen.add(dedup_key)
 
                 # If device is in diagnostic mode, log only — no attendance
                 if diagnostic_logger.is_active(device_id):
@@ -179,6 +190,22 @@ async def iclock_cdata_post(
                 else:
                     result = process_rfid_scan(card_no, device_id, scan_time)
                     logger.info(f"[Push] Processed: card={card_no}, result={result}")
+
+                    # Auto-send SMS/WhatsApp notification on successful checkin/checkout
+                    if result.get("status") in ("checkin", "checkout"):
+                        try:
+                            from routers.attendance import send_attendance_notification_bg
+                            event_type = "check_in" if result["status"] == "checkin" else "check_out"
+                            await send_attendance_notification_bg(
+                                student_id=result["student_id"],
+                                attendance_log_id=result["log_id"],
+                                event_type=event_type,
+                                check_in_time=scan_time if event_type == "check_in" else None,
+                                check_out_time=scan_time if event_type == "check_out" else None,
+                            )
+                            logger.info(f"[Push] Notification sent for {result['student_name']} ({event_type})")
+                        except Exception as e:
+                            logger.error(f"[Push] Failed to send notification: {e}")
                 processed += 1
             else:
                 logger.warning(f"[Push] Unparseable ATTLOG line: {line}")
@@ -189,10 +216,10 @@ async def iclock_cdata_post(
     else:
         logger.info(f"[Push] Unknown table '{table}' from SN={SN}: {body_text[:200]}")
 
-    return "OK"
+    return Response(content="OK", media_type="text/plain")
 
 
-@router.get("/iclock/getrequest")
+@router.get("/iclock/getrequest", response_class=Response)
 async def iclock_getrequest(
     SN: str = Query(default="", alias="SN"),
 ):
@@ -201,7 +228,7 @@ async def iclock_getrequest(
     Returning empty or 'OK' means no commands.
     """
     if not SN:
-        return "UNKNOWN Device"
+        return Response(content="UNKNOWN Device", media_type="text/plain")
 
     device_id = _resolve_device(SN)
     if device_id is not None:
@@ -223,12 +250,12 @@ async def iclock_getrequest(
             db.close()
 
     # Return OK (no pending commands)
-    return "OK"
+    return Response(content="OK", media_type="text/plain")
 
 
-@router.get("/iclock/devicecmd")
+@router.get("/iclock/devicecmd", response_class=Response)
 async def iclock_devicecmd(
     SN: str = Query(default="", alias="SN"),
 ):
     """Device command endpoint -- returns OK for now."""
-    return "OK"
+    return Response(content="OK", media_type="text/plain")

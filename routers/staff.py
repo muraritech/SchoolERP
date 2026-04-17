@@ -2,15 +2,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from database import get_db
-from models import Staff, Department, User, StaffClassSection, StaffSubject, ClassSection, Subject
+from models import Staff, Department, User, StaffClassSection, StaffSubject, ClassSection, Subject, ClassTeacherMapping
 from schemas import StaffCreate, StaffResponse, StaffUpdate
 from auth import get_current_user, require_role
 
 router = APIRouter(prefix="/api/staff", tags=["Staff"])
 
 
-def _sync_mappings(db: Session, staff_id: int, class_section_ids: Optional[List[int]], subject_ids: Optional[List[int]]):
-    """Replace staff class-section and subject mappings."""
+def _sync_mappings(db: Session, staff_id: int, class_section_ids: Optional[List[int]], subject_ids: Optional[List[int]], class_teacher_of_ids: Optional[List[int]] = None):
+    """Replace staff class-section, subject, and class-teacher mappings."""
     if class_section_ids is not None:
         db.query(StaffClassSection).filter(StaffClassSection.staff_id == staff_id).delete()
         for cs_id in set(class_section_ids):
@@ -21,6 +21,14 @@ def _sync_mappings(db: Session, staff_id: int, class_section_ids: Optional[List[
         for sub_id in set(subject_ids):
             if db.query(Subject).filter(Subject.id == sub_id).first():
                 db.add(StaffSubject(staff_id=staff_id, subject_id=sub_id))
+    if class_teacher_of_ids is not None:
+        # Remove existing class-teacher mappings for this staff
+        db.query(ClassTeacherMapping).filter(ClassTeacherMapping.staff_id == staff_id).delete()
+        for cs_id in set(class_teacher_of_ids):
+            if db.query(ClassSection).filter(ClassSection.id == cs_id).first():
+                # Remove any existing mapping for this class_section (only one teacher per section)
+                db.query(ClassTeacherMapping).filter(ClassTeacherMapping.class_section_id == cs_id).delete()
+                db.add(ClassTeacherMapping(staff_id=staff_id, class_section_id=cs_id))
 
 
 def _staff_to_response(s: Staff) -> dict:
@@ -72,6 +80,7 @@ def _staff_to_response(s: Staff) -> dict:
         "subjects": sub_list,
         "class_section_ids": cs_ids,
         "subject_ids": sub_ids,
+        "class_teacher_of_ids": [ct.class_section_id for ct in (s.class_teacher_of or [])],
         "created_at": s.created_at,
         "updated_at": s.updated_at,
     }
@@ -102,12 +111,12 @@ async def create_staff(
         if existing:
             raise HTTPException(status_code=400, detail="Employee ID already exists")
 
-    staff_data = data.model_dump(exclude={"class_section_ids", "subject_ids"})
+    staff_data = data.model_dump(exclude={"class_section_ids", "subject_ids", "class_teacher_of_ids"})
     staff = Staff(**staff_data)
     db.add(staff)
     db.flush()  # get staff.id
 
-    _sync_mappings(db, staff.id, data.class_section_ids, data.subject_ids)
+    _sync_mappings(db, staff.id, data.class_section_ids, data.subject_ids, data.class_teacher_of_ids)
     db.commit()
     db.refresh(staff)
     return _staff_to_response(staff)
@@ -193,11 +202,12 @@ async def update_staff(
     # Extract mapping fields before setattr loop
     cs_ids = update_data.pop("class_section_ids", None)
     sub_ids = update_data.pop("subject_ids", None)
+    ct_ids = update_data.pop("class_teacher_of_ids", None)
 
     for key, val in update_data.items():
         setattr(staff, key, val)
 
-    _sync_mappings(db, staff_id, cs_ids, sub_ids)
+    _sync_mappings(db, staff_id, cs_ids, sub_ids, ct_ids)
     db.commit()
     db.refresh(staff)
     return _staff_to_response(staff)
@@ -228,4 +238,28 @@ async def permanent_delete_staff(
         raise HTTPException(status_code=404, detail="Staff member not found")
     db.delete(staff)
     db.commit()
+
+
+@router.get("/class-teachers/all", summary="List all class-teacher mappings")
+async def list_class_teachers(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Returns a mapping of class_section_id -> teacher info for all class-teacher assignments."""
+    from models import ClassTeacherMapping
+    mappings = db.query(ClassTeacherMapping).all()
+    result = []
+    for m in mappings:
+        cs = m.class_section
+        s = m.staff
+        if cs and s:
+            result.append({
+                "class_section_id": cs.id,
+                "class_name": cs.class_name.name if cs.class_name else "",
+                "section_name": cs.section.name if cs.section else "",
+                "staff_id": s.id,
+                "teacher_name": f"{s.first_name} {s.last_name or ''}".strip(),
+                "designation": s.designation,
+            })
+    return result
     return None

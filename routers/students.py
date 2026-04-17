@@ -84,6 +84,37 @@ def build_student_response(student: Student, include_photo: bool = False) -> dic
     return response
 
 
+@router.get("/my-children", summary="Get Parent's Children")
+async def get_my_children(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get students linked to the current parent user."""
+    students = db.query(Student).options(joinedload(Student.class_info)).filter(
+        Student.is_active == True,
+        (Student.user_id == current_user.id) | (Student.mobile_number == current_user.phone)
+    ).all()
+
+    return [
+        {
+            "id": s.id,
+            "first_name": s.first_name,
+            "surname": s.surname or "",
+            "admission_number": s.admission_number,
+            "class_name": s.class_info.class_name if s.class_info else None,
+            "section_name": s.class_info.section_name if s.class_info else None,
+            "gender": s.gender,
+            "date_of_birth": s.date_of_birth.isoformat() if s.date_of_birth else None,
+            "father_guardian_name": s.father_guardian_name,
+            "mother_name": s.mother_name,
+            "mobile_number": s.mobile_number,
+            "photo_thumbnail": s.photo_thumbnail,
+            "is_active": s.is_active,
+        }
+        for s in students
+    ]
+
+
 @router.get("/", response_model=StudentListResponse, summary="List Students with Filters")
 async def list_students(
     # Pagination

@@ -113,7 +113,7 @@ const PerformanceReport: React.FC = () => {
                 <p className="text-sm text-gray-600">MENTORED FOR LIFE</p>
               </div>
             </div>
-            <h2 className="text-lg font-semibold text-gray-700 mt-2">STUDENT PERFORMANCE REPORT</h2>
+            <h2 className="text-lg font-semibold text-gray-700 mt-2">STUDENTS PERFORMANCE REPORT</h2>
           </div>
 
           {/* Student Details */}
@@ -316,7 +316,7 @@ const PerformanceReport: React.FC = () => {
   return (
     <div className="p-6">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">Performance Reports</h1>
+        <h1 className="text-2xl font-bold text-gray-900">Students Performance Report</h1>
         <p className="text-gray-600 mt-1">Generate comprehensive performance reports for students</p>
       </div>
 

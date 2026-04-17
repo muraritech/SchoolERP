@@ -21,6 +21,7 @@ export interface SubjectMark {
   subject_name: string;
   marks_obtained: number | null;
   max_marks: number;
+  min_marks: number;
   grade: string;
   grade_point: number;
   teacher_remarks: string;

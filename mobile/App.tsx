@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { View, Text, ActivityIndicator, LogBox } from 'react-native';
-import { AuthProvider } from './src/contexts/AuthContext';
+import { AuthProvider, useAuth } from './src/contexts/AuthContext';
 import AppNavigator from './src/navigation/AppNavigator';
 import ErrorBoundary from './src/components/ErrorBoundary';
 import { initDatabase } from './src/database/database';
 import { initNetworkListener } from './src/services/offlineService';
+import { usePushNotifications } from './src/utils/usePushNotifications';
 
 // Suppress non-critical warnings in release
 LogBox.ignoreLogs(['Warning:']);
@@ -52,9 +53,15 @@ function AppContent() {
   return (
     <AuthProvider>
       <StatusBar style="light" />
-      <AppNavigator />
+      <PushNotificationWrapper />
     </AuthProvider>
   );
+}
+
+function PushNotificationWrapper() {
+  const { isAuthenticated } = useAuth();
+  usePushNotifications(isAuthenticated);
+  return <AppNavigator />;
 }
 
 export default function App() {

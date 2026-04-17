@@ -7,7 +7,7 @@ from datetime import datetime, date
 from database import get_db
 from models import (
     FeeStructure, FeePayment, PaymentGatewayConfig,
-    Student, Class, AcademicYear, ClassName, User
+    Student, Class, AcademicYear, ClassName, User, TermDueDate
 )
 from schemas import (
     FeeStructureCreate, FeeStructureUpdate, FeeStructureResponse,
@@ -34,11 +34,12 @@ router = APIRouter(prefix="/api/fees", tags=["Fee Management"])
 async def list_fee_structures(
     academic_year_id: Optional[int] = None,
     class_name_id: Optional[int] = None,
+    term: Optional[int] = None,
     active_only: bool = True,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """List all fee structures, optionally filtered by academic year and class."""
+    """List all fee structures, optionally filtered by academic year, class, and term."""
     query = db.query(FeeStructure)
     if active_only:
         query = query.filter(FeeStructure.is_active == True)
@@ -46,8 +47,10 @@ async def list_fee_structures(
         query = query.filter(FeeStructure.academic_year_id == academic_year_id)
     if class_name_id:
         query = query.filter(FeeStructure.class_name_id == class_name_id)
+    if term:
+        query = query.filter(FeeStructure.term == term)
 
-    structures = query.order_by(FeeStructure.class_name_id, FeeStructure.fee_type).all()
+    structures = query.order_by(FeeStructure.class_name_id, FeeStructure.term, FeeStructure.fee_type).all()
 
     result = []
     for s in structures:
@@ -57,6 +60,7 @@ async def list_fee_structures(
             id=s.id,
             academic_year_id=s.academic_year_id,
             class_name_id=s.class_name_id,
+            term=s.term,
             fee_type=s.fee_type,
             amount=s.amount,
             frequency=s.frequency,
@@ -81,6 +85,7 @@ async def create_fee_structure(
     structure = FeeStructure(
         academic_year_id=data.academic_year_id,
         class_name_id=data.class_name_id,
+        term=data.term,
         fee_type=data.fee_type,
         amount=data.amount,
         frequency=data.frequency,
@@ -97,6 +102,7 @@ async def create_fee_structure(
         id=structure.id,
         academic_year_id=structure.academic_year_id,
         class_name_id=structure.class_name_id,
+        term=structure.term,
         fee_type=structure.fee_type,
         amount=structure.amount,
         frequency=structure.frequency,
@@ -122,9 +128,10 @@ async def bulk_create_fee_structures(
         structure = FeeStructure(
             academic_year_id=data.academic_year_id,
             class_name_id=data.class_name_id,
+            term=item.get("term", 1),
             fee_type=item.get("fee_type", ""),
             amount=item.get("amount", 0),
-            frequency=item.get("frequency", "yearly"),
+            frequency=item.get("frequency", "term"),
             description=item.get("description"),
             is_mandatory=item.get("is_mandatory", True),
         )
@@ -159,6 +166,7 @@ async def update_fee_structure(
         id=structure.id,
         academic_year_id=structure.academic_year_id,
         class_name_id=structure.class_name_id,
+        term=structure.term,
         fee_type=structure.fee_type,
         amount=structure.amount,
         frequency=structure.frequency,
@@ -241,6 +249,7 @@ async def create_fee_payment(
         student_id=data.student_id,
         academic_year_id=data.academic_year_id,
         fee_structure_id=data.fee_structure_id,
+        term=data.term,
         gross_amount=gross,
         discount_type=discount_type,
         discount_value=discount_value,
@@ -254,13 +263,139 @@ async def create_fee_payment(
         receipt_number=receipt,
         status="completed",
         remarks=data.remarks,
-        created_by=current_user.id,
+        created_by_user_id=current_user.id,
     )
     db.add(payment)
     db.commit()
     db.refresh(payment)
 
     return _payment_to_response(payment, db)
+
+
+@router.get("/my-children", summary="Fee Summary for Parent's Children")
+async def get_my_children_fees(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get fee summary for parent's children with term-wise breakdown."""
+    students = db.query(Student).filter(
+        Student.is_active == True,
+        (Student.user_id == current_user.id) | (Student.mobile_number == current_user.phone)
+    ).all()
+
+    if not students:
+        return {"students": [], "total_paid": 0, "total_pending": 0}
+
+    current_ay = db.query(AcademicYear).filter(AcademicYear.is_current == True).first()
+    result = []
+    grand_paid = 0
+    grand_pending = 0
+
+    for student in students:
+        terms_data = []
+        student_total = 0
+        student_paid = 0
+
+        if current_ay and student.class_info:
+            class_name_obj = db.query(ClassName).filter(
+                ClassName.name.ilike(f"%{student.class_info.class_name}%")
+            ).first()
+
+            for term_num in range(1, 4):
+                term_fee = 0
+                term_paid = 0
+                fee_items = []
+
+                if class_name_obj:
+                    structures = db.query(FeeStructure).filter(
+                        FeeStructure.academic_year_id == current_ay.id,
+                        FeeStructure.class_name_id == class_name_obj.id,
+                        FeeStructure.term == term_num,
+                        FeeStructure.is_active == True
+                    ).all()
+
+                    for fs in structures:
+                        paid_for = db.query(
+                            func.coalesce(func.sum(FeePayment.amount_paid), 0)
+                        ).filter(
+                            FeePayment.student_id == student.id,
+                            FeePayment.academic_year_id == current_ay.id,
+                            FeePayment.fee_structure_id == fs.id,
+                            FeePayment.status == "completed"
+                        ).scalar() or 0
+
+                        fee_items.append({
+                            "fee_type": fs.fee_type,
+                            "amount": fs.amount,
+                            "paid": float(paid_for),
+                            "due": max(0, fs.amount - float(paid_for)),
+                        })
+                        term_fee += fs.amount
+                        term_paid += float(paid_for)
+
+                # Also count payments with term=term_num but no fee_structure_id
+                extra_paid = db.query(
+                    func.coalesce(func.sum(FeePayment.amount_paid), 0)
+                ).filter(
+                    FeePayment.student_id == student.id,
+                    FeePayment.academic_year_id == current_ay.id,
+                    FeePayment.term == term_num,
+                    FeePayment.fee_structure_id == None,
+                    FeePayment.status == "completed"
+                ).scalar() or 0
+                term_paid += float(extra_paid)
+
+                terms_data.append({
+                    "term": term_num,
+                    "total": term_fee,
+                    "paid": term_paid,
+                    "pending": max(0, term_fee - term_paid),
+                    "items": fee_items,
+                })
+                student_total += term_fee
+                student_paid += term_paid
+
+        pending = max(0, student_total - student_paid)
+        grand_paid += student_paid
+        grand_pending += pending
+
+        # Recent payments
+        recent_payments = []
+        if current_ay:
+            recent = db.query(FeePayment).filter(
+                FeePayment.student_id == student.id,
+                FeePayment.academic_year_id == current_ay.id,
+                FeePayment.status == "completed"
+            ).order_by(desc(FeePayment.payment_date)).limit(10).all()
+            recent_payments = [
+                {
+                    "id": p.id,
+                    "amount": float(p.amount_paid),
+                    "term": p.term,
+                    "date": p.payment_date.isoformat() if p.payment_date else None,
+                    "mode": p.payment_method or "cash",
+                    "receipt_number": p.receipt_number,
+                }
+                for p in recent
+            ]
+
+        result.append({
+            "student_id": student.id,
+            "student_name": f"{student.first_name} {student.surname or ''}".strip(),
+            "admission_number": student.admission_number,
+            "class_name": student.class_info.class_name if student.class_info else None,
+            "fees_total": student_total,
+            "fees_paid": student_paid,
+            "fees_pending": pending,
+            "terms": terms_data,
+            "payments": recent_payments,
+        })
+
+    return {
+        "students": result,
+        "total_paid": grand_paid,
+        "total_pending": grand_pending,
+    }
 
 
 @router.get("/payments", response_model=List[FeePaymentResponse], summary="List Fee Payments")
@@ -539,7 +674,7 @@ async def verify_razorpay_payment(
         receipt_number=receipt,
         status="completed",
         remarks=data.remarks,
-        created_by=current_user.id,
+        created_by_user_id=current_user.id,
     )
     db.add(payment)
     db.commit()
@@ -626,6 +761,102 @@ async def get_fee_dashboard_stats(
     }
 
 
+# ==================== TERM DUE DATES ====================
+
+@router.get("/term-due-dates", summary="Get Term Due Dates")
+async def get_term_due_dates(
+    academic_year_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Get term due dates for the given (or current) academic year."""
+    if not academic_year_id:
+        ay = db.query(AcademicYear).filter(AcademicYear.is_current == True).first()
+        if ay:
+            academic_year_id = ay.id
+
+    if not academic_year_id:
+        return []
+
+    dues = db.query(TermDueDate).filter(
+        TermDueDate.academic_year_id == academic_year_id
+    ).order_by(TermDueDate.term).all()
+
+    ay_name = db.query(AcademicYear.name).filter(AcademicYear.id == academic_year_id).scalar()
+    return [
+        {
+            "id": d.id,
+            "academic_year_id": d.academic_year_id,
+            "academic_year_name": ay_name,
+            "term": d.term,
+            "due_date": d.due_date.isoformat() if d.due_date else None,
+        }
+        for d in dues
+    ]
+
+
+@router.post("/term-due-dates", summary="Set Term Due Dates (Admin)")
+async def set_term_due_dates(
+    data: dict,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Set/update term due dates for an academic year.
+    Body: { academic_year_id: int, terms: [{ term: 1, due_date: "2026-06-15" }, ...] }
+    """
+    if current_user.role_id not in (1, 2):  # super_admin or admin
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    ay_id = data.get("academic_year_id")
+    terms = data.get("terms", [])
+
+    if not ay_id or not terms:
+        raise HTTPException(status_code=400, detail="academic_year_id and terms are required")
+
+    ay = db.query(AcademicYear).filter(AcademicYear.id == ay_id).first()
+    if not ay:
+        raise HTTPException(status_code=404, detail="Academic year not found")
+
+    results = []
+    for t in terms:
+        term_num = t.get("term")
+        due_date_str = t.get("due_date")
+        if term_num not in (1, 2, 3) or not due_date_str:
+            continue
+
+        due_dt = datetime.strptime(due_date_str, "%Y-%m-%d")
+
+        existing = db.query(TermDueDate).filter(
+            TermDueDate.academic_year_id == ay_id,
+            TermDueDate.term == term_num,
+        ).first()
+
+        if existing:
+            existing.due_date = due_dt
+            existing.updated_at = datetime.utcnow()
+            db.flush()
+            results.append(existing)
+        else:
+            new_due = TermDueDate(
+                academic_year_id=ay_id,
+                term=term_num,
+                due_date=due_dt,
+            )
+            db.add(new_due)
+            db.flush()
+            results.append(new_due)
+
+    db.commit()
+    return {
+        "message": f"Term due dates saved for {ay.name}",
+        "dates": [
+            {"term": r.term, "due_date": r.due_date.isoformat()}
+            for r in results
+        ]
+    }
+
+
 # ==================== HELPERS ====================
 
 def _payment_to_response(payment: FeePayment, db: Session) -> FeePaymentResponse:
@@ -644,6 +875,7 @@ def _payment_to_response(payment: FeePayment, db: Session) -> FeePaymentResponse
         academic_year_id=payment.academic_year_id,
         academic_year_name=ay,
         fee_structure_id=payment.fee_structure_id,
+        term=payment.term,
         fee_type=fee_type,
         gross_amount=payment.gross_amount,
         discount_type=payment.discount_type,

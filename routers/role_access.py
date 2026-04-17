@@ -53,6 +53,7 @@ ALL_MENU_PATHS = [
     {"path": "/fees/structure", "label": "Fee Structure", "parent": "Fee Management"},
     {"path": "/fees/payment", "label": "Fee Payment", "parent": "Fee Management"},
     {"path": "/fees/summary", "label": "Fee Summary", "parent": "Fee Management"},
+    {"path": "/fees/settings", "label": "Fee Settings", "parent": "Fee Management"},
     {"path": "/staff/departments", "label": "Departments", "parent": "Staff"},
     {"path": "/staff/list", "label": "Staff List", "parent": "Staff"},
     {"path": "/staff/salary", "label": "Salary", "parent": "Staff"},
@@ -65,6 +66,7 @@ ALL_MENU_PATHS = [
     {"path": "/settings/school", "label": "School Settings", "parent": "Settings"},
     {"path": "/settings/users", "label": "User Management", "parent": "Settings"},
     {"path": "/reports/annual", "label": "Annual Report", "parent": "Reports"},
+    {"path": "/reports/assessment", "label": "Exam-wise Analysis", "parent": "Reports"},
 ]
 
 
