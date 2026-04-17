@@ -360,6 +360,101 @@ async def create_manual_attendance_entry(
     return response
 
 
+@router.get("/my-children", response_model=dict)
+async def get_my_children_attendance(
+    attendance_date: date = Query(default=None, description="Date (defaults to today)"),
+    month: int = Query(default=None, ge=1, le=12, description="Month (1-12)"),
+    year: int = Query(default=None, ge=2000, le=2100, description="Year"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get attendance for parent's children. Supports single date or month/year view."""
+    students = db.query(Student).filter(
+        Student.is_active == True,
+        (Student.user_id == current_user.id) | (Student.mobile_number == current_user.phone)
+    ).all()
+
+    student_ids = [s.id for s in students]
+    if not student_ids:
+        return {"date": date.today().isoformat(), "students": []}
+
+    # Month-wise view
+    if month and year:
+        import calendar
+        days_in_month = calendar.monthrange(year, month)[1]
+        start_date = date(year, month, 1)
+        end_date = date(year, month, days_in_month)
+
+        logs = db.query(AttendanceLog).filter(
+            AttendanceLog.student_id.in_(student_ids),
+            AttendanceLog.attendance_date >= start_date,
+            AttendanceLog.attendance_date <= end_date
+        ).all()
+
+        # Build log_map: {student_id: {date_str: log}}
+        log_map = {}
+        for log in logs:
+            if log.student_id not in log_map:
+                log_map[log.student_id] = {}
+            log_map[log.student_id][log.attendance_date.isoformat()] = log
+
+        result = []
+        for s in students:
+            student_logs = log_map.get(s.id, {})
+            present = sum(1 for l in student_logs.values() if l.status == "present")
+            absent = sum(1 for l in student_logs.values() if l.status == "absent")
+            late = sum(1 for l in student_logs.values() if l.status == "late")
+
+            days = []
+            for day_num in range(1, days_in_month + 1):
+                d = date(year, month, day_num)
+                day_str = d.isoformat()
+                log = student_logs.get(day_str)
+                days.append({
+                    "date": day_str,
+                    "day": day_num,
+                    "weekday": d.strftime("%a"),
+                    "status": log.status if log else "not_marked",
+                    "scan_time": log.scan_time.isoformat() if log and log.scan_time else None,
+                })
+
+            result.append({
+                "student_id": s.id,
+                "student_name": f"{s.first_name} {s.surname or ''}".strip(),
+                "admission_number": s.admission_number,
+                "class_name": s.class_info.class_name if s.class_info else None,
+                "summary": {"present": present, "absent": absent, "late": late, "total_days": days_in_month},
+                "days": days,
+            })
+
+        return {"month": month, "year": year, "students": result}
+
+    # Single-date view (original behavior)
+    if not attendance_date:
+        attendance_date = date.today()
+
+    logs = db.query(AttendanceLog).filter(
+        AttendanceLog.student_id.in_(student_ids),
+        AttendanceLog.attendance_date == attendance_date
+    ).all()
+
+    log_map = {log.student_id: log for log in logs}
+
+    result = []
+    for s in students:
+        log = log_map.get(s.id)
+        result.append({
+            "student_id": s.id,
+            "student_name": f"{s.first_name} {s.surname or ''}".strip(),
+            "admission_number": s.admission_number,
+            "class_name": s.class_info.class_name if s.class_info else None,
+            "status": log.status if log else "not_marked",
+            "scan_time": log.scan_time.isoformat() if log and log.scan_time else None,
+        })
+
+    return {"date": attendance_date.isoformat(), "students": result}
+
+
 @router.get("/daily", response_model=dict)
 async def get_daily_attendance(
     attendance_date: date = Query(default=None, description="Date for attendance (defaults to today)"),

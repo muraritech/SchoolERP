@@ -56,12 +56,16 @@ class AuthService {
     // Store token
     await AsyncStorage.setItem(APP_CONFIG.TOKEN_KEY, response.access_token);
 
+    // For parent users logging in with mobile number, store phone
+    const isPhone = /^\d{10,}$/.test(email);
+
     // Create and store user data
     const userData: User = {
       id: response.user_id,
       email,
       username: email.split('@')[0],
-      full_name: '',
+      full_name: response.full_name || email,
+      phone: isPhone ? email : undefined,
       role_id: this.getRoleId(response.role),
       role: response.role,
       is_active: true,

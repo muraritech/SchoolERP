@@ -16,20 +16,20 @@ import { useAuth } from '../contexts/AuthContext';
 import { COLORS, OFFLINE_DEMO_CREDENTIALS } from '../config/constants';
 
 const LoginScreen = () => {
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
 
   const handleLogin = async () => {
-    if (!email || !password) {
-      Alert.alert('Error', 'Please enter email and password');
+    if (!identifier || !password) {
+      Alert.alert('Error', 'Please enter your email or mobile number and password');
       return;
     }
 
     setLoading(true);
     try {
-      await login(email, password);
+      await login(identifier, password);
       // Navigation will be handled by the navigation setup
     } catch (error: any) {
       Alert.alert('Login Failed', error.message || 'Invalid credentials');
@@ -46,7 +46,7 @@ const LoginScreen = () => {
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.logoContainer}>
           <View style={styles.logoPlaceholder}>
-            <Text style={styles.logoText}>School ERP</Text>
+            <Text style={styles.logoText}>KRISHNAVENI{"\n"}TALENT HIGH SCHOOL</Text>
           </View>
           <Text style={styles.welcomeText}>Welcome Back</Text>
           <Text style={styles.subtitleText}>Sign in to continue</Text>
@@ -54,16 +54,16 @@ const LoginScreen = () => {
 
         <View style={styles.formContainer}>
           <View style={styles.inputContainer}>
-            <Text style={styles.label}>Email</Text>
+            <Text style={styles.label}>Email or Mobile Number</Text>
             <TextInput
               style={styles.input}
-              placeholder="Enter your email"
+              placeholder="Enter email or mobile number"
               placeholderTextColor="#9ca3af"
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
+              value={identifier}
+              onChangeText={setIdentifier}
+              keyboardType="default"
               autoCapitalize="none"
-              autoComplete="email"
+              autoComplete="username"
             />
           </View>
 
@@ -95,10 +95,7 @@ const LoginScreen = () => {
 
           <View style={styles.infoContainer}>
             <Text style={styles.infoText}>
-              Use your school credentials to login
-            </Text>
-            <Text style={styles.infoText}>
-              Demo: {OFFLINE_DEMO_CREDENTIALS.EMAIL} / {OFFLINE_DEMO_CREDENTIALS.PASSWORD}
+              Use your registered email or mobile number to login
             </Text>
           </View>
         </View>
@@ -122,16 +119,16 @@ const styles = StyleSheet.create({
     marginBottom: 48,
   },
   logoPlaceholder: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
+    width: 140,
+    height: 140,
+    borderRadius: 70,
     backgroundColor: COLORS.primary,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 24,
   },
   logoText: {
-    fontSize: 20,
+    fontSize: 13,
     fontWeight: 'bold',
     color: '#ffffff',
     textAlign: 'center',

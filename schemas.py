@@ -17,10 +17,12 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     user_id: int
     role: str
+    expires_in: int = 28800  # seconds until token expiry
+    full_name: str = ""
 
 class LoginRequest(BaseModel):
     """Login request schema."""
-    email: str
+    email: str  # Can be email or mobile number
     password: str
 
 # ==================== ROLE SCHEMAS ====================
@@ -1137,9 +1139,10 @@ class FeeStructureBase(BaseModel):
     """Base fee structure schema."""
     academic_year_id: int
     class_name_id: int
+    term: int = 1  # 1, 2, or 3
     fee_type: str
     amount: float
-    frequency: str = "yearly"
+    frequency: str = "term"
     description: Optional[str] = None
     is_mandatory: bool = True
 
@@ -1151,6 +1154,7 @@ class FeeStructureCreate(FeeStructureBase):
 
 class FeeStructureUpdate(BaseModel):
     """Fee structure update schema."""
+    term: Optional[int] = None
     fee_type: Optional[str] = None
     amount: Optional[float] = None
     frequency: Optional[str] = None
@@ -1162,6 +1166,7 @@ class FeeStructureUpdate(BaseModel):
 class FeeStructureResponse(FeeStructureBase):
     """Fee structure response schema."""
     id: int
+    term: int = 1
     is_active: bool
     academic_year_name: Optional[str] = None
     class_name: Optional[str] = None
@@ -1185,6 +1190,7 @@ class FeePaymentCreate(BaseModel):
     student_id: int
     academic_year_id: int
     fee_structure_id: Optional[int] = None
+    term: Optional[int] = None  # 1, 2, or 3
     amount_paid: float
     discount_type: Optional[str] = None       # 'amount' or 'percent'
     discount_value: Optional[float] = 0       # discount amount or percentage value
@@ -1204,6 +1210,7 @@ class FeePaymentResponse(BaseModel):
     academic_year_id: int
     academic_year_name: Optional[str] = None
     fee_structure_id: Optional[int] = None
+    term: Optional[int] = None
     fee_type: Optional[str] = None
     gross_amount: Optional[float] = None
     discount_type: Optional[str] = None

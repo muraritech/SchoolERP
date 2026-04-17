@@ -35,6 +35,69 @@ def get_grade_for_percentage(db: Session, percentage: float):
     return {"grade": "FAIL", "grade_point": 0, "teacher_remarks": "Keep trying"}
 
 
+@router.get("/my-children", summary="Exam Results for Parent's Children")
+async def get_my_children_results(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get exam results for parent's children."""
+    students = db.query(Student).filter(
+        Student.is_active == True,
+        (Student.user_id == current_user.id) | (Student.mobile_number == current_user.phone)
+    ).all()
+
+    if not students:
+        return {"students": []}
+
+    result = []
+    for student in students:
+        # Get all marks grouped by exam
+        marks = db.query(
+            StudentExamMark, ExamType.name.label("exam_name"),
+            Subject.name.label("subject_name")
+        ).join(ExamType, StudentExamMark.exam_type_id == ExamType.id).join(
+            Subject, StudentExamMark.subject_id == Subject.id
+        ).filter(
+            StudentExamMark.student_id == student.id
+        ).order_by(ExamType.name, Subject.name).all()
+
+        # Group by exam
+        exams = {}
+        for mark, exam_name, subject_name in marks:
+            if exam_name not in exams:
+                exams[exam_name] = {"exam_name": exam_name, "subjects": [], "total_obtained": 0, "total_max": 0}
+            percentage = round((mark.marks_obtained / mark.max_marks * 100) if mark.max_marks > 0 else 0, 1)
+            grade_info = get_grade_for_percentage(db, percentage)
+            exams[exam_name]["subjects"].append({
+                "subject": subject_name,
+                "marks_obtained": mark.marks_obtained,
+                "max_marks": mark.max_marks,
+                "is_absent": mark.is_absent,
+                "percentage": percentage,
+                "grade": grade_info["grade"],
+            })
+            exams[exam_name]["total_obtained"] += (mark.marks_obtained or 0)
+            exams[exam_name]["total_max"] += (mark.max_marks or 0)
+
+        # Calculate overall percentage per exam
+        exam_list = []
+        for exam in exams.values():
+            exam["overall_percentage"] = round(
+                (exam["total_obtained"] / exam["total_max"] * 100) if exam["total_max"] > 0 else 0, 1
+            )
+            exam_list.append(exam)
+
+        result.append({
+            "student_id": student.id,
+            "student_name": f"{student.first_name} {student.surname or ''}".strip(),
+            "admission_number": student.admission_number,
+            "class_name": student.class_info.class_name if student.class_info else None,
+            "exams": exam_list,
+        })
+
+    return {"students": result}
+
+
 @router.get("/exam-mappings", summary="Get Exam Mappings for Results")
 async def get_exam_mappings(
     academic_year_id: Optional[int] = Query(None, description="Filter by academic year"),

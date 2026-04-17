@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     # JWT Configuration
     SECRET_KEY: str = "your-secret-key-change-in-production"
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
     
     # App Configuration
     APP_NAME: str = "School Management ERP"
@@ -37,9 +37,9 @@ class Settings(BaseSettings):
     # SMTP / Email Configuration (for Help Desk tickets)
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587
-    SMTP_USER: str = "orugallutechnologiesclient@gmail.com"
-    SMTP_PASSWORD: str = "mbhwpupxwfwwheby"
-    SMTP_FROM_EMAIL: str = "orugallutechnologiesclient@gmail.com"
+    SMTP_USER: str = "ram.sirapurapu@gmail.com"
+    SMTP_PASSWORD: str = "agqn dkob humu srfv"
+    SMTP_FROM_EMAIL: str = "ram.sirapurapu@gmail.com"
     HELPDESK_RECIPIENT_EMAIL: str = "santosh.murarkar@gmail.com"
 
     class Config:

@@ -25,6 +25,7 @@ import RoleAccess from './pages/Settings/RoleAccess';
 import FeeStructurePage from './pages/FeeManagement/FeeStructure';
 import FeePaymentPage from './pages/FeeManagement/FeePayment';
 import FeeSummaryPage from './pages/FeeManagement/FeeSummary';
+import FeeSettingsPage from './pages/FeeManagement/FeeSettings';
 import PaymentGatewaySettings from './pages/Settings/PaymentGateway';
 import UserManagement from './pages/Settings/UserManagement';
 import WhatsAppSettings from './pages/WhatsAppSettings/WhatsAppSettings';
@@ -295,6 +296,14 @@ const AppRoutes = () => {
         element={
           <ProtectedRoute>
             <FeeSummaryPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/fees/settings"
+        element={
+          <ProtectedRoute>
+            <FeeSettingsPage />
           </ProtectedRoute>
         }
       />

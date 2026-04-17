@@ -190,6 +190,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         { path: '/fees/structure', label: 'Fee Structure', icon: FaFileInvoiceDollar, roles: ['super_admin', 'admin'] },
         { path: '/fees/payment', label: 'Fee Payment', icon: FaHandHoldingUsd, roles: ['super_admin', 'admin'] },
         { path: '/fees/summary', label: 'Fee Summary', icon: FaReceipt, roles: ['super_admin', 'admin'] },
+        { path: '/fees/settings', label: 'Fee Settings', icon: FaCog, roles: ['super_admin', 'admin'] },
       ]
     },
 
