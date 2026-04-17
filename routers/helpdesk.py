@@ -148,7 +148,7 @@ async def create_ticket(
         message=f"{current_user.full_name} raised a {data.priority} priority ticket: {data.title}",
         notification_type="helpdesk",
         reference_id=ticket.id,
-        created_by=current_user.id,
+        created_by_user_id=current_user.id,
     )
     db.add(notification)
     db.commit()

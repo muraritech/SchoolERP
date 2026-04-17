@@ -22,10 +22,11 @@ import {
 export const studentsService = {
   getAll: async () => {
     try {
-      const response = await apiClient.get<Student[]>(API_ENDPOINTS.STUDENTS);
+      const response = await apiClient.get<any>(API_ENDPOINTS.STUDENTS);
+      const list: Student[] = Array.isArray(response) ? response : (response.students || []);
       // Cache to local DB
-      await offlineStudentsService.save(response.data);
-      return response;
+      await offlineStudentsService.save(list);
+      return list;
     } catch (error) {
       // Fallback to offline data
       console.log('Using offline students data');
@@ -73,7 +74,7 @@ export const attendanceService = {
 export const examsService = {
   getAll: async () => {
     try {
-      const response = await apiClient.get<Exam[]>(API_ENDPOINTS.EXAMS);
+      const response = await apiClient.get<Exam[]>(API_ENDPOINTS.EXAMINATION_SCHEDULES);
       // Cache to local DB
       await offlineExamsService.save(response.data);
       return response;
@@ -84,7 +85,7 @@ export const examsService = {
     }
   },
   
-  getById: (id: number) => apiClient.get<Exam>(`${API_ENDPOINTS.EXAMS}/${id}`),
+  getById: (id: number) => apiClient.get<Exam>(`${API_ENDPOINTS.EXAMINATION_SCHEDULES}/${id}`),
   getResults: (studentId: number) =>
     apiClient.get(`${API_ENDPOINTS.RESULTS}?student_id=${studentId}`),
 };

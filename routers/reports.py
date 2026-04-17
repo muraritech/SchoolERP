@@ -6,7 +6,8 @@ from database import get_db
 from models import (
     StudentExamMark, Student, Subject, ExamType, AcademicYear,
     ClassSection, ClassName, Section, SubjectClassSection, Class,
-    GradeCriteria, StudentExamAttendance, User
+    GradeCriteria, StudentExamAttendance, User,
+    ExaminationSchedule, ExaminationScheduleClassSection, ExaminationScheduleSubject
 )
 from auth import get_current_user, require_role
 from pydantic import BaseModel
@@ -38,6 +39,7 @@ class AnnualSubjectPerformance(BaseModel):
     subject_name: str
     student_marks: Optional[float] = None
     max_marks: float = 0
+    pass_marks: float = 35
     class_topper: float = 0
     class_average: float = 0
 
@@ -217,14 +219,45 @@ async def generate_annual_report(
     # Get exam type names
     exam_types = {e.id: e.name for e in db.query(ExamType).filter(ExamType.id.in_(all_exam_ids)).all()}
 
-    # Get subjects mapped to this class section
-    subject_mappings = db.query(SubjectClassSection).options(
-        joinedload(SubjectClassSection.subject)
-    ).filter(
-        SubjectClassSection.class_section_id == req.class_section_id,
-        SubjectClassSection.is_active == True
-    ).all()
-    subject_ids = [m.subject.id for m in subject_mappings if m.subject and m.subject.is_active]
+    # Get subjects from examination schedules (only mapped subjects)
+    # Collect subjects from all exam schedules for the selected exam types and class section
+    schedule_subject_ids = set()
+    schedule_subject_names = {}
+    for eid in all_exam_ids:
+        es = db.query(ExaminationSchedule).join(
+            ExaminationScheduleClassSection,
+            ExaminationSchedule.id == ExaminationScheduleClassSection.examination_schedule_id
+        ).filter(
+            ExaminationSchedule.exam_type_id == eid,
+            ExaminationScheduleClassSection.class_section_id == req.class_section_id,
+            ExaminationSchedule.is_active == True,
+            ExaminationSchedule.academic_year_id == req.academic_year_id,
+        ).order_by(
+            ExaminationSchedule.from_date.desc(),
+            ExaminationSchedule.created_at.desc()
+        ).first()
+        if es:
+            for ss in db.query(ExaminationScheduleSubject).options(
+                joinedload(ExaminationScheduleSubject.subject)
+            ).filter(
+                ExaminationScheduleSubject.examination_schedule_id == es.id
+            ).all():
+                if ss.subject and ss.subject.is_active:
+                    schedule_subject_ids.add(ss.subject.id)
+                    schedule_subject_names[ss.subject.id] = ss.subject.name
+
+    if schedule_subject_ids:
+        subject_ids = list(schedule_subject_ids)
+        subject_mappings = None  # not used below when we have schedule subjects
+    else:
+        # Fallback: use class-level subject mappings if no schedules exist
+        subject_mappings = db.query(SubjectClassSection).options(
+            joinedload(SubjectClassSection.subject)
+        ).filter(
+            SubjectClassSection.class_section_id == req.class_section_id,
+            SubjectClassSection.is_active == True
+        ).all()
+        subject_ids = [m.subject.id for m in subject_mappings if m.subject and m.subject.is_active]
 
     # Fetch ALL marks for these students, exams, subjects
     all_marks = db.query(StudentExamMark).filter(
@@ -295,13 +328,19 @@ async def generate_annual_report(
     # ===== SUBJECT PERFORMANCE: class topper & average across ALL exams =====
     # For each subject, aggregate marks across all exam types in all levels
     # marks_by_subject[subject_id][student_id] = {total_obtained, total_max}
-    subject_names = {m.subject.id: m.subject.name for m in subject_mappings if m.subject and m.subject.is_active}
+    if schedule_subject_names:
+        subject_names = schedule_subject_names
+    else:
+        subject_names = {m.subject.id: m.subject.name for m in subject_mappings if m.subject and m.subject.is_active}
     marks_by_subject: dict = {}
+    subject_pass_marks: dict = {}
     for m in all_marks:
         marks_by_subject.setdefault(m.subject_id, {}).setdefault(m.student_id, {"obtained": 0.0, "max": 0.0})
         if m.marks_obtained is not None and not m.is_absent:
             marks_by_subject[m.subject_id][m.student_id]["obtained"] += m.marks_obtained
         marks_by_subject[m.subject_id][m.student_id]["max"] += (m.max_marks or 50)
+        if m.subject_id not in subject_pass_marks and m.min_marks is not None:
+            subject_pass_marks[m.subject_id] = m.min_marks
 
     # Compute per-subject stats: topper marks, class average
     subject_stats: dict = {}
@@ -420,6 +459,7 @@ async def generate_annual_report(
                 subject_name=subject_names.get(subj_id, f"Subject {subj_id}"),
                 student_marks=round(student_subj["obtained"], 1) if student_subj else None,
                 max_marks=stats["max_marks"],
+                pass_marks=subject_pass_marks.get(subj_id, 35),
                 class_topper=stats["topper"],
                 class_average=stats["average"],
             ))

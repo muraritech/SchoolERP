@@ -42,6 +42,7 @@ def serialize_examination_schedule(schedule: ExaminationSchedule) -> dict:
                 start_time=ess.start_time,
                 end_time=ess.end_time,
                 max_marks=ess.max_marks,
+                pass_marks=ess.pass_marks if ess.pass_marks is not None else 35,
                 display_order=ess.display_order
             ))
     
@@ -113,6 +114,7 @@ async def create_examination_schedule(
                     start_time=subj_data.start_time,
                     end_time=subj_data.end_time,
                     max_marks=subj_data.max_marks,
+                    pass_marks=subj_data.pass_marks,
                     display_order=subj_data.display_order
                 )
                 db.add(subject_mapping)
@@ -273,6 +275,7 @@ async def update_examination_schedule(
                     start_time=subj_data.get("start_time"),
                     end_time=subj_data.get("end_time"),
                     max_marks=subj_data.get("max_marks", 100),
+                    pass_marks=subj_data.get("pass_marks", 35),
                     display_order=subj_data.get("display_order", 0)
                 )
                 db.add(subject_mapping)

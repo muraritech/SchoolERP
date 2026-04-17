@@ -51,6 +51,7 @@ class Role(Base):
     name = Column(String(50), unique=True, index=True, nullable=False)
     description = Column(String(255))
     created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     # Relationships
     users = relationship("User", back_populates="role")
@@ -116,6 +117,7 @@ class ClassSection(Base):
     capacity = Column(Integer, default=50)  # Max students in this class-section
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     # Relationships
     class_name = relationship("ClassName", back_populates="class_sections")
@@ -146,6 +148,7 @@ class SubjectClassSection(Base):
     class_section_id = Column(Integer, ForeignKey("class_sections.id"), nullable=False)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     # Relationships
     subject = relationship("Subject", back_populates="class_section_subjects")
@@ -162,6 +165,7 @@ class Class(Base):
     capacity = Column(Integer, default=50)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     # Relationships
     students = relationship("Student", back_populates="class_info")
@@ -321,6 +325,7 @@ class ExaminationScheduleClassSection(Base):
     examination_schedule_id = Column(Integer, ForeignKey("examination_schedules.id"), nullable=False)
     class_section_id = Column(Integer, ForeignKey("class_sections.id"), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     # Relationships
     examination_schedule = relationship("ExaminationSchedule", back_populates="class_sections")
@@ -338,8 +343,10 @@ class ExaminationScheduleSubject(Base):
     start_time = Column(String(10), nullable=True)  # e.g., "09:00"
     end_time = Column(String(10), nullable=True)   # e.g., "12:00"
     max_marks = Column(Float, default=100)
+    pass_marks = Column(Float, default=35)
     display_order = Column(Integer, default=0)  # Sequence number for ordering subjects
     created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     # Relationships
     examination_schedule = relationship("ExaminationSchedule", back_populates="subjects")
@@ -466,6 +473,7 @@ class SMSLog(Base):
     provider_response = Column(Text, nullable=True)  # API response
     sent_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     # Relationships
     config = relationship("SMSConfig", back_populates="sms_logs")
@@ -511,9 +519,10 @@ class FeeStructure(Base):
     id = Column(Integer, primary_key=True, index=True)
     academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=False)
     class_name_id = Column(Integer, ForeignKey("class_names.id"), nullable=False)
+    term = Column(Integer, nullable=False, default=1)  # 1, 2, or 3
     fee_type = Column(String(100), nullable=False)  # e.g., "Tuition Fee", "Lab Fee", "Transport Fee"
     amount = Column(Float, nullable=False)
-    frequency = Column(String(30), default="yearly")  # yearly, half_yearly, quarterly, monthly, one_time
+    frequency = Column(String(30), default="term")  # term, yearly, one_time
     description = Column(String(255), nullable=True)
     is_mandatory = Column(Boolean, default=True)
     is_active = Column(Boolean, default=True)
@@ -533,6 +542,7 @@ class FeePayment(Base):
     student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
     academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=False)
     fee_structure_id = Column(Integer, ForeignKey("fee_structures.id"), nullable=True)
+    term = Column(Integer, nullable=True)  # 1, 2, or 3
     amount_paid = Column(Float, nullable=False)
     discount_type = Column(String(10), nullable=True)       # 'amount' or 'percent'
     discount_value = Column(Float, nullable=True, default=0)  # discount amount or %
@@ -549,7 +559,7 @@ class FeePayment(Base):
     receipt_number = Column(String(50), nullable=True, index=True)
     status = Column(String(30), default="completed")  # completed, pending, failed, refunded
     remarks = Column(String(255), nullable=True)
-    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -557,7 +567,7 @@ class FeePayment(Base):
     student = relationship("Student")
     academic_year = relationship("AcademicYear")
     fee_structure = relationship("FeeStructure")
-    created_by_user = relationship("User", foreign_keys=[created_by])
+    created_by_user = relationship("User", foreign_keys=[created_by_user_id])
 
 
 class SchoolSettings(Base):
@@ -572,6 +582,7 @@ class SchoolSettings(Base):
     website = Column(String(255), nullable=True)
     affiliation = Column(String(255), nullable=True)          # e.g. "Affiliated to CBSE, New Delhi"
     logo_path = Column(String(500), nullable=True)             # relative path inside uploads/
+    created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
@@ -618,10 +629,11 @@ class AppNotification(Base):
     message = Column(String(1000), nullable=False)
     notification_type = Column(String(30), nullable=False, default="helpdesk")  # helpdesk, system, info
     reference_id = Column(Integer, nullable=True)   # e.g. ticket id
-    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
-    creator = relationship("User")
+    creator = relationship("User", foreign_keys=[created_by_user_id])
 
 
 class NotificationRead(Base):
@@ -632,6 +644,8 @@ class NotificationRead(Base):
     notification_id = Column(Integer, ForeignKey("app_notifications.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     read_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
 # ==================== STAFF MANAGEMENT ====================
@@ -677,6 +691,7 @@ class Staff(Base):
     department = relationship("Department", back_populates="staff")
     class_sections = relationship("StaffClassSection", back_populates="staff", cascade="all, delete-orphan")
     subjects = relationship("StaffSubject", back_populates="staff", cascade="all, delete-orphan")
+    class_teacher_of = relationship("ClassTeacherMapping", back_populates="staff", cascade="all, delete-orphan")
 
 
 class StaffClassSection(Base):
@@ -687,6 +702,7 @@ class StaffClassSection(Base):
     staff_id = Column(Integer, ForeignKey("staff.id", ondelete="CASCADE"), nullable=False, index=True)
     class_section_id = Column(Integer, ForeignKey("class_sections.id", ondelete="CASCADE"), nullable=False, index=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     staff = relationship("Staff", back_populates="class_sections")
     class_section = relationship("ClassSection")
@@ -700,6 +716,7 @@ class StaffSubject(Base):
     staff_id = Column(Integer, ForeignKey("staff.id", ondelete="CASCADE"), nullable=False, index=True)
     subject_id = Column(Integer, ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False, index=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     staff = relationship("Staff", back_populates="subjects")
     subject = relationship("Subject")
@@ -721,6 +738,20 @@ class StaffAttendance(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     staff = relationship("Staff")
+
+
+class ClassTeacherMapping(Base):
+    """Maps a staff member as the class teacher for a specific class-section."""
+    __tablename__ = "class_teacher_mappings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    staff_id = Column(Integer, ForeignKey("staff.id", ondelete="CASCADE"), nullable=False, index=True)
+    class_section_id = Column(Integer, ForeignKey("class_sections.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    staff = relationship("Staff", back_populates="class_teacher_of")
+    class_section = relationship("ClassSection")
 
 
 class StaffSalaryRecord(Base):
@@ -777,6 +808,7 @@ class AcademicCalendarHoliday(Base):
     name = Column(String(200), nullable=False)
     remarks = Column(String(500), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     calendar = relationship("AcademicCalendar", back_populates="holidays")
 
@@ -802,3 +834,86 @@ class StudentExamAttendance(Base):
     exam_type = relationship("ExamType")
     academic_year = relationship("AcademicYear")
     class_section = relationship("ClassSection")
+
+
+# ==================== SCHOLASTIC AREAS ====================
+class ScholasticCategory(Base):
+    """Categories for scholastic / co-curricular areas (e.g., Mathematics, Games, Personality)."""
+    __tablename__ = "scholastic_categories"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False)                  # e.g. "MATHEMATICS", "GAMES"
+    group_name = Column(String(100), nullable=True)             # e.g. "SCHOLASTIC AREAS", "CO-CURRICULAR ACTIVITIES", "PHYSICAL ASPECTS"
+    display_order = Column(Integer, default=0)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    parameters = relationship("ScholasticParameter", back_populates="category", cascade="all, delete-orphan")
+
+
+class ScholasticParameter(Base):
+    """Parameters within a scholastic category (e.g., 'Conceptual Understanding' under Mathematics)."""
+    __tablename__ = "scholastic_parameters"
+
+    id = Column(Integer, primary_key=True, index=True)
+    category_id = Column(Integer, ForeignKey("scholastic_categories.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(150), nullable=False)                  # e.g. "Conceptual Understanding"
+    display_order = Column(Integer, default=0)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    category = relationship("ScholasticCategory", back_populates="parameters")
+
+
+class StudentScholasticGrade(Base):
+    """Grade entry for a student on a scholastic parameter for a specific term (1, 2, 3)."""
+    __tablename__ = "student_scholastic_grades"
+
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id"), nullable=False, index=True)
+    parameter_id = Column(Integer, ForeignKey("scholastic_parameters.id"), nullable=False, index=True)
+    term_number = Column(Integer, nullable=False, index=True)   # 1 = Term I, 2 = Term II, 3 = Term III
+    academic_year_id = Column(Integer, ForeignKey("academic_years.id"), nullable=True)
+    class_section_id = Column(Integer, ForeignKey("class_sections.id"), nullable=True)
+    grade = Column(String(10), nullable=True)                   # e.g. "A+", "A", "B+", "B"
+    numeric_value = Column(Float, nullable=True)                # for Physical Aspects (height/weight)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    student = relationship("Student")
+    parameter = relationship("ScholasticParameter")
+    academic_year = relationship("AcademicYear")
+    class_section = relationship("ClassSection")
+
+
+# ==================== MOBILE PUSH TOKENS ====================
+class MobilePushToken(Base):
+    """Expo push tokens registered by mobile app users."""
+    __tablename__ = "mobile_push_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token = Column(String(255), nullable=False, unique=True)
+    device_name = Column(String(100), nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    user = relationship("User")
+
+
+# ==================== TERM DUE DATES ====================
+class TermDueDate(Base):
+    """Admin-configurable due dates for each term per academic year."""
+    __tablename__ = "term_due_dates"
+
+    id = Column(Integer, primary_key=True, index=True)
+    academic_year_id = Column(Integer, ForeignKey("academic_years.id", ondelete="CASCADE"), nullable=False, index=True)
+    term = Column(Integer, nullable=False)  # 1, 2, or 3
+    due_date = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    academic_year = relationship("AcademicYear")

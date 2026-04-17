@@ -70,7 +70,7 @@ const AssessmentReport: React.FC = () => {
     if (!printContent) return;
     const win = window.open('', '_blank');
     if (!win) return;
-    win.document.write(`<!DOCTYPE html><html><head><title>Assessment Report</title>
+    win.document.write(`<!DOCTYPE html><html><head><title>Exam-wise Analysis</title>
       <style>
         body { font-family: Arial, sans-serif; font-size: 12px; margin: 20px; color: #333; }
         h2 { text-align: center; margin-bottom: 4px; }
@@ -113,7 +113,7 @@ const AssessmentReport: React.FC = () => {
 
   return (
     <div className="p-4 max-w-7xl mx-auto">
-      <h1 className="text-2xl font-bold text-gray-800 mb-4">Assessment Report</h1>
+      <h1 className="text-2xl font-bold text-gray-800 mb-4">Exam-wise Analysis</h1>
 
       {/* Filters */}
       <div className="bg-white rounded-lg shadow p-4 mb-4">

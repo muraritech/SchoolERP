@@ -17,10 +17,12 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     user_id: int
     role: str
+    expires_in: int = 28800  # seconds until token expiry
+    full_name: str = ""
 
 class LoginRequest(BaseModel):
     """Login request schema."""
-    email: str
+    email: str  # Can be email or mobile number
     password: str
 
 # ==================== ROLE SCHEMAS ====================
@@ -679,6 +681,7 @@ class ExaminationScheduleSubjectInfo(BaseModel):
     start_time: Optional[str] = None
     end_time: Optional[str] = None
     max_marks: float = 100
+    pass_marks: float = 35
     display_order: int = 0
 
 
@@ -689,6 +692,7 @@ class ExaminationScheduleSubjectInput(BaseModel):
     start_time: Optional[str] = None
     end_time: Optional[str] = None
     max_marks: float = 100
+    pass_marks: float = 35
     display_order: int = 0
 
 
@@ -1017,6 +1021,7 @@ class SMSConfigBase(BaseModel):
 
 class SMSConfigCreate(SMSConfigBase):
     """SMS config creation schema."""
+    is_active: bool = True
     is_default: bool = False
 
 
@@ -1036,6 +1041,7 @@ class SMSConfigResponse(BaseModel):
     id: int
     provider_name: str
     api_key_masked: str  # Only show last 4 characters
+    api_secret_masked: Optional[str] = None
     sender_id: Optional[str] = None
     base_url: Optional[str] = None
     is_active: bool
@@ -1133,9 +1139,10 @@ class FeeStructureBase(BaseModel):
     """Base fee structure schema."""
     academic_year_id: int
     class_name_id: int
+    term: int = 1  # 1, 2, or 3
     fee_type: str
     amount: float
-    frequency: str = "yearly"
+    frequency: str = "term"
     description: Optional[str] = None
     is_mandatory: bool = True
 
@@ -1147,6 +1154,7 @@ class FeeStructureCreate(FeeStructureBase):
 
 class FeeStructureUpdate(BaseModel):
     """Fee structure update schema."""
+    term: Optional[int] = None
     fee_type: Optional[str] = None
     amount: Optional[float] = None
     frequency: Optional[str] = None
@@ -1158,6 +1166,7 @@ class FeeStructureUpdate(BaseModel):
 class FeeStructureResponse(FeeStructureBase):
     """Fee structure response schema."""
     id: int
+    term: int = 1
     is_active: bool
     academic_year_name: Optional[str] = None
     class_name: Optional[str] = None
@@ -1181,6 +1190,7 @@ class FeePaymentCreate(BaseModel):
     student_id: int
     academic_year_id: int
     fee_structure_id: Optional[int] = None
+    term: Optional[int] = None  # 1, 2, or 3
     amount_paid: float
     discount_type: Optional[str] = None       # 'amount' or 'percent'
     discount_value: Optional[float] = 0       # discount amount or percentage value
@@ -1200,6 +1210,7 @@ class FeePaymentResponse(BaseModel):
     academic_year_id: int
     academic_year_name: Optional[str] = None
     fee_structure_id: Optional[int] = None
+    term: Optional[int] = None
     fee_type: Optional[str] = None
     gross_amount: Optional[float] = None
     discount_type: Optional[str] = None
@@ -1364,6 +1375,7 @@ class StaffCreate(StaffBase):
     photo_data: Optional[str] = None
     class_section_ids: Optional[List[int]] = None
     subject_ids: Optional[List[int]] = None
+    class_teacher_of_ids: Optional[List[int]] = None  # class_section_ids where this staff is class teacher
 
 class StaffUpdate(BaseModel):
     """Staff update schema."""
@@ -1387,6 +1399,7 @@ class StaffUpdate(BaseModel):
     is_active: Optional[bool] = None
     class_section_ids: Optional[List[int]] = None
     subject_ids: Optional[List[int]] = None
+    class_teacher_of_ids: Optional[List[int]] = None  # class_section_ids where this staff is class teacher
 
 class StaffClassSectionBrief(BaseModel):
     """Brief class-section info for staff response."""
@@ -1410,6 +1423,7 @@ class StaffResponse(StaffBase):
     subjects: List[StaffSubjectBrief] = []
     class_section_ids: List[int] = []
     subject_ids: List[int] = []
+    class_teacher_of_ids: List[int] = []  # class_section_ids where this staff is class teacher
     created_at: datetime
     updated_at: datetime
 
@@ -1514,3 +1528,66 @@ class AcademicCalendarSummaryResponse(BaseModel):
     total_working_days: int
     total_holidays: int
     total_effective_days: int
+
+
+# ==================== SCHOLASTIC AREAS SCHEMAS ====================
+class ScholasticParameterInfo(BaseModel):
+    id: int
+    name: str
+    display_order: int = 0
+
+class ScholasticCategoryInfo(BaseModel):
+    id: int
+    name: str
+    group_name: Optional[str] = None
+    display_order: int = 0
+    parameters: List[ScholasticParameterInfo] = []
+
+class ScholasticCategoriesResponse(BaseModel):
+    categories: List[ScholasticCategoryInfo]
+
+class ScholasticCategoryCreate(BaseModel):
+    name: str
+    group_name: Optional[str] = None
+    display_order: int = 0
+
+class ScholasticParameterCreate(BaseModel):
+    category_id: int
+    name: str
+    display_order: int = 0
+
+class StudentScholasticGradeEntry(BaseModel):
+    student_id: int
+    parameter_id: int
+    grade: Optional[str] = None
+    numeric_value: Optional[float] = None
+
+class ScholasticGradesBulkRequest(BaseModel):
+    term_number: int  # 1, 2, or 3
+    academic_year_id: Optional[int] = None
+    class_section_id: int
+    entries: List[StudentScholasticGradeEntry]
+
+class StudentScholasticGradeResponse(BaseModel):
+    id: int
+    student_id: int
+    parameter_id: int
+    grade: Optional[str] = None
+    numeric_value: Optional[float] = None
+
+class ScholasticGridStudent(BaseModel):
+    student_id: int
+    student_name: str
+    admission_number: str
+    grades: dict  # parameter_id -> grade or numeric_value
+
+class ScholasticGridResponse(BaseModel):
+    term_number: int
+    term_label: str
+    academic_year_id: Optional[int] = None
+    academic_year_name: Optional[str] = None
+    class_section_id: int
+    class_name: str
+    section_name: str
+    categories: List[ScholasticCategoryInfo]
+    students: List[ScholasticGridStudent]

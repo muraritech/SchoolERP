@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import dashboardService, { DashboardStats, ClassTopperInfo, TopperExam } from '../../services/dashboardService';
 import {
@@ -8,6 +9,7 @@ import {
 
 const Dashboard = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [classToppers, setClassToppers] = useState<ClassTopperInfo[]>([]);
   const [topperExams, setTopperExams] = useState<TopperExam[]>([]);
@@ -127,8 +129,6 @@ const Dashboard = () => {
   const attendancePieData = [
     { name: 'Present', value: stats.attendance.today.present, color: '#10B981' },
     { name: 'Absent', value: stats.attendance.today.absent, color: '#EF4444' },
-    { name: 'Late', value: stats.attendance.today.late, color: '#F59E0B' },
-    { name: 'Not Marked', value: stats.attendance.today.not_marked, color: '#94A3B8' }
   ].filter(d => d.value > 0);
 
   // If no attendance data at all, show full "Not Marked"
@@ -173,7 +173,7 @@ const Dashboard = () => {
       {/* ==================== STATS CARDS ROW ==================== */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         {/* Students Card */}
-        <div className="relative overflow-hidden bg-gradient-to-br from-blue-500 to-blue-600 rounded-2xl p-5 text-white shadow-lg shadow-blue-500/20">
+        <div onClick={() => navigate('/students')} className="relative overflow-hidden bg-gradient-to-br from-blue-500 to-blue-600 rounded-2xl p-5 text-white shadow-lg shadow-blue-500/20 cursor-pointer hover:scale-[1.02] transition-transform">
           <div className="flex items-center justify-between">
             <div>
               <p className="text-blue-100 text-sm font-medium">Total Students</p>
@@ -193,7 +193,7 @@ const Dashboard = () => {
         </div>
 
         {/* Teachers Card */}
-        <div className="relative overflow-hidden bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-2xl p-5 text-white shadow-lg shadow-emerald-500/20">
+        <div onClick={() => navigate('/staff/list')} className="relative overflow-hidden bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-2xl p-5 text-white shadow-lg shadow-emerald-500/20 cursor-pointer hover:scale-[1.02] transition-transform">
           <div className="flex items-center justify-between">
             <div>
               <p className="text-emerald-100 text-sm font-medium">Teachers</p>
@@ -210,7 +210,7 @@ const Dashboard = () => {
         </div>
 
         {/* Classes Card */}
-        <div className="relative overflow-hidden bg-gradient-to-br from-violet-500 to-violet-600 rounded-2xl p-5 text-white shadow-lg shadow-violet-500/20">
+        <div onClick={() => navigate('/settings/classes')} className="relative overflow-hidden bg-gradient-to-br from-violet-500 to-violet-600 rounded-2xl p-5 text-white shadow-lg shadow-violet-500/20 cursor-pointer hover:scale-[1.02] transition-transform">
           <div className="flex items-center justify-between">
             <div>
               <p className="text-violet-100 text-sm font-medium">Classes</p>
@@ -229,7 +229,7 @@ const Dashboard = () => {
         </div>
 
         {/* Subjects Card */}
-        <div className="relative overflow-hidden bg-gradient-to-br from-amber-500 to-orange-500 rounded-2xl p-5 text-white shadow-lg shadow-amber-500/20">
+        <div onClick={() => navigate('/examination/subjects')} className="relative overflow-hidden bg-gradient-to-br from-amber-500 to-orange-500 rounded-2xl p-5 text-white shadow-lg shadow-amber-500/20 cursor-pointer hover:scale-[1.02] transition-transform">
           <div className="flex items-center justify-between">
             <div>
               <p className="text-amber-100 text-sm font-medium">Subjects</p>
@@ -249,7 +249,7 @@ const Dashboard = () => {
       {/* ==================== FEES ROW ==================== */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         {/* Fees Collected Today */}
-        <div className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm hover:shadow-md transition-shadow">
+        <div onClick={() => navigate('/fees/summary')} className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm hover:shadow-md transition-shadow cursor-pointer hover:scale-[1.02] transition-transform">
           <div className="flex items-center gap-3">
             <div className="bg-green-100 rounded-xl p-3">
               <svg className="w-6 h-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -264,7 +264,7 @@ const Dashboard = () => {
         </div>
 
         {/* Total Fee Collected This Year */}
-        <div className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm hover:shadow-md transition-shadow">
+        <div onClick={() => navigate('/fees/summary')} className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm hover:shadow-md transition-shadow cursor-pointer hover:scale-[1.02] transition-transform">
           <div className="flex items-center gap-3">
             <div className="bg-blue-100 rounded-xl p-3">
               <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -279,7 +279,7 @@ const Dashboard = () => {
         </div>
 
         {/* Total Fee Pending */}
-        <div className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm hover:shadow-md transition-shadow">
+        <div onClick={() => navigate('/fees/summary')} className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm hover:shadow-md transition-shadow cursor-pointer hover:scale-[1.02] transition-transform">
           <div className="flex items-center gap-3">
             <div className="bg-red-100 rounded-xl p-3">
               <svg className="w-6 h-6 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -297,7 +297,7 @@ const Dashboard = () => {
       {/* ==================== CHARTS ROW (Attendance only) ==================== */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
         {/* Attendance Pie Chart */}
-        <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm">
+        <div onClick={() => navigate('/attendance/summary')} className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm cursor-pointer hover:shadow-md hover:scale-[1.02] transition-all">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-base font-semibold text-gray-900">Today&apos;s Attendance</h3>
             <span className={`text-sm font-bold px-2.5 py-1 rounded-full ${
@@ -339,7 +339,6 @@ const Dashboard = () => {
               { label: 'Present', value: stats.attendance.today.present, color: 'bg-green-500' },
               { label: 'Absent', value: stats.attendance.today.absent, color: 'bg-red-500' },
               { label: 'Late', value: stats.attendance.today.late, color: 'bg-yellow-500' },
-              { label: 'Not Marked', value: stats.attendance.today.not_marked, color: 'bg-gray-400' }
             ].map(item => (
               <div key={item.label} className="flex items-center gap-2 text-sm">
                 <span className={`w-2.5 h-2.5 rounded-full ${item.color}`}></span>
@@ -464,8 +463,25 @@ const Dashboard = () => {
                 tickLine={false}
               />
               <Tooltip
-                contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
-                formatter={(value) => [value, 'Students']}
+                contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', padding: '10px 14px' }}
+                content={({ active, payload }) => {
+                  if (!active || !payload || !payload.length) return null;
+                  const d = payload[0].payload as { class_name: string; count: number; class_teachers: string[] };
+                  return (
+                    <div style={{ background: '#fff', borderRadius: 12, boxShadow: '0 4px 12px rgba(0,0,0,0.1)', padding: '10px 14px', minWidth: 160 }}>
+                      <p style={{ fontWeight: 700, marginBottom: 4, color: '#111827' }}>{d.class_name}</p>
+                      <p style={{ color: '#6366F1', fontSize: 13 }}>{d.count} students</p>
+                      {d.class_teachers && d.class_teachers.length > 0 && (
+                        <div style={{ marginTop: 6, borderTop: '1px solid #F3F4F6', paddingTop: 6 }}>
+                          <p style={{ fontSize: 11, color: '#6B7280', marginBottom: 2, fontWeight: 600 }}>Class Teacher(s)</p>
+                          {d.class_teachers.map((t, i) => (
+                            <p key={i} style={{ fontSize: 12, color: '#D97706' }}>👩‍🏫 {t}</p>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }}
               />
               <Bar dataKey="count" fill="#6366F1" radius={[6, 6, 0, 0]} />
             </BarChart>
@@ -578,18 +594,18 @@ const Dashboard = () => {
             <div className="grid grid-cols-2 gap-2">
               {[
                 { href: '/students', icon: '🎓', label: 'Students', bg: 'bg-blue-50 hover:bg-blue-100' },
-                { href: '/daily-attendance', icon: '📋', label: 'Attendance', bg: 'bg-green-50 hover:bg-green-100' },
+                { href: '/attendance/daily', icon: '📋', label: 'Attendance', bg: 'bg-green-50 hover:bg-green-100' },
                 { href: '/examination/marks-entry', icon: '✏️', label: 'Marks', bg: 'bg-purple-50 hover:bg-purple-100' },
-                { href: '/results', icon: '📊', label: 'Results', bg: 'bg-orange-50 hover:bg-orange-100' }
+                { href: '/examination/results', icon: '📊', label: 'Results', bg: 'bg-orange-50 hover:bg-orange-100' }
               ].map(action => (
-                <a
+                <button
                   key={action.href}
-                  href={action.href}
+                  onClick={() => navigate(action.href)}
                   className={`flex flex-col items-center p-3 rounded-xl transition-colors ${action.bg}`}
                 >
                   <span className="text-xl mb-1">{action.icon}</span>
                   <span className="text-xs font-medium text-gray-700">{action.label}</span>
-                </a>
+                </button>
               ))}
             </div>
           </div>

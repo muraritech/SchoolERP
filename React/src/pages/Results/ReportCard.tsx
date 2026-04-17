@@ -54,7 +54,7 @@ const ReportCard = ({ reportCard, examName, academicYear, gradeScale, displayMar
   };
 
   return (
-    <div className={`bg-white rounded-xl shadow-lg overflow-hidden ${!isLast ? 'break-after-page' : ''}`}>
+    <div className={`report-card-print bg-white rounded-xl shadow-lg overflow-hidden ${!isLast ? 'break-after-page' : ''}`}>
       {/* Header */}
       <div className="bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 px-6 py-5 text-white">
         <div className="flex items-center justify-between">
@@ -161,24 +161,27 @@ const ReportCard = ({ reportCard, examName, academicYear, gradeScale, displayMar
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {reportCard.subject_marks.map((mark, idx) => (
-                  <tr key={mark.subject_id} className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
+                {reportCard.subject_marks.map((mark, idx) => {
+                  const isFail = !mark.is_absent && mark.marks_obtained !== null && mark.min_marks != null && mark.marks_obtained < mark.min_marks;
+                  return (
+                  <tr key={mark.subject_id} className={isFail ? 'bg-red-50' : idx % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
                     <td className="px-4 py-3 text-sm text-gray-700">{idx + 1}</td>
                     <td className="px-4 py-3 text-sm font-medium text-gray-800">{mark.subject_name}</td>
                     {displayMarks && (
-                      <td className="px-4 py-3 text-center text-sm font-semibold text-gray-800">
+                      <td className={`px-4 py-3 text-center text-sm font-semibold ${isFail ? 'text-red-600' : 'text-gray-800'}`}>
                         {mark.is_absent ? 'AB' : mark.marks_obtained !== null ? `${mark.marks_obtained}/${mark.max_marks}` : '-'}
                       </td>
                     )}
                     <td className="px-4 py-3 text-center">
-                      <span className={`px-3 py-1 rounded-full text-xs font-bold ${getGradeColor(mark.grade)}`}>
+                      <span className={`px-3 py-1 rounded-full text-xs font-bold ${isFail ? 'bg-red-100 text-red-700' : getGradeColor(mark.grade)}`}>
                         {mark.grade}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-center text-sm font-semibold text-gray-800">{mark.grade_point}</td>
+                    <td className={`px-4 py-3 text-center text-sm font-semibold ${isFail ? 'text-red-600' : 'text-gray-800'}`}>{mark.grade_point}</td>
                     <td className="px-4 py-3 text-sm text-indigo-600 italic">{mark.teacher_remarks || '-'}</td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

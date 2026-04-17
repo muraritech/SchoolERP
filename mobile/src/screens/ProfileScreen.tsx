@@ -1,11 +1,16 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { useAuth } from '../contexts/AuthContext';
-import { COLORS } from '../config/constants';
+import { COLORS, ROLES } from '../config/constants';
 import OfflineIndicator from '../components/OfflineIndicator';
 
 const ProfileScreen = () => {
   const { user } = useAuth();
+  const isParent = user?.role === ROLES.PARENT;
+
+  const displayEmail = user?.email?.endsWith('@parent.local')
+    ? user?.phone || user?.email?.split('@')[0]
+    : user?.email;
 
   return (
     <View style={{ flex: 1 }}>
@@ -18,21 +23,30 @@ const ProfileScreen = () => {
           </Text>
         </View>
         <Text style={styles.userName}>{user?.full_name || user?.username}</Text>
-        <Text style={styles.userEmail}>{user?.email}</Text>
+        <Text style={styles.userEmail}>{displayEmail}</Text>
       </View>
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Account Information</Text>
         
+        {isParent && user?.phone && (
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Phone</Text>
+            <Text style={styles.infoValue}>{user.phone}</Text>
+          </View>
+        )}
+
         <View style={styles.infoRow}>
           <Text style={styles.infoLabel}>Username</Text>
           <Text style={styles.infoValue}>{user?.username}</Text>
         </View>
 
-        <View style={styles.infoRow}>
-          <Text style={styles.infoLabel}>Email</Text>
-          <Text style={styles.infoValue}>{user?.email}</Text>
-        </View>
+        {!isParent && (
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Email</Text>
+            <Text style={styles.infoValue}>{user?.email}</Text>
+          </View>
+        )}
 
         <View style={styles.infoRow}>
           <Text style={styles.infoLabel}>Role</Text>

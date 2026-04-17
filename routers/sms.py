@@ -25,11 +25,12 @@ def mask_api_key(api_key: str) -> str:
 
 
 def build_config_response(config: SMSConfig) -> dict:
-    """Build SMS config response with masked API key."""
+    """Build SMS config response with masked API key and secret."""
     return {
         "id": config.id,
         "provider_name": config.provider_name,
         "api_key_masked": mask_api_key(config.api_key),
+        "api_secret_masked": mask_api_key(config.api_secret) if config.api_secret else None,
         "sender_id": config.sender_id,
         "base_url": config.base_url,
         "is_active": config.is_active,

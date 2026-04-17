@@ -3,6 +3,13 @@ import feeService, { FeeStructure } from '../../services/feeService';
 import academicYearService, { AcademicYear } from '../../services/academicYearService';
 import classNameService, { ClassName } from '../../services/classNameService';
 
+interface FeeRow {
+  fee_type: string;
+  term1: FeeStructure | null;
+  term2: FeeStructure | null;
+  term3: FeeStructure | null;
+}
+
 const FeeStructurePage: React.FC = () => {
   const [structures, setStructures] = useState<FeeStructure[]>([]);
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
@@ -23,18 +30,8 @@ const FeeStructurePage: React.FC = () => {
     class_name_id: 0,
     fee_type: '',
     amount: '',
-    frequency: 'yearly',
-    description: '',
-    is_mandatory: true,
+    term: 1,
   });
-
-  const frequencies = [
-    { value: 'yearly', label: 'Yearly' },
-    { value: 'half_yearly', label: 'Half-Yearly' },
-    { value: 'quarterly', label: 'Quarterly' },
-    { value: 'monthly', label: 'Monthly' },
-    { value: 'one_time', label: 'One-Time' },
-  ];
 
   useEffect(() => {
     loadInitialData();
@@ -83,9 +80,7 @@ const FeeStructurePage: React.FC = () => {
         await feeService.updateStructure(editId, {
           fee_type: formData.fee_type,
           amount: parseFloat(formData.amount),
-          frequency: formData.frequency,
-          description: formData.description || undefined,
-          is_mandatory: formData.is_mandatory,
+          term: formData.term,
         });
         setSuccess('Fee structure updated');
       } else {
@@ -94,9 +89,7 @@ const FeeStructurePage: React.FC = () => {
           class_name_id: formData.class_name_id,
           fee_type: formData.fee_type,
           amount: parseFloat(formData.amount),
-          frequency: formData.frequency,
-          description: formData.description || undefined,
-          is_mandatory: formData.is_mandatory,
+          term: formData.term,
         });
         setSuccess('Fee structure created');
       }
@@ -114,9 +107,7 @@ const FeeStructurePage: React.FC = () => {
       class_name_id: s.class_name_id,
       fee_type: s.fee_type,
       amount: String(s.amount),
-      frequency: s.frequency,
-      description: s.description || '',
-      is_mandatory: s.is_mandatory,
+      term: s.term || 1,
     });
     setShowForm(true);
   };
@@ -140,22 +131,38 @@ const FeeStructurePage: React.FC = () => {
       class_name_id: 0,
       fee_type: '',
       amount: '',
-      frequency: 'yearly',
-      description: '',
-      is_mandatory: true,
+      term: 1,
     });
   };
 
   const formatCurrency = (amt: number) =>
     new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0 }).format(amt);
 
-  // Group by class
-  const grouped = structures.reduce<Record<string, FeeStructure[]>>((acc, s) => {
+  // Group by class, then pivot fee types across terms
+  const groupedByClass = structures.reduce<Record<string, FeeStructure[]>>((acc, s) => {
     const key = s.class_name || 'Unknown';
     if (!acc[key]) acc[key] = [];
     acc[key].push(s);
     return acc;
   }, {});
+
+  const classTables = Object.entries(groupedByClass).map(([className, items]) => {
+    const feeMap: Record<string, FeeRow> = {};
+    for (const s of items) {
+      if (!feeMap[s.fee_type]) {
+        feeMap[s.fee_type] = { fee_type: s.fee_type, term1: null, term2: null, term3: null };
+      }
+      if (s.term === 1) feeMap[s.fee_type].term1 = s;
+      else if (s.term === 2) feeMap[s.fee_type].term2 = s;
+      else if (s.term === 3) feeMap[s.fee_type].term3 = s;
+    }
+    const rows = Object.values(feeMap);
+    const totalT1 = rows.reduce((sum, r) => sum + (r.term1?.amount || 0), 0);
+    const totalT2 = rows.reduce((sum, r) => sum + (r.term2?.amount || 0), 0);
+    const totalT3 = rows.reduce((sum, r) => sum + (r.term3?.amount || 0), 0);
+    const grandTotal = totalT1 + totalT2 + totalT3;
+    return { className, rows, totalT1, totalT2, totalT3, grandTotal };
+  });
 
   if (loading) {
     return (
@@ -224,7 +231,7 @@ const FeeStructurePage: React.FC = () => {
       {/* Add/Edit Form Modal */}
       {showForm && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-lg mx-4">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-md mx-4">
             <div className="bg-gray-100 px-4 py-3 rounded-t-lg border-b flex justify-between items-center">
               <h3 className="text-base font-medium text-gray-800">{editId ? 'Edit Fee Component' : 'Add Fee Component'}</h3>
               <button onClick={resetForm} className="text-gray-500 hover:text-gray-700 text-xl">&times;</button>
@@ -256,17 +263,29 @@ const FeeStructurePage: React.FC = () => {
                   </select>
                 </div>
               </div>
+              <div>
+                <label className="block text-sm text-gray-600 mb-1">Fee Type</label>
+                <input
+                  type="text"
+                  value={formData.fee_type}
+                  onChange={e => setFormData(p => ({ ...p, fee_type: e.target.value }))}
+                  className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  placeholder="e.g., Tuition Fee"
+                  required
+                />
+              </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm text-gray-600 mb-1">Fee Type</label>
-                  <input
-                    type="text"
-                    value={formData.fee_type}
-                    onChange={e => setFormData(p => ({ ...p, fee_type: e.target.value }))}
-                    className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                    placeholder="e.g., Tuition Fee"
-                    required
-                  />
+                  <label className="block text-sm text-gray-600 mb-1">Term</label>
+                  <select
+                    value={formData.term}
+                    onChange={e => setFormData(p => ({ ...p, term: parseInt(e.target.value) }))}
+                    className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
+                  >
+                    <option value={1}>Term 1</option>
+                    <option value={2}>Term 2</option>
+                    <option value={3}>Term 3</option>
+                  </select>
                 </div>
                 <div>
                   <label className="block text-sm text-gray-600 mb-1">Amount (₹)</label>
@@ -280,39 +299,6 @@ const FeeStructurePage: React.FC = () => {
                     required
                   />
                 </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm text-gray-600 mb-1">Frequency</label>
-                  <select
-                    value={formData.frequency}
-                    onChange={e => setFormData(p => ({ ...p, frequency: e.target.value }))}
-                    className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
-                  >
-                    {frequencies.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
-                  </select>
-                </div>
-                <div className="flex items-end pb-2">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={formData.is_mandatory}
-                      onChange={e => setFormData(p => ({ ...p, is_mandatory: e.target.checked }))}
-                      className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <span className="text-sm text-gray-700">Mandatory</span>
-                  </label>
-                </div>
-              </div>
-              <div>
-                <label className="block text-sm text-gray-600 mb-1">Description</label>
-                <input
-                  type="text"
-                  value={formData.description}
-                  onChange={e => setFormData(p => ({ ...p, description: e.target.value }))}
-                  className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                  placeholder="Optional description"
-                />
               </div>
               <div className="flex gap-2 pt-2">
                 <button type="submit" className="bg-teal-500 hover:bg-teal-600 text-white px-6 py-2 rounded text-sm font-medium">
@@ -328,57 +314,77 @@ const FeeStructurePage: React.FC = () => {
       )}
 
       {/* Fee Structure Table */}
-      {Object.keys(grouped).length === 0 ? (
+      {classTables.length === 0 ? (
         <div className="bg-white rounded-lg shadow p-8 text-center text-gray-500">
           No fee structures found. Click "Add Fee Component" to create one.
         </div>
       ) : (
-        Object.entries(grouped).map(([className, items]) => {
-          const totalYearly = items.reduce((sum, s) => sum + s.amount, 0);
-          return (
-            <div key={className} className="bg-white rounded-lg shadow mb-4">
-              <div className="bg-indigo-50 px-4 py-3 border-b flex justify-between items-center rounded-t-lg">
-                <h3 className="text-sm font-semibold text-indigo-700">{className}</h3>
-                <span className="text-sm font-bold text-indigo-600">Total: {formatCurrency(totalYearly)}</span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="min-w-full">
-                  <thead>
-                    <tr className="bg-gray-50 text-left text-xs text-gray-500 uppercase tracking-wider">
-                      <th className="px-4 py-3">Fee Type</th>
-                      <th className="px-4 py-3">Amount</th>
-                      <th className="px-4 py-3">Frequency</th>
-                      <th className="px-4 py-3">Mandatory</th>
-                      <th className="px-4 py-3">Description</th>
-                      <th className="px-4 py-3 text-center">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {items.map((s, i) => (
-                      <tr key={s.id} className={i % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
-                        <td className="px-4 py-3 text-sm font-medium text-gray-900">{s.fee_type}</td>
-                        <td className="px-4 py-3 text-sm text-gray-700 font-semibold">{formatCurrency(s.amount)}</td>
-                        <td className="px-4 py-3 text-sm text-gray-600 capitalize">{s.frequency.replace('_', '-')}</td>
-                        <td className="px-4 py-3 text-sm">
-                          {s.is_mandatory ? (
-                            <span className="inline-flex px-2 py-0.5 text-xs font-medium bg-green-100 text-green-700 rounded-full">Yes</span>
-                          ) : (
-                            <span className="inline-flex px-2 py-0.5 text-xs font-medium bg-gray-100 text-gray-500 rounded-full">No</span>
-                          )}
+        classTables.map(({ className, rows, totalT1, totalT2, totalT3, grandTotal }) => (
+          <div key={className} className="bg-white rounded-lg shadow mb-4">
+            <div className="bg-indigo-50 px-4 py-3 border-b flex justify-between items-center rounded-t-lg">
+              <h3 className="text-sm font-semibold text-indigo-700">{className}</h3>
+              <span className="text-sm font-bold text-indigo-600">Year Total: {formatCurrency(grandTotal)}</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="min-w-full">
+                <thead>
+                  <tr className="bg-gray-50 text-left text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="px-4 py-3">Fee Type</th>
+                    <th className="px-4 py-3 text-right">Term 1</th>
+                    <th className="px-4 py-3 text-right">Term 2</th>
+                    <th className="px-4 py-3 text-right">Term 3</th>
+                    <th className="px-4 py-3 text-right">Total</th>
+                    <th className="px-4 py-3 text-center">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row, i) => {
+                    const rowTotal = (row.term1?.amount || 0) + (row.term2?.amount || 0) + (row.term3?.amount || 0);
+                    return (
+                      <tr key={row.fee_type} className={i % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
+                        <td className="px-4 py-3 text-sm font-medium text-gray-900">{row.fee_type}</td>
+                        <td className="px-4 py-3 text-sm text-right font-semibold text-gray-700">
+                          {row.term1 ? formatCurrency(row.term1.amount) : <span className="text-gray-300">—</span>}
                         </td>
-                        <td className="px-4 py-3 text-sm text-gray-500">{s.description || '-'}</td>
-                        <td className="px-4 py-3 text-center">
-                          <button onClick={() => handleEdit(s)} className="text-indigo-600 hover:text-indigo-800 text-sm mr-3">Edit</button>
-                          <button onClick={() => handleDelete(s.id)} className="text-red-500 hover:text-red-700 text-sm">Delete</button>
+                        <td className="px-4 py-3 text-sm text-right font-semibold text-gray-700">
+                          {row.term2 ? formatCurrency(row.term2.amount) : <span className="text-gray-300">—</span>}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-right font-semibold text-gray-700">
+                          {row.term3 ? formatCurrency(row.term3.amount) : <span className="text-gray-300">—</span>}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-right font-bold text-indigo-700">
+                          {formatCurrency(rowTotal)}
+                        </td>
+                        <td className="px-4 py-3 text-center whitespace-nowrap">
+                          {[row.term1, row.term2, row.term3].filter(Boolean).map(s => (
+                            <span key={s!.id} className="inline-flex items-center mr-1">
+                              <button onClick={() => handleEdit(s!)} className="text-indigo-600 hover:text-indigo-800 text-xs mr-1" title={`Edit Term ${s!.term}`}>
+                                T{s!.term}✏️
+                              </button>
+                              <button onClick={() => handleDelete(s!.id)} className="text-red-500 hover:text-red-700 text-xs mr-2" title={`Delete Term ${s!.term}`}>
+                                ✕
+                              </button>
+                            </span>
+                          ))}
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-indigo-50 font-bold text-sm">
+                    <td className="px-4 py-3 text-indigo-700">Total</td>
+                    <td className="px-4 py-3 text-right text-indigo-700">{formatCurrency(totalT1)}</td>
+                    <td className="px-4 py-3 text-right text-indigo-700">{formatCurrency(totalT2)}</td>
+                    <td className="px-4 py-3 text-right text-indigo-700">{formatCurrency(totalT3)}</td>
+                    <td className="px-4 py-3 text-right text-indigo-900">{formatCurrency(grandTotal)}</td>
+                    <td></td>
+                  </tr>
+                </tfoot>
+              </table>
             </div>
-          );
-        })
+          </div>
+        ))
       )}
     </div>
   );

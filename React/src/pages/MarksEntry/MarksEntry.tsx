@@ -43,6 +43,9 @@ const MarksEntry: React.FC = () => {
   const [savingAttendance, setSavingAttendance] = useState(false);
   const [showAttendance, setShowAttendance] = useState(false);
   
+  // General search filter
+  const [generalSearch, setGeneralSearch] = useState('');
+
   // UI state
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -168,23 +171,24 @@ const MarksEntry: React.FC = () => {
               return academicMonthOrder(a.month) - academicMonthOrder(b.month);
             });
           setAttendanceMonths(sortedMonths);
-          // Auto-select first 2 months if none selected yet
-          if (sortedMonths.length > 0) {
-            setSelectedAttMonths(sortedMonths.slice(0, Math.min(5, sortedMonths.length)));
-          }
           // Initialize attendance input from saved data
           const initialAtt: { [key: string]: string } = {};
+          const savedMonthKeys = new Set<string>();
           data.students.forEach(student => {
             months.forEach(m => {
               const key = `${student.student_id}_${m.month}_${m.year}`;
-              if (savedAtt[key]) {
+              if (savedAtt[key] && savedAtt[key].present_days > 0) {
                 initialAtt[key] = savedAtt[key].present_days.toString();
+                savedMonthKeys.add(`${m.month}_${m.year}`);
               } else {
                 initialAtt[key] = '';
               }
             });
           });
           setAttendanceInput(initialAtt);
+          // Auto-select only months that have saved attendance with present_days > 0
+          const autoSelected = sortedMonths.filter(m => savedMonthKeys.has(`${m.month}_${m.year}`));
+          setSelectedAttMonths(autoSelected);
           setShowAttendance(months.length > 0);
         } catch (err) {
           console.error('Failed to fetch attendance months:', err);
@@ -210,6 +214,7 @@ const MarksEntry: React.FC = () => {
     setSelectedAttMonths([]);
     setAttendanceInput({});
     setShowAttendance(false);
+    setGeneralSearch('');
     setError('');
     setSuccess('');
   };
@@ -273,34 +278,52 @@ const MarksEntry: React.FC = () => {
 
       const result = await marksEntryService.updateMarks(request);
 
-      // Also save attendance if months are selected
+      // Also save/clear attendance if months are selected
       let attMsg = '';
       if (selectedAttMonths.length > 0) {
-        const attEntries: StudentAttendanceEntry[] = [];
+        const entries: StudentAttendanceEntry[] = [];
         gridData.students.forEach(student => {
           selectedAttMonths.forEach(m => {
             const aKey = `${student.student_id}_${m.month}_${m.year}`;
             const aVal = attendanceInput[aKey];
-            if (aVal !== undefined && aVal !== '') {
-              attEntries.push({ student_id: student.student_id, month: m.month, year: m.year, total_working_days: m.total_working_days, present_days: parseInt(aVal) });
-            }
+            const parsed = aVal !== undefined && aVal !== '' ? parseInt(aVal) : 0;
+            entries.push({ student_id: student.student_id, month: m.month, year: m.year, total_working_days: m.total_working_days, present_days: isNaN(parsed) ? 0 : parsed });
           });
         });
-        if (attEntries.length > 0) {
-          const attResult = await marksEntryService.saveAttendance({
-            exam_type_id: gridData.exam_type_id, academic_year_id: gridData.academic_year_id, class_section_id: gridData.class_section_id, entries: attEntries,
-          });
-          attMsg = ` | Attendance: ${attResult.created} created, ${attResult.updated} updated`;
+        const attBase = { exam_type_id: gridData.exam_type_id, academic_year_id: gridData.academic_year_id, class_section_id: gridData.class_section_id };
+        if (entries.length > 0) {
+          const r = await marksEntryService.saveAttendance({ ...attBase, entries });
+          attMsg = ` | Att: ${r.created} created, ${r.updated} updated`;
         }
+        // Deselect months where all students now have empty or 0 input
+        setSelectedAttMonths(selectedAttMonths.filter(m =>
+          gridData.students.some(s => {
+            const aVal = attendanceInput[`${s.student_id}_${m.month}_${m.year}`];
+            const parsed = aVal !== undefined && aVal !== '' ? parseInt(aVal) : NaN;
+            return !isNaN(parsed) && parsed > 0;
+          })
+        ));
       }
 
       setSuccess(`Marks updated successfully! (${result.created} created, ${result.updated} updated)${attMsg}`);
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to update');
+      const detail = err.response?.data?.detail;
+      setError(Array.isArray(detail) ? (detail[0]?.msg || 'Validation error') : (detail || 'Failed to update'));
     } finally {
       setSaving(false);
     }
   };
+
+  // Filter students by search term
+  const searchTerm = generalSearch.toLowerCase().trim();
+  const filteredStudents = gridData
+    ? (searchTerm
+        ? gridData.students.filter(s =>
+            (s.student_name || '').toLowerCase().includes(searchTerm) ||
+            (s.admission_number || '').toLowerCase().includes(searchTerm)
+          )
+        : gridData.students)
+    : [];
 
   if (initialLoading) {
     return (
@@ -438,7 +461,7 @@ const MarksEntry: React.FC = () => {
           {/* Teal top bar */}
           <div className="h-1 bg-teal-500 rounded-t-lg"></div>
           {/* Quick Fill Actions */}
-          <div className="flex gap-2 px-4 py-2 border-b border-gray-200 bg-gray-50 sticky top-0 z-10">
+          <div className="flex flex-wrap gap-2 px-4 py-2 border-b border-gray-200 bg-gray-50 sticky top-0 z-10 items-center">
             <button className="bg-green-500 hover:bg-green-600 text-white px-3 py-1 rounded text-xs font-medium" onClick={() => {
               // Fill all as present (empty)
               const updated = { ...marksInput };
@@ -475,6 +498,18 @@ const MarksEntry: React.FC = () => {
             <button className="bg-orange-600 hover:bg-orange-700 text-white px-3 py-1 rounded text-xs font-medium" onClick={handleUpdateMarks} disabled={saving}>
               {saving ? 'Saving All...' : 'Save All'}
             </button>
+            <div className="ml-auto flex items-center gap-2">
+              <input
+                type="text"
+                value={generalSearch}
+                onChange={(e) => setGeneralSearch(e.target.value)}
+                placeholder="🔍 Filter by name or admission no..."
+                className="px-3 py-1 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 w-64"
+              />
+              {searchTerm && (
+                <span className="text-xs text-gray-500">{filteredStudents.length}/{gridData.students.length}</span>
+              )}
+            </div>
           </div>
           {/* Summary Feedback */}
           <div className="px-4 py-2 border-b border-gray-200 bg-gray-50">
@@ -507,6 +542,18 @@ const MarksEntry: React.FC = () => {
                     type="button"
                     onClick={() => {
                       if (isSel) {
+                        // Deselect: clear inputs + immediately delete from DB by sending present_days=0
+                        const newInput = { ...attendanceInput };
+                        if (gridData) {
+                          gridData.students.forEach(s => { newInput[`${s.student_id}_${m.month}_${m.year}`] = ''; });
+                          marksEntryService.saveAttendance({
+                            exam_type_id: gridData.exam_type_id,
+                            academic_year_id: gridData.academic_year_id,
+                            class_section_id: gridData.class_section_id,
+                            entries: gridData.students.map(s => ({ student_id: s.student_id, month: m.month, year: m.year, total_working_days: m.total_working_days, present_days: 0 }))
+                          }).catch(err => console.error('Failed to delete attendance:', err));
+                        }
+                        setAttendanceInput(newInput);
                         setSelectedAttMonths(prev => prev.filter(sm => !(sm.month === m.month && sm.year === m.year)));
                       } else if (selectedAttMonths.length < 5) {
                         setSelectedAttMonths(prev => [...prev, m]);
@@ -524,9 +571,9 @@ const MarksEntry: React.FC = () => {
             </div>
           )}
           {/* Table */}
-          <div className="overflow-x-auto">
+          <div className="overflow-auto" style={{ maxHeight: 'calc(100vh - 320px)' }}>
             <table className="min-w-full">
-              <thead className="sticky top-[56px] z-10 bg-gray-50">
+              <thead className="sticky top-0 z-10 bg-gray-50">
                 <tr className="bg-gray-50">
                   <th className="px-4 py-2 text-left text-sm font-medium text-gray-700 border-b sticky left-0 bg-gray-50">Student Name</th>
                   <th className="px-4 py-2 text-left text-xs font-medium text-gray-700 border-b sticky left-32 bg-gray-50">Admission No</th>
@@ -560,14 +607,14 @@ const MarksEntry: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {gridData.students.length === 0 ? (
+                {filteredStudents.length === 0 ? (
                   <tr>
                     <td colSpan={gridData.subjects.length + 3 + selectedAttMonths.length * 2} className="px-4 py-8 text-center text-gray-500">
-                      No students found in this class section.
+                      {searchTerm ? 'No students match your search.' : 'No students found in this class section.'}
                     </td>
                   </tr>
                 ) : (
-                  gridData.students.map((student, index) => (
+                  filteredStudents.map((student, index) => (
                     <tr key={student.student_id} className={index % 2 === 1 ? 'bg-gray-50' : 'bg-white'}>
                       <td className="px-4 py-3 text-sm text-indigo-600 sticky left-0 bg-white">
                         {student.student_name}
@@ -588,7 +635,12 @@ const MarksEntry: React.FC = () => {
                               <input
                                 type="number"
                                 value={presentVal}
-                                onChange={e => setAttendanceInput(prev => ({ ...prev, [attKey]: e.target.value }))}
+                                onChange={e => {
+                                  const v = e.target.value;
+                                  if (v === '' || isNaN(parseInt(v))) { setAttendanceInput(prev => ({ ...prev, [attKey]: v })); return; }
+                                  const num = parseInt(v);
+                                  setAttendanceInput(prev => ({ ...prev, [attKey]: num > m.total_working_days ? String(m.total_working_days) : num < 0 ? '0' : String(num) }));
+                                }}
                                 min={0}
                                 max={m.total_working_days}
                                 className={`w-14 px-1 py-1 border rounded text-center text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 ${
@@ -679,25 +731,34 @@ const MarksEntry: React.FC = () => {
                                 subjects
                               };
                               const result = await marksEntryService.updateMarks(request);
-                              // Save attendance for this student
+                              // Save/clear attendance for this student
                               let attMsg = '';
                               if (selectedAttMonths.length > 0) {
-                                const attEntries: StudentAttendanceEntry[] = [];
+                                const entries: StudentAttendanceEntry[] = [];
                                 selectedAttMonths.forEach(m => {
                                   const aKey = `${student.student_id}_${m.month}_${m.year}`;
                                   const aVal = attendanceInput[aKey];
-                                  if (aVal !== undefined && aVal !== '') {
-                                    attEntries.push({ student_id: student.student_id, month: m.month, year: m.year, total_working_days: m.total_working_days, present_days: parseInt(aVal) });
-                                  }
+                                  const parsed = aVal !== undefined && aVal !== '' ? parseInt(aVal) : 0;
+                                  entries.push({ student_id: student.student_id, month: m.month, year: m.year, total_working_days: m.total_working_days, present_days: isNaN(parsed) ? 0 : parsed });
                                 });
-                                if (attEntries.length > 0) {
-                                  const ar = await marksEntryService.saveAttendance({ exam_type_id: gridData.exam_type_id, academic_year_id: gridData.academic_year_id, class_section_id: gridData.class_section_id, entries: attEntries });
-                                  attMsg = ` | Att: ${ar.created}+${ar.updated}`;
+                                const attBase = { exam_type_id: gridData.exam_type_id, academic_year_id: gridData.academic_year_id, class_section_id: gridData.class_section_id };
+                                if (entries.length > 0) {
+                                  const r = await marksEntryService.saveAttendance({ ...attBase, entries });
+                                  attMsg = ` | Att: ${r.created} created, ${r.updated} updated`;
                                 }
+                                // Deselect months where all students have empty or 0 input
+                                setSelectedAttMonths(selectedAttMonths.filter(m =>
+                                  gridData.students.some(s => {
+                                    const aVal = attendanceInput[`${s.student_id}_${m.month}_${m.year}`];
+                                    const parsed = aVal !== undefined && aVal !== '' ? parseInt(aVal) : NaN;
+                                    return !isNaN(parsed) && parsed > 0;
+                                  })
+                                ));
                               }
                               setSuccess(`Updated ${student.student_name}! (Marks: ${result.created}+${result.updated}${attMsg})`);
                             } catch (err: any) {
-                              setError(err.response?.data?.detail || 'Failed to update');
+                              const detail = err.response?.data?.detail;
+                              setError(Array.isArray(detail) ? (detail[0]?.msg || 'Validation error') : (detail || 'Failed to update'));
                             } finally {
                               setSaving(false);
                             }

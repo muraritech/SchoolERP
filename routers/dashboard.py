@@ -7,7 +7,7 @@ from database import get_db
 from models import (
     Student, Class, User, Role, AcademicYear, ClassSection, ClassName, Section,
     AttendanceLog, Subject, ExamType, StudentExamMark, SubjectClassSection,
-    FeePayment, FeeStructure, Staff, Department, GradeCriteria
+    FeePayment, FeeStructure, Staff, Department, GradeCriteria, ClassTeacherMapping
 )
 from auth import get_current_user
 import pandas as pd
@@ -82,11 +82,13 @@ async def get_dashboard_stats(
         AttendanceLog.attendance_date == today
     ).first()
 
-    present_today = attendance_agg.present or 0
-    absent_today = attendance_agg.absent or 0
+    present_only_today = attendance_agg.present or 0
+    absent_marked_today = attendance_agg.absent or 0
     late_today = attendance_agg.late or 0
+    present_today = present_only_today + late_today  # late counts as present (consistent with attendance summary)
     marked_count = attendance_agg.marked_count or 0
     not_marked_today = max(0, total_students - marked_count)
+    absent_today = absent_marked_today + not_marked_today  # not marked = absent (consistent with attendance summary)
 
     attendance_percentage = round(
         (present_today / total_students * 100) if total_students > 0 else 0, 1
@@ -110,9 +112,9 @@ async def get_dashboard_stats(
             "date": record.attendance_date.isoformat(),
             "day": record.attendance_date.strftime("%a"),
             "present": record.present,
-            "absent": record.absent,
+            "absent": record.absent + max(0, total_students - (record.present + record.absent + record.late)),
             "late": record.late,
-            "total": record.total
+            "total": total_students
         }
         for record in weekly_attendance
     ]
@@ -136,8 +138,29 @@ async def get_dashboard_stats(
         Student.is_active == True
     ).group_by(Class.class_name).order_by(Class.class_name).all()
 
+    # Build class teacher lookup: class_name -> list of "section: Teacher Name"
+    class_teacher_rows = db.query(
+        ClassTeacherMapping, ClassSection, ClassName, Section, Staff
+    ).join(ClassSection, ClassTeacherMapping.class_section_id == ClassSection.id
+    ).join(ClassName, ClassSection.class_name_id == ClassName.id
+    ).join(Section, ClassSection.section_id == Section.id
+    ).join(Staff, ClassTeacherMapping.staff_id == Staff.id).all()
+
+    # Group by class_name: { "Class 1": ["Lily: Arun Kumar", "Rose: Priya S"] }
+    teacher_by_class: dict = {}
+    for row in class_teacher_rows:
+        ctm, cs, cn, sec, s = row
+        class_name = cn.name
+        teacher_name = f"{s.first_name} {s.last_name or ''}".strip()
+        entry = f"{sec.name}: {teacher_name}"
+        teacher_by_class.setdefault(class_name, []).append(entry)
+
     class_wise_students = [
-        {"class_name": row.class_name, "count": row.count}
+        {
+            "class_name": row.class_name,
+            "count": row.count,
+            "class_teachers": teacher_by_class.get(row.class_name, []),
+        }
         for row in class_distribution
     ]
 
@@ -247,6 +270,149 @@ async def get_dashboard_stats(
         },
         "recent_students": recent_student_list,
         "generated_at": datetime.utcnow().isoformat()
+    }
+
+
+@router.get("/parent", summary="Get Parent Dashboard")
+async def get_parent_dashboard(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Dashboard for parent users - returns data for students linked to their mobile number.
+    Shows: student info, attendance, fees, recent exam results.
+    """
+    today = date.today()
+
+    # Find students linked to this user via user_id OR mobile_number matching user's phone
+    students = db.query(Student).filter(
+        Student.is_active == True,
+        (Student.user_id == current_user.id) | (Student.mobile_number == current_user.phone)
+    ).all()
+
+    if not students:
+        return {
+            "students": [],
+            "message": "No students linked to this account"
+        }
+
+    student_ids = [s.id for s in students]
+
+    # Build student details with attendance and fee info
+    student_list = []
+    total_fees_pending = 0
+
+    current_ay = db.query(AcademicYear).filter(AcademicYear.is_current == True).first()
+
+    for student in students:
+        # Class info
+        class_name = ""
+        if student.class_info:
+            class_name = student.class_info.name
+
+        # Attendance stats for this student (current month)
+        first_of_month = today.replace(day=1)
+        att_stats = db.query(
+            func.sum(case((AttendanceLog.status == "present", 1), else_=0)).label("present"),
+            func.sum(case((AttendanceLog.status == "absent", 1), else_=0)).label("absent"),
+            func.sum(case((AttendanceLog.status == "late", 1), else_=0)).label("late"),
+            func.count(AttendanceLog.id).label("total"),
+        ).filter(
+            AttendanceLog.student_id == student.id,
+            AttendanceLog.attendance_date >= first_of_month,
+            AttendanceLog.attendance_date <= today
+        ).first()
+
+        present = att_stats.present or 0
+        absent = att_stats.absent or 0
+        late = att_stats.late or 0
+        total_days = att_stats.total or 0
+        att_percentage = round((present / total_days * 100) if total_days > 0 else 0, 1)
+
+        # Today's attendance
+        today_att = db.query(AttendanceLog.status).filter(
+            AttendanceLog.student_id == student.id,
+            AttendanceLog.attendance_date == today
+        ).first()
+        today_status = today_att.status if today_att else "not_marked"
+
+        # Fee info for this student
+        student_fees_paid = 0
+        student_fees_total = 0
+        if current_ay:
+            student_fees_paid = db.query(
+                func.coalesce(func.sum(FeePayment.amount_paid), 0)
+            ).filter(
+                FeePayment.student_id == student.id,
+                FeePayment.academic_year_id == current_ay.id,
+                FeePayment.status == "completed"
+            ).scalar() or 0
+
+            # Get fee structure for this student's class
+            if student.class_info:
+                class_name_obj = db.query(ClassName).filter(
+                    ClassName.name.ilike(f"%{student.class_info.class_name}%")
+                ).first()
+                if class_name_obj:
+                    fee_structures = db.query(FeeStructure).filter(
+                        FeeStructure.academic_year_id == current_ay.id,
+                        FeeStructure.class_name_id == class_name_obj.id,
+                        FeeStructure.is_active == True
+                    ).all()
+                    student_fees_total = sum(fs.amount for fs in fee_structures)
+
+        fees_pending = max(0, float(student_fees_total) - float(student_fees_paid))
+        total_fees_pending += fees_pending
+
+        # Recent exam results
+        recent_marks = db.query(
+            StudentExamMark, ExamType.name.label("exam_name"),
+            Subject.name.label("subject_name")
+        ).join(ExamType, StudentExamMark.exam_type_id == ExamType.id).join(
+            Subject, StudentExamMark.subject_id == Subject.id
+        ).filter(
+            StudentExamMark.student_id == student.id
+        ).order_by(StudentExamMark.id.desc()).limit(5).all()
+
+        exam_results = []
+        for mark, exam_name, subject_name in recent_marks:
+            percentage = round((mark.marks_obtained / mark.max_marks * 100) if mark.max_marks > 0 else 0, 1)
+            grade, _ = _get_grade_for_percentage(db, percentage)
+            exam_results.append({
+                "exam": exam_name,
+                "subject": subject_name,
+                "marks": mark.marks_obtained,
+                "max_marks": mark.max_marks,
+                "percentage": percentage,
+                "grade": grade,
+            })
+
+        student_list.append({
+            "id": student.id,
+            "name": f"{student.first_name} {student.surname or ''}".strip(),
+            "admission_number": student.admission_number,
+            "class": class_name,
+            "photo_thumbnail": student.photo_thumbnail,
+            "attendance": {
+                "today": today_status,
+                "month_present": present,
+                "month_absent": absent,
+                "month_late": late,
+                "month_total": total_days,
+                "percentage": att_percentage,
+            },
+            "fees": {
+                "total": float(student_fees_total),
+                "paid": float(student_fees_paid),
+                "pending": fees_pending,
+            },
+            "recent_results": exam_results,
+        })
+
+    return {
+        "students": student_list,
+        "total_fees_pending": total_fees_pending,
+        "generated_at": datetime.utcnow().isoformat(),
     }
 
 

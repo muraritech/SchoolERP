@@ -263,4 +263,174 @@ code {
   *, *::before, *::after {
     transition: none !important;
   }
+
+  /* ===== Report Card: fit everything on one page ===== */
+  .report-card-print {
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+  }
+
+  /* Header */
+  .report-card-print > div:first-child {
+    padding: 8px 14px !important;
+  }
+  .report-card-print > div:first-child h1 {
+    font-size: 16px !important;
+  }
+  .report-card-print > div:first-child p,
+  .report-card-print > div:first-child .text-lg {
+    font-size: 11px !important;
+  }
+  .report-card-print > div:first-child .text-sm {
+    font-size: 10px !important;
+  }
+  .report-card-print > div:first-child .h-16 {
+    height: 36px !important;
+    width: 36px !important;
+  }
+  .report-card-print > div:first-child .w-10 {
+    width: 22px !important;
+    height: 22px !important;
+  }
+
+  /* Main content padding */
+  .report-card-print > .p-6 {
+    padding: 8px 14px !important;
+  }
+
+  /* All mb-6 gaps → tighter */
+  .report-card-print .mb-6 {
+    margin-bottom: 6px !important;
+  }
+  .report-card-print .mb-3 {
+    margin-bottom: 3px !important;
+  }
+  .report-card-print .mb-1 {
+    margin-bottom: 1px !important;
+  }
+
+  /* Grid gaps */
+  .report-card-print .gap-6 {
+    gap: 8px !important;
+  }
+  .report-card-print .gap-4 {
+    gap: 6px !important;
+  }
+  .report-card-print .gap-3 {
+    gap: 4px !important;
+  }
+  .report-card-print .gap-2 {
+    gap: 3px !important;
+  }
+
+  /* Exam & Student detail boxes */
+  .report-card-print .rounded-xl {
+    border-radius: 6px !important;
+  }
+  .report-card-print .p-5 {
+    padding: 6px 10px !important;
+  }
+  .report-card-print .p-4 {
+    padding: 5px 8px !important;
+  }
+
+  /* Section header icons - smaller */
+  .report-card-print .h-8.w-8 {
+    height: 20px !important;
+    width: 20px !important;
+  }
+  .report-card-print .h-8.w-8 svg {
+    width: 14px !important;
+    height: 14px !important;
+  }
+  .report-card-print .h-14 {
+    height: 34px !important;
+    width: 34px !important;
+  }
+
+  /* Table cells */
+  .report-card-print table th {
+    padding: 3px 6px !important;
+    font-size: 9px !important;
+  }
+  .report-card-print table td {
+    padding: 2px 6px !important;
+    font-size: 10px !important;
+  }
+  .report-card-print table .py-3 {
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+  }
+
+  /* Summary cards */
+  .report-card-print .grid-cols-5 .text-2xl {
+    font-size: 14px !important;
+  }
+  .report-card-print .grid-cols-5 .text-xs {
+    font-size: 8px !important;
+  }
+  .report-card-print .grid-cols-5 > div {
+    padding: 4px 6px !important;
+  }
+
+  /* Remarks */
+  .report-card-print .bg-gradient-to-r.from-indigo-50 {
+    padding: 5px 10px !important;
+  }
+  .report-card-print .bg-gradient-to-r.from-indigo-50 h4 {
+    font-size: 10px !important;
+    margin-bottom: 1px !important;
+  }
+  .report-card-print .bg-gradient-to-r.from-indigo-50 p {
+    font-size: 9px !important;
+  }
+
+  /* Performance bars */
+  .report-card-print .space-y-4 > div {
+    margin-top: 3px !important;
+    margin-bottom: 0 !important;
+  }
+  .report-card-print .h-6 {
+    height: 16px !important;
+  }
+  .report-card-print .w-28 {
+    width: 80px !important;
+    font-size: 9px !important;
+  }
+
+  /* Legend */
+  .report-card-print .pt-4 {
+    padding-top: 3px !important;
+  }
+  .report-card-print .mt-4 {
+    margin-top: 3px !important;
+  }
+  .report-card-print .w-4.h-4 {
+    width: 10px !important;
+    height: 10px !important;
+  }
+
+  /* Footer */
+  .report-card-print > div:last-child {
+    padding: 3px 14px !important;
+  }
+
+  /* Font sizes override */
+  .report-card-print .text-sm {
+    font-size: 9px !important;
+  }
+  .report-card-print .text-xs {
+    font-size: 8px !important;
+  }
+  .report-card-print .font-semibold {
+    font-size: inherit !important;
+  }
+
+  /* Attendance section */
+  .report-card-print .space-y-1 > div {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+  }
 }
