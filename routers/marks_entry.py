@@ -395,6 +395,8 @@ async def save_attendance(
     updated_count = 0
 
     for entry in data.entries:
+        if entry.present_days > entry.total_working_days:
+            raise HTTPException(status_code=400, detail=f"Present days ({entry.present_days}) cannot exceed working days ({entry.total_working_days})")
         existing = db.query(StudentExamAttendance).filter(
             StudentExamAttendance.student_id == entry.student_id,
             StudentExamAttendance.exam_type_id == data.exam_type_id,
@@ -408,7 +410,11 @@ async def save_attendance(
             )
         existing = existing.first()
 
-        if existing:
+        if entry.present_days == 0:
+            # present_days 0 means delete the record
+            if existing:
+                db.delete(existing)
+        elif existing:
             existing.total_working_days = entry.total_working_days
             existing.present_days = entry.present_days
             updated_count += 1
