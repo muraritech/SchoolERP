@@ -1,4 +1,5 @@
 import { ReportCard as ReportCardType, GradeScale } from '../../services/resultsService';
+import schoolSettingsService, { SchoolSettings } from '../../services/schoolSettingsService';
 
 interface AttendanceMonth {
   month: number;
@@ -21,9 +22,14 @@ interface ReportCardProps {
   gradeScale: GradeScale[];
   displayMarks: boolean;
   isLast: boolean;
+  schoolSettings?: SchoolSettings | null;
 }
 
-const ReportCard = ({ reportCard, examName, academicYear, gradeScale, displayMarks, isLast }: ReportCardProps) => {
+const ReportCard = ({ reportCard, examName, academicYear, gradeScale, displayMarks, isLast, schoolSettings }: ReportCardProps) => {
+  const logoUrl = schoolSettings ? schoolSettingsService.getLogoUrl(schoolSettings) : null;
+  const schoolName = schoolSettings?.school_name || 'KRISHNAVENI TALENT HIGH SCHOOL';
+  const schoolAddress = schoolSettings?.address || 'Dwaraka Nagar, Bandlaguda Jagir, Gandipet Mandal, R.R.Dist., Hyderabad.';
+  const affiliation = schoolSettings?.affiliation || 'Recognised by the Govt. of Telangana';
   const getPercentageColor = (percentage: number) => {
     if (percentage >= 90) return 'text-emerald-600';
     if (percentage >= 75) return 'text-blue-600';
@@ -55,25 +61,34 @@ const ReportCard = ({ reportCard, examName, academicYear, gradeScale, displayMar
 
   return (
     <div className={`report-card-print bg-white rounded-xl shadow-lg overflow-hidden ${!isLast ? 'break-after-page' : ''}`}>
-      {/* Header */}
-      <div className="bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 px-6 py-5 text-white">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <div className="h-16 w-16 bg-white/20 rounded-xl flex items-center justify-center">
-              <svg className="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 14l9-5-9-5-9 5 9 5z" />
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z" />
-              </svg>
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-wide">KRISHNAVENI TALENT SCHOOL</h1>
-              <p className="text-white/80 text-sm">Excellence in Education</p>
+      {/* School Header */}
+      <div style={{ background: '#fefce8', borderBottom: '3px solid #1e3a5f', padding: '12px 20px' }}>
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            {/* Logo inline with name */}
+            {logoUrl ? (
+              <img src={logoUrl} alt="School Logo" style={{ height: '64px', width: '64px', objectFit: 'contain', flexShrink: 0 }} />
+            ) : (
+              <div style={{ height: '64px', width: '64px', borderRadius: '50%', border: '3px solid #1e3a5f', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f0f4ff', flexShrink: 0 }}>
+                <svg width="40" height="40" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M22 3L4 11V25C4 34 22 42 22 42C22 42 40 34 40 25V11L22 3Z" fill="#1e3a5f" />
+                  <text x="22" y="27" textAnchor="middle" fill="white" fontSize="11" fontWeight="bold" fontFamily="serif">KTB</text>
+                </svg>
+              </div>
+            )}
+            <span style={{ fontSize: '26px', fontWeight: '900', color: '#1e3a5f', letterSpacing: '2px', fontFamily: 'Georgia, serif', lineHeight: '1' }}>{schoolName.replace(/HIGH SCHOOL/i, '').trim()}</span>
+            <div style={{ background: '#b91c1c', color: 'white', padding: '3px 10px', borderRadius: '3px', fontSize: '13px', fontWeight: '900', lineHeight: '1.3', textAlign: 'center', letterSpacing: '1px' }}>
+              <div>HIGH</div>
+              <div>SCHOOL</div>
             </div>
           </div>
-          <div className="text-right">
-            <div className="text-lg font-semibold">Progress Report</div>
-            <div className="text-white/80 text-sm">{academicYear || 'Academic Year'}</div>
-          </div>
+          <div style={{ fontSize: '11.5px', color: '#374151', marginTop: '3px', fontStyle: 'italic' }}>({affiliation})</div>
+          <div style={{ fontSize: '12px', color: '#be185d', fontWeight: '700', marginTop: '2px' }}>{schoolAddress}</div>
+        </div>
+        {/* Report label bar */}
+        <div style={{ marginTop: '8px', background: '#1e3a5f', borderRadius: '3px', padding: '4px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ color: 'white', fontSize: '13px', fontWeight: '700', letterSpacing: '1px' }}>PROGRESS REPORT</span>
+          <span style={{ color: '#93c5fd', fontSize: '12px' }}>{academicYear || ''}</span>
         </div>
       </div>
 

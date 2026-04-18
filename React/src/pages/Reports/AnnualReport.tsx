@@ -8,6 +8,7 @@ import reportService, {
   ClassSectionOption,
   StudentOption,
   AnnualAttendanceMonth,
+  AnnualSubjectWiseMark,
 } from '../../services/reportService';
 import scholasticService, {
   ScholasticGridResponse,
@@ -18,6 +19,7 @@ import scholasticService, {
   ScholasticReportStudent,
 } from '../../services/scholasticService';
 import academicYearService, { AcademicYear } from '../../services/academicYearService';
+import schoolSettingsService, { SchoolSettings } from '../../services/schoolSettingsService';
 
 const DEFAULT_LEVELS: LevelConfig[] = [
   { level_name: 'Formative Tests (F I+F II+F III+F IV)', exam_type_ids: [], weightage_pct: 25 },
@@ -55,6 +57,7 @@ const AnnualReport: React.FC = () => {
   const [savingScholastic, setSavingScholastic] = useState(false);
   const [scholasticSuccess, setScholasticSuccess] = useState('');
   const [scholasticReport, setScholasticReport] = useState<ScholasticStudentReport | null>(null);
+  const [schoolSettings, setSchoolSettings] = useState<SchoolSettings | null>(null);
 
   const GRADE_OPTIONS = ['A+', 'A', 'B+', 'B', 'C+', 'C', 'D', 'E', ''];
   const TERM_OPTIONS = [{ value: 1, label: 'Term I' }, { value: 2, label: 'Term II' }, { value: 3, label: 'Term III' }];
@@ -64,8 +67,12 @@ const AnnualReport: React.FC = () => {
   useEffect(() => {
     (async () => {
       try {
-        const years = await academicYearService.listAcademicYears(false);
+        const [years, settings] = await Promise.all([
+          academicYearService.listAcademicYears(false),
+          schoolSettingsService.get().catch(() => null)
+        ]);
         setAcademicYears(years);
+        if (settings) setSchoolSettings(settings);
         const current = years.find(y => y.is_current) || years[0];
         if (current) setSelectedAcademicYearId(current.id);
       } catch { setError('Failed to load academic years'); }
@@ -277,43 +284,40 @@ const AnnualReport: React.FC = () => {
     win.document.write(`
       <html><head><title>Annual Report</title>
       <style>
-        @page { size: A4; margin: 10mm; }
+        @page { size: A4; margin: 8mm; }
+        html, body { height: 100%; }
         * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
-        body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; color: #222; }
-        .report-card { page-break-after: always; padding: 20px; border: 2px solid #1e3a5f; margin-bottom: 20px; }
+        body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11px; color: #222; min-height: 100vh; height: 100vh; }
+        .report-card { page-break-after: always; padding: 12px 16px; border: 2px solid #1e3a5f; display: flex; flex-direction: column; min-height: 100vh; height: 100vh; }
         .report-card:last-child { page-break-after: auto; }
-        h2 { text-align: center; background: #6a1b9a; color: white; padding: 8px; font-size: 18px; letter-spacing: 2px; margin-bottom: 12px; }
-        .student-info { margin-bottom: 10px; font-size: 12px; }
-        .student-info td { padding: 2px 10px; }
-        table.main-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-        table.main-table th, table.main-table td { border: 1px solid #999; padding: 6px 8px; text-align: center; }
-        table.main-table th { background: #e3f2fd; font-size: 11px; }
-        .result-box { display: flex; gap: 30px; margin: 10px 0; font-weight: bold; font-size: 14px; align-items: center; justify-content: center; }
-        .result-box span { padding: 5px 15px; border: 1px solid #999; }
-        .result-box .cg { background: #fce4ec; }
-        .result-box .cgpa { background: #e8f5e9; }
-        .attendance-table { width: 100%; border-collapse: collapse; margin: 10px 0; }
-        .attendance-table th { background: #fff9c4; padding: 3px 4px; border: 1px solid #999; font-size: 9px; }
-        .attendance-table td { padding: 3px 4px; border: 1px solid #999; text-align: center; font-size: 10px; }
-        .perf-section { margin: 10px 0; border: 1px solid #ccc; padding: 8px; }
-        .perf-bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-        .perf-bar-label { width: 80px; font-size: 10px; font-weight: 500; }
-        .perf-bar-track { flex: 1; height: 14px; background: #f3f3f3; border-radius: 7px; overflow: hidden; position: relative; }
-        .perf-bar-fill { height: 100%; border-radius: 7px; display: flex; align-items: center; justify-content: flex-end; padding-right: 4px; }
-        .perf-bar-fill span { font-size: 8px; color: white; font-weight: bold; }
-        .perf-legend { display: flex; justify-content: center; gap: 16px; margin-top: 8px; padding-top: 6px; border-top: 1px solid #eee; font-size: 9px; }
-        .perf-legend-dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 4px; vertical-align: middle; }
-        .remarks-box { border: 1px solid #999; padding: 10px; margin: 10px 0; min-height: 60px; }
-        .signatures { display: flex; justify-content: space-between; margin-top: 30px; font-size: 11px; }
-        .signatures div { text-align: center; border-top: 1px solid #333; padding-top: 5px; min-width: 150px; }
+        .report-card-body { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+        h2 { text-align: center; background: #6a1b9a; color: white; padding: 6px; font-size: 16px; letter-spacing: 2px; margin-bottom: 8px; }
+        table { width: 100%; border-collapse: collapse; }
+        .attendance-table { margin: 4px 0; }
+        .attendance-table th { background: #fff9c4; padding: 2px 3px; border: 1px solid #999; font-size: 8px; }
+        .attendance-table td { padding: 2px 3px; border: 1px solid #999; text-align: center; font-size: 9px; }
+        .perf-section { margin: 4px 0; border: 1px solid #ccc; padding: 6px; }
+        .remarks-box { border: 1px solid #999; padding: 6px; margin: 4px 0; }
         .no-print { display: none !important; }
-        .scholastic-back { page-break-before: always; padding: 20px; border: 2px solid #1e3a5f; }
-        .scholastic-back h2 { text-align: center; background: #1565c0; color: white; padding: 8px; font-size: 16px; letter-spacing: 2px; margin-bottom: 12px; }
-        table.schol-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-        table.schol-table th, table.schol-table td { border: 1px solid #999; padding: 4px 6px; text-align: center; font-size: 11px; }
-        table.schol-table th { background: #e3f2fd; font-size: 10px; font-weight: 600; }
-        table.schol-table td.cat-header { background: #e8eaf6; font-weight: 700; text-align: left; font-size: 11px; }
-        table.schol-table td.param-name { text-align: left; padding-left: 12px; font-size: 10px; }
+        .print-remarks { display: block !important; }
+        .summary-cards { display: flex; gap: 6px; justify-content: center; margin: 6px 0; }
+        .summary-card { flex: 1; text-align: center; border: 1px solid #ddd; border-radius: 6px; padding: 5px 4px; }
+        .summary-card .val { font-size: 13px; font-weight: 700; }
+        .summary-card .lbl { font-size: 8px; color: #666; margin-top: 2px; }
+        .promoted-row { display: flex; align-items: center; gap: 30px; justify-content: center; margin: 6px 0; }
+        .promoted-row .chk { width: 18px; height: 18px; border: 1px solid #999; display: inline-flex; align-items: center; justify-content: center; margin-right: 4px; }
+        .signatures-row { display: flex; justify-content: space-between; margin-top: 16px; font-size: 10px; }
+        .signatures-row > div { text-align: center; border-top: 1px solid #333; padding-top: 4px; min-width: 120px; }
+        .student-info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 20px; font-size: 10px; margin-bottom: 6px; }
+        .student-info-grid .right { text-align: right; }
+        .flex-grow-spacer { flex: 1; }
+        .scholastic-back { page-break-before: always; padding: 16px; border: 2px solid #1e3a5f; }
+        .scholastic-back h2 { text-align: center; background: #1565c0; color: white; padding: 6px; font-size: 14px; letter-spacing: 2px; margin-bottom: 8px; }
+        table.schol-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+        table.schol-table th, table.schol-table td { border: 1px solid #999; padding: 3px 4px; text-align: center; font-size: 10px; }
+        table.schol-table th { background: #e3f2fd; font-size: 9px; font-weight: 600; }
+        table.schol-table td.cat-header { background: #e8eaf6; font-weight: 700; text-align: left; font-size: 10px; }
+        table.schol-table td.param-name { text-align: left; padding-left: 10px; font-size: 9px; }
       </style></head><body>
       ${content.innerHTML}
       </body></html>
@@ -623,6 +627,7 @@ const AnnualReport: React.FC = () => {
                   gradeScale={reportData.grade_scale}
                   remarks={remarks[student.student_id] || ''}
                   onRemarksChange={(val) => setRemarks(prev => ({ ...prev, [student.student_id]: val }))}
+                  schoolSettings={schoolSettings}
                 />
                 {/* Scholastic Back Page */}
                 {scholasticReport && scholStudent && (
@@ -633,6 +638,7 @@ const AnnualReport: React.FC = () => {
                     academicYear={reportData.academic_year || ''}
                     className={scholasticReport.class_name}
                     sectionName={scholasticReport.section_name}
+                    schoolSettings={schoolSettings}
                   />
                 )}
               </React.Fragment>
@@ -658,102 +664,149 @@ interface StudentReportCardProps {
   gradeScale: any[];
   remarks: string;
   onRemarksChange: (val: string) => void;
+  schoolSettings?: SchoolSettings | null;
 }
 
-const StudentReportCard: React.FC<StudentReportCardProps> = ({ student, academicYear, gradeScale, remarks, onRemarksChange }) => {
+const StudentReportCard: React.FC<StudentReportCardProps> = ({ student, academicYear, gradeScale, remarks, onRemarksChange, schoolSettings }) => {
+  const logoUrl = schoolSettings ? schoolSettingsService.getLogoUrl(schoolSettings) : null;
+  const schoolName = schoolSettings?.school_name || 'KRISHNAVENI TALENT HIGH SCHOOL';
+  const schoolAddress = schoolSettings?.address || 'Dwaraka Nagar, Bandlaguda Jagir, Gandipet Mandal, R.R.Dist., Hyderabad.';
+  const affiliation = schoolSettings?.affiliation || 'Recognised by the Govt. of Telangana';
   return (
     <div className="bg-white rounded-lg shadow mb-6 border-2 border-blue-900 overflow-hidden report-card">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-purple-800 to-purple-600 text-white text-center py-3">
-        <h2 className="text-xl font-bold tracking-widest uppercase">Annual Report</h2>
+      {/* School Header */}
+      <div style={{ background: '#fefce8', borderBottom: '3px solid #1e3a5f', padding: '8px 20px' }}>
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            {logoUrl ? (
+              <img src={logoUrl} alt="School Logo" style={{ height: '48px', width: '48px', objectFit: 'contain', flexShrink: 0 }} />
+            ) : (
+              <div style={{ height: '48px', width: '48px', borderRadius: '50%', border: '3px solid #1e3a5f', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f0f4ff', flexShrink: 0 }}>
+                <svg width="30" height="30" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M22 3L4 11V25C4 34 22 42 22 42C22 42 40 34 40 25V11L22 3Z" fill="#1e3a5f" />
+                  <text x="22" y="27" textAnchor="middle" fill="white" fontSize="11" fontWeight="bold" fontFamily="serif">KTB</text>
+                </svg>
+              </div>
+            )}
+            <span style={{ fontSize: '22px', fontWeight: '900', color: '#1e3a5f', letterSpacing: '2px', fontFamily: 'Georgia, serif', lineHeight: '1' }}>{schoolName.replace(/HIGH SCHOOL/i, '').trim()}</span>
+            <div style={{ color: '#dc2626', padding: '2px 8px', fontSize: '14px', fontWeight: '900', lineHeight: '1.2', textAlign: 'center', letterSpacing: '1px', fontFamily: 'Georgia, serif' }}>
+              <div>HIGH</div>
+              <div>SCHOOL</div>
+            </div>
+          </div>
+          <div style={{ fontSize: '10.5px', color: '#374151', marginTop: '2px', fontStyle: 'italic' }}>({affiliation})</div>
+          <div style={{ fontSize: '11px', color: '#be185d', fontWeight: '700', marginTop: '1px' }}>{schoolAddress}</div>
+        </div>
+        {/* Yellow accent strip */}
+        <div style={{ marginTop: '8px', background: '#fbbf24', height: '8px', borderRadius: '3px 3px 0 0' }}></div>
+        {/* Report label bar */}
+        <div style={{ background: '#1e3a5f', borderRadius: '0 0 3px 3px', padding: '5px 16px', textAlign: 'center' }}>
+          <span style={{ color: 'white', fontSize: '13px', fontWeight: '700', letterSpacing: '1px' }}>ANNUAL REPORT</span>
+          <span style={{ color: 'white', fontSize: '13px', fontWeight: '700', letterSpacing: '1px', marginLeft: '12px' }}>{academicYear}</span>
+        </div>
       </div>
 
-      <div className="p-5">
-        {/* Sub header */}
-        <div className="text-center mb-3">
-          <h3 className="text-sm font-semibold text-gray-600 uppercase tracking-wide">Scholastic Areas</h3>
-        </div>
-
+      <div className="p-3 flex flex-col flex-grow report-card-body" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         {/* Student info */}
-        <div className="grid grid-cols-2 gap-x-8 gap-y-1 mb-4 text-sm">
-          <div><span className="text-gray-500">Name:</span> <span className="font-semibold">{student.student_name}</span></div>
-          <div><span className="text-gray-500">Class:</span> <span className="font-semibold">{student.class_name} - {student.section_name}</span></div>
-          <div><span className="text-gray-500">Admission No:</span> <span className="font-semibold">{student.admission_number}</span></div>
-          <div><span className="text-gray-500">Academic Year:</span> <span className="font-semibold">{academicYear}</span></div>
-          {student.father_name && <div><span className="text-gray-500">Father/Guardian:</span> <span className="font-semibold">{student.father_name}</span></div>}
+        <div className="student-info-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1px 20px', fontSize: '10px', marginBottom: '6px' }}>
+          <div><span style={{ color: '#6b7280' }}>Name:</span> <span style={{ fontWeight: 600 }}>{student.student_name}</span></div>
+          <div style={{ textAlign: 'right' }}><span style={{ color: '#6b7280' }}>Class:</span> <span style={{ fontWeight: 600 }}>{student.class_name} - {student.section_name}</span></div>
+          <div><span style={{ color: '#6b7280' }}>Admission No:</span> <span style={{ fontWeight: 600 }}>{student.admission_number}</span></div>
+          <div style={{ textAlign: 'right' }}><span style={{ color: '#6b7280' }}>Academic Year:</span> <span style={{ fontWeight: 600 }}>{academicYear}</span></div>
+          {student.father_name && <div><span style={{ color: '#6b7280' }}>Father/Guardian:</span> <span style={{ fontWeight: 600 }}>{student.father_name}</span></div>}
         </div>
 
-        {/* Main Scholastic Table */}
-        <div className="overflow-x-auto mb-4">
-          <table className="min-w-full border-collapse border border-gray-400 main-table">
-            <thead>
-              <tr className="bg-blue-50">
-                <th className="border border-gray-400 px-4 py-2 text-left text-xs font-semibold text-gray-800 uppercase w-1/3">Level of Tests</th>
-                <th className="border border-gray-400 px-4 py-2 text-center text-xs font-semibold text-gray-800 uppercase" colSpan={3}>Average Value</th>
-                <th className="border border-gray-400 px-4 py-2 text-center text-xs font-semibold text-gray-800 uppercase">Weightages</th>
-              </tr>
-            </thead>
-            <tbody>
-              {student.levels.map((level, idx) => (
-                <tr key={idx} className={idx % 2 === 0 ? 'bg-yellow-50' : 'bg-white'}>
-                  <td className="border border-gray-400 px-4 py-2.5 text-sm text-gray-800">
-                    <div className="font-medium">{level.level_name}</div>
-                    {level.exam_names.length > 0 && (
-                      <div className="text-[10px] text-gray-400 mt-0.5">({level.exam_names.join(' + ')})</div>
-                    )}
-                  </td>
-                  <td className="border border-gray-400 px-3 py-2.5 text-center text-sm font-bold text-red-700">
-                    {level.average_value !== null ? level.average_value : '-'}
-                  </td>
-                  <td className="border border-gray-400 px-3 py-2.5 text-center text-sm font-semibold text-purple-700">
-                    {level.grade || '-'}
-                  </td>
-                  <td className="border border-gray-400 px-3 py-2.5 text-center text-sm font-bold text-blue-700">
-                    {level.grade_point !== null ? String(level.grade_point).padStart(2, '0') : '-'}
-                  </td>
-                  <td className="border border-gray-400 px-3 py-2.5 text-center text-sm font-semibold text-gray-700">
-                    {level.weightage_pct} %
-                  </td>
+        {/* Subject-wise Marks Table */}
+        {student.subject_wise_marks && student.subject_wise_marks.length > 0 && (
+          <div style={{ marginBottom: '4px', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'flex-start' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid #6b7280', fontSize: '10px', flex: 1 }}> 
+              <thead>
+                <tr style={{ background: '#1e3a5f', color: 'white' }}>
+                  <th style={{ border: '1px solid #9ca3af', padding: '3px 2px', textAlign: 'center', fontWeight: 600, width: '24px', fontSize: '11px' }}>S.No</th>
+                  <th style={{ border: '1px solid #9ca3af', padding: '3px 4px', textAlign: 'left', fontWeight: 600, fontSize: '11px' }}>Subject</th>
+                  <th style={{ border: '1px solid #9ca3af', padding: '3px 2px', textAlign: 'center', fontWeight: 600, fontSize: '10px' }}>FA1+2+3+4<br/>(25%)</th>
+                  <th style={{ border: '1px solid #9ca3af', padding: '3px 2px', textAlign: 'center', fontWeight: 600, fontSize: '10px' }}>SA-1<br/>(25%)</th>
+                  <th style={{ border: '1px solid #9ca3af', padding: '3px 2px', textAlign: 'center', fontWeight: 600, fontSize: '10px' }}>SA-2<br/>(50%)</th>
+                  <th style={{ border: '1px solid #9ca3af', padding: '3px 2px', textAlign: 'center', fontWeight: 600, fontSize: '10px' }}>Total</th>
+                  <th style={{ border: '1px solid #9ca3af', padding: '3px 2px', textAlign: 'center', fontWeight: 600, fontSize: '10px' }}>Points</th>
+                  <th style={{ border: '1px solid #9ca3af', padding: '3px 2px', textAlign: 'center', fontWeight: 600, fontSize: '10px' }}>Remarks</th>
                 </tr>
-              ))}
-              {/* TOTAL VALUE row */}
-              <tr className="bg-yellow-100 font-bold">
-                <td className="border border-gray-400 px-4 py-2.5 text-sm uppercase text-gray-900">Total Value</td>
-                <td className="border border-gray-400 px-3 py-2.5 text-center text-sm text-red-800">
-                  {student.total_average !== null ? student.total_average : '-'}
-                </td>
-                <td className="border border-gray-400 px-3 py-2.5 text-center text-sm text-purple-800">
-                  {student.total_grade || '-'}
-                </td>
-                <td className="border border-gray-400 px-3 py-2.5 text-center text-sm text-blue-800">
-                  {student.total_grade_point !== null ? String(student.total_grade_point).padStart(2, '0') : '-'}
-                </td>
-                <td className="border border-gray-400 px-3 py-2.5 text-center text-sm text-gray-900">100 %</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {student.subject_wise_marks.map((sw, idx) => {
+                  const pct = sw.total_max > 0 && sw.total_marks !== null ? (sw.total_marks / sw.total_max) * 100 : null;
+                  const gradeInfo = pct !== null ? gradeScale.slice().sort((a: any, b: any) => b.min_pct - a.min_pct).find((g: any) => pct >= g.min_pct) : null;
+                  const points = gradeInfo?.points ?? (pct !== null ? 0 : '-');
+                  const passed = pct !== null && pct >= 35;
+                  return (
+                    <tr key={sw.subject_name} style={{ background: idx % 2 === 0 ? '#fff' : '#fefce8', fontSize: '10px' }}>
+                      <td style={{ border: '1px solid #9ca3af', padding: '3px 2px', textAlign: 'center', color: '#374151', fontWeight: 600 }}>{idx + 1}</td>
+                      <td style={{ border: '1px solid #9ca3af', padding: '3px 4px', fontWeight: 600, color: '#1f2937' }}>{sw.subject_name}</td>
+                      <td style={{ border: '1px solid #9ca3af', padding: '3px 2px', textAlign: 'center', color: '#111827', fontWeight: 500 }}>
+                        {sw.fa_marks !== null ? Math.round(sw.fa_marks) : '-'}
+                      </td>
+                      <td style={{ border: '1px solid #9ca3af', padding: '3px 2px', textAlign: 'center', color: '#111827', fontWeight: 500 }}>
+                        {sw.sa1_marks !== null ? Math.round(sw.sa1_marks) : '-'}
+                      </td>
+                      <td style={{ border: '1px solid #9ca3af', padding: '3px 2px', textAlign: 'center', color: '#111827', fontWeight: 500 }}>
+                        {sw.sa2_marks !== null ? Math.round(sw.sa2_marks) : '-'}
+                      </td>
+                      <td style={{ border: '1px solid #9ca3af', padding: '3px 2px', textAlign: 'center', fontWeight: 700, color: '#1e40af' }}>
+                        {sw.total_marks !== null ? Math.round(sw.total_marks) : '-'}
+                      </td>
+                      <td style={{ border: '1px solid #9ca3af', padding: '3px 2px', textAlign: 'center', fontWeight: 700, color: '#7c3aed' }}>
+                        {points}
+                      </td>
+                      <td style={{ border: '1px solid #9ca3af', padding: '3px 2px', textAlign: 'center', fontWeight: 700, fontStyle: 'italic', color: pct === null ? '#6b7280' : passed ? '#15803d' : '#dc2626' }}>
+                        {sw.teacher_remarks || (pct === null ? '-' : pct >= 90 ? 'Excellent' : pct >= 75 ? 'Very good' : pct >= 60 ? 'Good' : pct >= 50 ? 'Pass' : pct >= 35 ? 'Keep pushing' : 'Stay determined')}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
 
-        {/* Final Result Row */}
-        <div className="flex items-center justify-center gap-8 my-4 flex-wrap">
-          <div className="flex items-center gap-1">
-            <span className="bg-pink-100 border border-pink-300 px-4 py-2 text-sm font-bold text-gray-800">CG</span>
-            <span className="bg-pink-50 border border-pink-300 px-4 py-2 text-sm font-bold text-purple-800">{student.cg || '-'}</span>
-          </div>
-          <span className="text-lg font-bold text-gray-700 uppercase">Final Result</span>
-          <div className="flex items-center gap-1">
-            <span className="bg-green-100 border border-green-400 px-4 py-2 text-sm font-bold text-gray-800">CGPA</span>
-            <span className="bg-green-50 border border-green-400 px-4 py-2 text-sm font-bold text-green-800">{student.cgpa !== null ? student.cgpa : '-'}</span>
-          </div>
+        {/* Summary Cards */}
+        <div className="summary-cards" style={{ display: 'flex', gap: '6px', justifyContent: 'center', margin: '4px 0', flexShrink: 0 }}>
+          {(() => {
+            const swMarks = student.subject_wise_marks || [];
+            const grandTotal = swMarks.reduce((sum, sw) => sum + (sw.total_marks ?? 0), 0);
+            const grandMax = 600;
+            const pct = grandTotal > 0 ? Math.round((grandTotal / 600) * 100) : null;
+            const pctColor = pct === null ? '#475569' : pct >= 75 ? '#16a34a' : pct >= 60 ? '#2563eb' : pct >= 40 ? '#ea580c' : '#dc2626';
+            return [
+              <div key="total" className="summary-card" style={{ flex: 1, textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '4px 2px', background: '#f8fafc' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569' }}>{Math.round(grandTotal)}/{grandMax}</div>
+                <div style={{ fontSize: '7px', color: '#64748b', marginTop: '1px' }}>Total Marks</div>
+              </div>,
+              <div key="pct" className="summary-card" style={{ flex: 1, textAlign: 'center', border: '1px solid #bfdbfe', borderRadius: '8px', padding: '4px 2px', background: '#eff6ff' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: pctColor }}>{pct !== null ? pct : '-'}%</div>
+                <div style={{ fontSize: '7px', color: '#3b82f6', marginTop: '1px' }}>Percentage</div>
+              </div>,
+              <div key="grade" className="summary-card" style={{ flex: 1, textAlign: 'center', border: '1px solid #e9d5ff', borderRadius: '8px', padding: '4px 2px', background: '#faf5ff' }}>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: '#ea580c', background: '#fff7ed', padding: '1px 4px', borderRadius: '4px' }}>{student.total_grade || '-'}</span>
+                <div style={{ fontSize: '7px', color: '#a855f7', marginTop: '1px' }}>Grade</div>
+              </div>,
+              <div key="gpa" className="summary-card" style={{ flex: 1, textAlign: 'center', border: '1px solid #a7f3d0', borderRadius: '8px', padding: '4px 2px', background: '#ecfdf5' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#059669' }}>{student.cgpa !== null ? student.cgpa : '-'} / 10</div>
+                <div style={{ fontSize: '7px', color: '#10b981', marginTop: '1px' }}>GPA</div>
+              </div>,
+              <div key="rank" className="summary-card" style={{ flex: 1, textAlign: 'center', border: '1px solid #fde68a', borderRadius: '8px', padding: '4px 2px', background: '#fffbeb' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#d97706' }}>{student.class_rank ?? '-'}<sup style={{ fontSize: '7px' }}>{student.class_rank === 1 ? 'st' : student.class_rank === 2 ? 'nd' : student.class_rank === 3 ? 'rd' : 'th'}</sup></div>
+                <div style={{ fontSize: '7px', color: '#f59e0b', marginTop: '1px' }}>Class Rank</div>
+              </div>
+            ];
+          })()}
         </div>
 
         {/* Attendance Section - Monthly Jun to Apr */}
-        <div className="mb-4">
-          <h4 className="text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
-            <span className="text-orange-500">📅</span> Attendance
+        <div style={{ marginBottom: '4px' }}>
+          <h4 style={{ fontSize: '10px', fontWeight: 600, color: '#374151', marginBottom: '3px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+            📅 Attendance
           </h4>
           {(() => {
-            // Academic year months: Jun(6) to Apr(4), excluding May
             const academicMonths = [6, 7, 8, 9, 10, 11, 12, 1, 2, 3, 4];
             const shortNames = ['Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr'];
             const monthlyMap: { [key: number]: AnnualAttendanceMonth } = {};
@@ -764,36 +817,36 @@ const StudentReportCard: React.FC<StudentReportCardProps> = ({ student, academic
             const attPct = totalWorking > 0 ? ((totalPresent / totalWorking) * 100).toFixed(1) : '0.0';
 
             return (
-              <table className="w-full border-collapse border border-gray-400 attendance-table">
+              <table className="attendance-table" style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid #9ca3af', fontSize: '10px' }}>
                 <thead>
-                  <tr className="bg-yellow-100">
-                    <th className="border border-gray-400 px-2 py-1.5 text-left text-xs font-semibold"></th>
+                  <tr style={{ background: '#fef9c3' }}>
+                    <th style={{ border: '1px solid #9ca3af', padding: '2px 3px', textAlign: 'left', fontSize: '9px', fontWeight: 600 }}></th>
                     {shortNames.map((name, i) => (
-                      <th key={academicMonths[i]} className="border border-gray-400 px-2 py-1.5 text-center text-xs font-semibold">{name}</th>
+                      <th key={academicMonths[i]} style={{ border: '1px solid #9ca3af', padding: '2px 3px', textAlign: 'center', fontSize: '9px', fontWeight: 600 }}>{name}</th>
                     ))}
-                    <th className="border border-gray-400 px-2 py-1.5 text-center text-xs font-semibold">Total</th>
-                    <th className="border border-gray-400 px-2 py-1.5 text-center text-xs font-semibold">Att %</th>
+                    <th style={{ border: '1px solid #9ca3af', padding: '2px 3px', textAlign: 'center', fontSize: '9px', fontWeight: 600 }}>Total</th>
+                    <th style={{ border: '1px solid #9ca3af', padding: '2px 3px', textAlign: 'center', fontSize: '9px', fontWeight: 600 }}>Att %</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr className="bg-white">
-                    <td className="border border-gray-400 px-2 py-1.5 text-xs font-medium text-gray-700">Working days</td>
+                  <tr style={{ background: '#fff' }}>
+                    <td style={{ border: '1px solid #9ca3af', padding: '2px 3px', fontSize: '9px', fontWeight: 500, color: '#374151' }}>Working days</td>
                     {academicMonths.map(m => (
-                      <td key={`wd_${m}`} className="border border-gray-400 px-2 py-1.5 text-center text-xs font-semibold text-blue-700">
+                      <td key={`wd_${m}`} style={{ border: '1px solid #9ca3af', padding: '2px 3px', textAlign: 'center', fontSize: '10px', fontWeight: 600, color: '#1d4ed8' }}>
                         {monthlyMap[m]?.total_working_days ?? 0}
                       </td>
                     ))}
-                    <td className="border border-gray-400 px-2 py-1.5 text-center text-xs font-bold text-blue-800">{totalWorking}</td>
-                    <td rowSpan={2} className="border border-gray-400 px-2 py-1.5 text-center text-sm font-bold text-orange-700 align-middle">{attPct}%</td>
+                    <td style={{ border: '1px solid #9ca3af', padding: '2px 3px', textAlign: 'center', fontSize: '10px', fontWeight: 700, color: '#1e40af' }}>{totalWorking}</td>
+                    <td rowSpan={2} style={{ border: '1px solid #9ca3af', padding: '2px 3px', textAlign: 'center', fontSize: '11px', fontWeight: 700, color: '#c2410c', verticalAlign: 'middle' }}>{attPct}%</td>
                   </tr>
-                  <tr className="bg-orange-50/30">
-                    <td className="border border-gray-400 px-2 py-1.5 text-xs font-medium text-gray-700">Present days</td>
+                  <tr style={{ background: '#fff7ed' }}>
+                    <td style={{ border: '1px solid #9ca3af', padding: '2px 3px', fontSize: '9px', fontWeight: 500, color: '#374151' }}>Present days</td>
                     {academicMonths.map(m => (
-                      <td key={`pd_${m}`} className="border border-gray-400 px-2 py-1.5 text-center text-xs font-semibold text-green-700">
+                      <td key={`pd_${m}`} style={{ border: '1px solid #9ca3af', padding: '2px 3px', textAlign: 'center', fontSize: '10px', fontWeight: 600, color: '#15803d' }}>
                         {monthlyMap[m]?.present_days ?? 0}
                       </td>
                     ))}
-                    <td className="border border-gray-400 px-2 py-1.5 text-center text-xs font-bold text-green-800">{totalPresent}</td>
+                    <td style={{ border: '1px solid #9ca3af', padding: '2px 3px', textAlign: 'center', fontSize: '10px', fontWeight: 700, color: '#166534' }}>{totalPresent}</td>
                   </tr>
                 </tbody>
               </table>
@@ -803,47 +856,47 @@ const StudentReportCard: React.FC<StudentReportCardProps> = ({ student, academic
 
         {/* Performance Comparison - Class Topper / Average / Student */}
         {student.subject_performance && student.subject_performance.length > 0 && (
-          <div style={{ marginBottom: '16px' }}>
-            <h4 style={{ fontSize: '13px', fontWeight: 600, color: '#374151', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ marginBottom: '6px' }}>
+            <h4 style={{ fontSize: '12px', fontWeight: 600, color: '#374151', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <span style={{ color: '#6366f1' }}>📊</span> Performance Comparison
               {student.class_rank != null && student.total_students != null && (
-                <span style={{ marginLeft: 'auto', fontSize: '11px', fontWeight: 700, color: '#7e22ce', background: '#f3e8ff', padding: '2px 8px', borderRadius: '4px' }}>
+                <span style={{ marginLeft: 'auto', fontSize: '10px', fontWeight: 700, color: '#7e22ce', background: '#f3e8ff', padding: '1px 6px', borderRadius: '4px' }}>
                   Rank: {student.class_rank} / {student.total_students}
                 </span>
               )}
             </h4>
-            <div className="perf-section" style={{ background: '#fff', borderRadius: '4px', border: '1px solid #d1d5db', padding: '12px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div className="perf-section" style={{ background: '#fff', borderRadius: '4px', border: '1px solid #d1d5db', padding: '6px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 {student.subject_performance.map((sp) => {
                   const topperPct = sp.max_marks > 0 ? (sp.class_topper / sp.max_marks) * 100 : 0;
                   const avgPct = sp.max_marks > 0 ? (sp.class_average / sp.max_marks) * 100 : 0;
                   const studentPct = sp.student_marks !== null && sp.max_marks > 0 ? (sp.student_marks / sp.max_marks) * 100 : 0;
                   const isFail = sp.student_marks !== null && sp.pass_marks != null && sp.student_marks < sp.pass_marks;
                   return (
-                    <div key={sp.subject_name} style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <div style={{ width: '90px', fontSize: '11px', fontWeight: 500, color: isFail ? '#dc2626' : '#374151', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sp.subject_name}</div>
-                      <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <div key={sp.subject_name} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ width: '80px', fontSize: '10px', fontWeight: 600, color: isFail ? '#dc2626' : '#374151', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sp.subject_name}</div>
+                      <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '4px' }}>
                         {/* Class Topper */}
                         <div style={{ flex: 1 }}>
-                          <div style={{ height: '16px', background: '#f3f4f6', borderRadius: '8px', overflow: 'hidden', position: 'relative' }}>
-                            <div style={{ height: '100%', width: `${Math.min(topperPct, 100)}%`, background: '#10b981', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingRight: '4px' }}>
-                              <span style={{ fontSize: '9px', color: 'white', fontWeight: 700 }}>{Math.round(topperPct)}%</span>
+                          <div style={{ height: '12px', background: '#f3f4f6', borderRadius: '6px', overflow: 'hidden', position: 'relative' }}>
+                            <div style={{ height: '100%', width: `${Math.min(topperPct, 100)}%`, background: '#10b981', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingRight: '3px' }}>
+                              <span style={{ fontSize: '8px', color: 'white', fontWeight: 700 }}>{Math.round(topperPct)}%</span>
                             </div>
                           </div>
                         </div>
                         {/* Class Average */}
                         <div style={{ flex: 1 }}>
-                          <div style={{ height: '16px', background: '#f3f4f6', borderRadius: '8px', overflow: 'hidden', position: 'relative' }}>
-                            <div style={{ height: '100%', width: `${Math.min(avgPct, 100)}%`, background: '#f59e0b', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingRight: '4px' }}>
-                              <span style={{ fontSize: '9px', color: 'white', fontWeight: 700 }}>{Math.round(avgPct)}%</span>
+                          <div style={{ height: '12px', background: '#f3f4f6', borderRadius: '6px', overflow: 'hidden', position: 'relative' }}>
+                            <div style={{ height: '100%', width: `${Math.min(avgPct, 100)}%`, background: '#f59e0b', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingRight: '3px' }}>
+                              <span style={{ fontSize: '8px', color: 'white', fontWeight: 700 }}>{Math.round(avgPct)}%</span>
                             </div>
                           </div>
                         </div>
                         {/* Student */}
                         <div style={{ flex: 1 }}>
-                          <div style={{ height: '16px', background: '#f3f4f6', borderRadius: '8px', overflow: 'hidden', position: 'relative' }}>
-                            <div style={{ height: '100%', width: `${Math.min(studentPct, 100)}%`, background: isFail ? '#ef4444' : sp.student_marks !== null ? '#6366f1' : '#9ca3af', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingRight: '4px' }}>
-                              {sp.student_marks !== null && <span style={{ fontSize: '9px', color: 'white', fontWeight: 700 }}>{Math.round(studentPct)}%</span>}
+                          <div style={{ height: '12px', background: '#f3f4f6', borderRadius: '6px', overflow: 'hidden', position: 'relative' }}>
+                            <div style={{ height: '100%', width: `${Math.min(studentPct, 100)}%`, background: isFail ? '#ef4444' : sp.student_marks !== null ? '#6366f1' : '#9ca3af', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingRight: '3px' }}>
+                              {sp.student_marks !== null && <span style={{ fontSize: '8px', color: 'white', fontWeight: 700 }}>{Math.round(studentPct)}%</span>}
                             </div>
                           </div>
                         </div>
@@ -853,7 +906,7 @@ const StudentReportCard: React.FC<StudentReportCardProps> = ({ student, academic
                 })}
               </div>
               {/* Legend */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '20px', marginTop: '10px', paddingTop: '8px', borderTop: '1px solid #f3f4f6' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '16px', marginTop: '6px', paddingTop: '4px', borderTop: '1px solid #f3f4f6' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
                   <div style={{ width: '12px', height: '12px', background: '#10b981', borderRadius: '2px' }}></div>
                   <span style={{ fontSize: '10px', color: '#6b7280' }}>Class Topper</span>
@@ -872,48 +925,74 @@ const StudentReportCard: React.FC<StudentReportCardProps> = ({ student, academic
         )}
 
         {/* Promoted / Detained */}
-        <div className="flex items-center gap-10 mb-4 justify-center">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center justify-center h-6 w-6 rounded border border-green-400 bg-green-50">
-              <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" /></svg>
+        <div className="promoted-row" style={{ display: 'flex', alignItems: 'center', gap: '30px', justifyContent: 'center', margin: '6px 0' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span style={{ width: '16px', height: '16px', border: '1px solid #4ade80', background: '#f0fdf4', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: '2px' }}>
+              {student.total_grade_point !== null && <span style={{ color: '#16a34a', fontWeight: 700, fontSize: '11px' }}>✓</span>}
             </span>
-            <span className="text-sm font-semibold text-red-600">PROMOTED</span>
+            <span style={{ fontSize: '11px', fontWeight: 600, color: '#dc2626' }}>PROMOTED</span>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center justify-center h-6 w-6 rounded border border-gray-300 bg-gray-50"></span>
-            <span className="text-sm text-gray-500">DETAINED</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span style={{ width: '16px', height: '16px', border: '1px solid #d1d5db', background: '#f9fafb', display: 'inline-flex', borderRadius: '2px' }}></span>
+            <span style={{ fontSize: '11px', color: '#6b7280' }}>DETAINED</span>
           </div>
         </div>
 
         {/* Remarks */}
-        <div className="mb-4 remarks-box">
-          <label className="block text-sm font-semibold text-gray-700 mb-1">Remarks</label>
+        <div className="remarks-box" style={{ border: '2px solid #1e3a5f', padding: '8px 10px', margin: '6px 0', borderRadius: '4px', background: '#fff' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '6px' }}>
+            <span style={{ fontSize: '10px', fontWeight: 700, color: '#1e3a5f', whiteSpace: 'nowrap' }}>Remarks:</span>
+            <span style={{ fontSize: '10px', color: '#374151' }}>
+              {remarks || (
+                (() => {
+                  const swMarks = student.subject_wise_marks || [];
+                  const remarkCounts: { [remark: string]: number } = {};
+                  swMarks.forEach(sw => {
+                    if (sw.teacher_remarks) {
+                      remarkCounts[sw.teacher_remarks] = (remarkCounts[sw.teacher_remarks] || 0) + 1;
+                    }
+                  });
+                  const sorted = Object.entries(remarkCounts).sort((a, b) => b[1] - a[1]);
+                  if (sorted.length > 0) return sorted[0][0];
+                  if (student.total_average !== null) {
+                    return student.total_average >= 90 ? "Outstanding performance! Keep up the excellent work."
+                      : student.total_average >= 75 ? "Great job! Continue working hard to achieve even more."
+                      : student.total_average >= 60 ? "Good effort! Focus on your weak areas to improve further."
+                      : student.total_average >= 40 ? "Keep pushing! Your hard work will lead to better results with time."
+                      : "Need improvement. Please focus more on studies and seek help where needed.";
+                  }
+                  return '';
+                })()
+              )}
+            </span>
+          </div>
           <textarea
             value={remarks}
             onChange={e => onRemarksChange(e.target.value)}
-            className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-purple-500 no-print"
+            className="no-print"
+            style={{ width: '100%', border: '1px solid #d1d5db', borderRadius: '4px', padding: '4px 6px', fontSize: '11px', marginTop: '4px' }}
             rows={2}
             placeholder="Enter remarks (e.g. Excellent!, Good Performance...)"
           />
-          {/* Printed remarks (displayed in print, hidden on screen) */}
-          <div className="hidden print-remarks" style={{ display: 'none' }}>
-            <p className="text-sm italic text-gray-800">{remarks || ''}</p>
-          </div>
         </div>
 
-        {/* Signatures */}
-        <div className="flex justify-between mt-8 pt-4">
-          <div className="text-center">
-            <div className="border-t border-gray-400 w-40 mx-auto mb-1"></div>
-            <span className="text-xs text-gray-600">Signature of the Parent</span>
+        {/* Spacer to push signatures to bottom when printing */}
+        {/* Spacer to push signatures to bottom when printing */}
+        <div className="flex-grow-spacer" style={{ flex: 1, minHeight: 0 }}></div>
+
+        {/* Signatures - always at the bottom of the page */}
+        <div className="signatures-row" style={{ display: 'flex', justifyContent: 'space-between', marginTop: 'auto', fontSize: '10px' }}>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ borderTop: '1px solid #9ca3af', width: '120px', margin: '0 auto 3px' }}></div>
+            <span style={{ fontSize: '9px', color: '#6b7280' }}>Signature of the Parent</span>
           </div>
-          <div className="text-center">
-            <div className="border-t border-gray-400 w-40 mx-auto mb-1"></div>
-            <span className="text-xs text-gray-600">Signature of Class Teacher</span>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ borderTop: '1px solid #9ca3af', width: '120px', margin: '0 auto 3px' }}></div>
+            <span style={{ fontSize: '9px', color: '#6b7280' }}>Signature of Class Teacher</span>
           </div>
-          <div className="text-center">
-            <div className="border-t border-gray-400 w-40 mx-auto mb-1"></div>
-            <span className="text-xs text-gray-600">Signature of the Principal</span>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ borderTop: '1px solid #9ca3af', width: '120px', margin: '0 auto 3px' }}></div>
+            <span style={{ fontSize: '9px', color: '#6b7280' }}>Signature of the Principal</span>
           </div>
         </div>
       </div>
@@ -930,14 +1009,43 @@ interface ScholasticBackPageProps {
   academicYear: string;
   className: string;
   sectionName: string;
+  schoolSettings?: SchoolSettings | null;
 }
 
-const ScholasticBackPage: React.FC<ScholasticBackPageProps> = ({ student, categories, terms, academicYear, className, sectionName }) => {
+const ScholasticBackPage: React.FC<ScholasticBackPageProps> = ({ student, categories, terms, academicYear, className, sectionName, schoolSettings }) => {
+  const logoUrl = schoolSettings ? schoolSettingsService.getLogoUrl(schoolSettings) : null;
+  const schoolName = schoolSettings?.school_name || 'KRISHNAVENI TALENT HIGH SCHOOL';
+  const schoolAddress = schoolSettings?.address || 'Dwaraka Nagar, Bandlaguda Jagir, Gandipet Mandal, R.R.Dist., Hyderabad.';
+  const affiliation = schoolSettings?.affiliation || 'Recognised by the Govt. of Telangana';
   return (
     <div className="bg-white rounded-lg shadow mb-6 border-2 border-blue-900 overflow-hidden scholastic-back" style={{ pageBreakBefore: 'always' }}>
-      {/* Header */}
-      <div className="bg-gradient-to-r from-blue-800 to-blue-600 text-white text-center py-3">
-        <h2 className="text-lg font-bold tracking-widest uppercase">Scholastic Areas</h2>
+      {/* School Header */}
+      <div style={{ background: '#fefce8', borderBottom: '3px solid #1e3a5f', padding: '12px 20px' }}>
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            {logoUrl ? (
+              <img src={logoUrl} alt="School Logo" style={{ height: '64px', width: '64px', objectFit: 'contain', flexShrink: 0 }} />
+            ) : (
+              <div style={{ height: '64px', width: '64px', borderRadius: '50%', border: '3px solid #1e3a5f', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f0f4ff', flexShrink: 0 }}>
+                <svg width="40" height="40" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M22 3L4 11V25C4 34 22 42 22 42C22 42 40 34 40 25V11L22 3Z" fill="#1e3a5f" />
+                  <text x="22" y="27" textAnchor="middle" fill="white" fontSize="11" fontWeight="bold" fontFamily="serif">KTB</text>
+                </svg>
+              </div>
+            )}
+            <span style={{ fontSize: '26px', fontWeight: '900', color: '#1e3a5f', letterSpacing: '2px', fontFamily: 'Georgia, serif', lineHeight: '1' }}>{schoolName.replace(/HIGH SCHOOL/i, '').trim()}</span>
+            <div style={{ background: '#b91c1c', color: 'white', padding: '3px 10px', borderRadius: '3px', fontSize: '13px', fontWeight: '900', lineHeight: '1.3', textAlign: 'center', letterSpacing: '1px' }}>
+              <div>HIGH</div>
+              <div>SCHOOL</div>
+            </div>
+          </div>
+          <div style={{ fontSize: '11.5px', color: '#374151', marginTop: '3px', fontStyle: 'italic' }}>({affiliation})</div>
+          <div style={{ fontSize: '12px', color: '#be185d', fontWeight: '700', marginTop: '2px' }}>{schoolAddress}</div>
+        </div>
+        <div style={{ marginTop: '8px', background: '#1e3a5f', borderRadius: '3px', padding: '4px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ color: 'white', fontSize: '13px', fontWeight: '700', letterSpacing: '1px' }}>SCHOLASTIC AREAS</span>
+          <span style={{ color: '#93c5fd', fontSize: '12px' }}>{academicYear}</span>
+        </div>
       </div>
 
       <div className="p-5">
