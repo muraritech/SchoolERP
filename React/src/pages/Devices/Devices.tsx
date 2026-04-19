@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import deviceService, { AttendanceDevice, DeviceCreate, DeviceUpdate, TestCheck, TestDeviceResult, DiagnosticLogEntry } from '../../services/deviceService';
+import deviceService, { AttendanceDevice, DeviceCreate, DeviceUpdate, TestCheck, TestDeviceResult, DiagnosticLogEntry, EasyTimeProStatus } from '../../services/deviceService';
 
 type ActiveTab = 'devices' | 'test';
 
@@ -38,6 +38,11 @@ const Devices: React.FC = () => {
   const diagPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const diagLogsEndRef = useRef<HTMLDivElement | null>(null);
 
+  // EasyTimePro server state
+  const [etpStatus, setEtpStatus] = useState<EasyTimeProStatus | null>(null);
+  const [etpSyncing, setEtpSyncing] = useState(false);
+  const [etpPollerToggling, setEtpPollerToggling] = useState(false);
+
   const fetchDevices = useCallback(async () => {
     try {
       setLoading(true);
@@ -52,28 +57,62 @@ const Devices: React.FC = () => {
     }
   }, []);
 
+  const fetchEtpStatus = useCallback(async () => {
+    try {
+      const status = await deviceService.getEasyTimeProStatus();
+      setEtpStatus(status);
+    } catch {
+      setEtpStatus(null);
+    }
+  }, []);
+
   useEffect(() => {
     fetchDevices();
-  }, [fetchDevices]);
+    fetchEtpStatus();
+  }, [fetchDevices, fetchEtpStatus]);
 
-  // Periodic heartbeat check
+  // Periodic heartbeat check + EasyTimePro status refresh
   useEffect(() => {
     const interval = setInterval(async () => {
-      const connectedDevices = devices.filter(d => d.status === 'connected');
-      for (const device of connectedDevices) {
-        try {
-          await deviceService.heartbeat(device.id);
-        } catch (e) {
-          console.error('Heartbeat failed for device', device.id);
-        }
-      }
-      if (connectedDevices.length > 0) {
-        fetchDevices();
-      }
+      // Refresh ETP status and device list
+      fetchEtpStatus();
+      fetchDevices();
     }, 30000); // Check every 30 seconds
 
     return () => clearInterval(interval);
-  }, [devices, fetchDevices]);
+  }, [fetchDevices, fetchEtpStatus]);
+
+  const handleSyncFromServer = async () => {
+    setEtpSyncing(true);
+    setError(null);
+    try {
+      const result = await deviceService.syncEasyTimeProDevices();
+      setError(null);
+      fetchDevices();
+      fetchEtpStatus();
+      alert(result.message);
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to sync devices from EasyTimePro server');
+    } finally {
+      setEtpSyncing(false);
+    }
+  };
+
+  const handleTogglePoller = async () => {
+    setEtpPollerToggling(true);
+    try {
+      if (etpStatus?.poller_running) {
+        await deviceService.stopPoller();
+      } else {
+        await deviceService.startPoller();
+      }
+      fetchEtpStatus();
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to toggle poller');
+    } finally {
+      setEtpPollerToggling(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -337,20 +376,80 @@ const Devices: React.FC = () => {
       <div className="flex justify-between items-center">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Attendance Devices</h1>
-          <p className="text-gray-500">Manage RFID scanners and face recognition devices</p>
+          <p className="text-gray-500">Auto-synced from EasyTimePro server</p>
         </div>
         {activeTab === 'devices' && (
-        <button
-          onClick={() => {
-            resetForm();
-            setShowModal(true);
-          }}
-          className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 flex items-center gap-2"
-        >
-          <span>+</span> Add Device
-        </button>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={handleSyncFromServer}
+              disabled={etpSyncing}
+              className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 flex items-center gap-2 disabled:opacity-50"
+            >
+              {etpSyncing ? (
+                <>
+                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" />
+                  Syncing...
+                </>
+              ) : (
+                <>
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                  </svg>
+                  Sync from Server
+                </>
+              )}
+            </button>
+          </div>
         )}
       </div>
+
+      {/* EasyTimePro Server Status Banner */}
+      {etpStatus && (
+        <div className={`rounded-lg border px-4 py-3 flex items-center justify-between ${
+          etpStatus.server_online
+            ? 'bg-green-50 border-green-200'
+            : 'bg-red-50 border-red-200'
+        }`}>
+          <div className="flex items-center gap-3">
+            <span className={`relative flex h-3 w-3`}>
+              {etpStatus.server_online && (
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+              )}
+              <span className={`relative inline-flex rounded-full h-3 w-3 ${
+                etpStatus.server_online ? 'bg-green-500' : 'bg-red-500'
+              }`}></span>
+            </span>
+            <div>
+              <span className={`text-sm font-medium ${
+                etpStatus.server_online ? 'text-green-800' : 'text-red-800'
+              }`}>
+                EasyTimePro Server: {etpStatus.server_online ? 'Online' : 'Offline'}
+              </span>
+              <span className="text-xs text-gray-500 ml-2">({etpStatus.server_url})</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className={`px-2 py-1 text-xs font-medium rounded-full ${
+              etpStatus.poller_running
+                ? 'bg-green-100 text-green-700'
+                : 'bg-gray-100 text-gray-600'
+            }`}>
+              Log Capture: {etpStatus.poller_running ? 'Active' : 'Stopped'}
+            </span>
+            <button
+              onClick={handleTogglePoller}
+              disabled={etpPollerToggling}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors disabled:opacity-50 ${
+                etpStatus.poller_running
+                  ? 'bg-red-100 text-red-700 hover:bg-red-200'
+                  : 'bg-green-100 text-green-700 hover:bg-green-200'
+              }`}
+            >
+              {etpPollerToggling ? '...' : etpStatus.poller_running ? 'Stop Capture' : 'Start Capture'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="border-b border-gray-200">
@@ -434,39 +533,32 @@ const Devices: React.FC = () => {
                     <span className="text-gray-900">{formatDateTime(device.last_connected_at)}</span>
                   </div>
                 )}
+                {device.last_heartbeat_at && (
+                  <div className="flex items-center text-sm">
+                    <span className="text-gray-500 w-24">Last Sync:</span>
+                    <span className="text-gray-900">{formatDateTime(device.last_heartbeat_at)}</span>
+                  </div>
+                )}
               </div>
 
-              {/* Actions */}
-              <div className="flex gap-2 pt-4 border-t border-gray-100">
+              {/* Status indicator */}
+              <div className={`pt-3 border-t border-gray-100 text-center text-sm font-medium ${
+                device.status === 'connected' ? 'text-green-600' : 'text-gray-400'
+              }`}>
                 {device.status === 'connected' ? (
-                  <button
-                    onClick={() => handleDisconnect(device)}
-                    disabled={connecting === device.id}
-                    className="flex-1 px-3 py-2 text-sm bg-yellow-50 text-yellow-700 rounded-lg hover:bg-yellow-100 disabled:opacity-50"
-                  >
-                    {connecting === device.id ? 'Disconnecting...' : 'Disconnect'}
-                  </button>
+                  <span className="flex items-center justify-center gap-2">
+                    <span className="relative flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
+                    </span>
+                    Device Online — Capturing Logs
+                  </span>
                 ) : (
-                  <button
-                    onClick={() => handleConnect(device)}
-                    disabled={connecting === device.id}
-                    className="flex-1 px-3 py-2 text-sm bg-green-50 text-green-700 rounded-lg hover:bg-green-100 disabled:opacity-50"
-                  >
-                    {connecting === device.id ? 'Connecting...' : 'Connect'}
-                  </button>
+                  <span className="flex items-center justify-center gap-2">
+                    <span className="inline-flex rounded-full h-2 w-2 bg-gray-300"></span>
+                    Disconnected
+                  </span>
                 )}
-                <button
-                  onClick={() => handleEdit(device)}
-                  className="px-3 py-2 text-sm bg-gray-50 text-gray-700 rounded-lg hover:bg-gray-100"
-                >
-                  Edit
-                </button>
-                <button
-                  onClick={() => handleDelete(device.id)}
-                  className="px-3 py-2 text-sm bg-red-50 text-red-700 rounded-lg hover:bg-red-100"
-                >
-                  Delete
-                </button>
               </div>
             </div>
           </div>
@@ -476,171 +568,21 @@ const Devices: React.FC = () => {
           <div className="col-span-full">
             <div className="bg-gray-50 rounded-lg p-8 text-center">
               <div className="text-4xl mb-4">📱</div>
-              <h3 className="text-lg font-medium text-gray-900 mb-2">No Devices Configured</h3>
+              <h3 className="text-lg font-medium text-gray-900 mb-2">No Devices Found</h3>
               <p className="text-gray-500 mb-4">
-                Add your first RFID scanner or face recognition device to start tracking attendance.
+                Devices are auto-synced from the EasyTimePro server. Click "Sync from Server" to refresh the device list.
               </p>
               <button
-                onClick={() => {
-                  resetForm();
-                  setShowModal(true);
-                }}
-                className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700"
+                onClick={handleSyncFromServer}
+                disabled={etpSyncing}
+                className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 disabled:opacity-50"
               >
-                Add Device
+                {etpSyncing ? 'Syncing...' : 'Sync from Server'}
               </button>
             </div>
           </div>
         )}
       </div>
-
-      {/* Add/Edit Modal */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-md mx-4">
-            <div className="px-6 py-4 border-b border-gray-200">
-              <h2 className="text-xl font-semibold text-gray-900">
-                {editingDevice ? 'Edit Device' : 'Add New Device'}
-              </h2>
-            </div>
-
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Device Name *
-                </label>
-                <input
-                  type="text"
-                  value={formData.device_name}
-                  onChange={(e) => setFormData({ ...formData, device_name: e.target.value })}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                  placeholder="e.g., Main Gate Scanner"
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Device Model
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.device_model}
-                    onChange={(e) => setFormData({ ...formData, device_model: e.target.value })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                    placeholder="e.g., SA-AI06"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Serial Number
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.serial_number}
-                    onChange={(e) => setFormData({ ...formData, serial_number: e.target.value })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                    placeholder="e.g., AY SF05 070038"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-4">
-                <div className="col-span-2">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    IP Address *
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.ip_address}
-                    onChange={(e) => setFormData({ ...formData, ip_address: e.target.value })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                    placeholder="192.168.1.100"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Port *
-                  </label>
-                  <input
-                    type="number"
-                    value={formData.port}
-                    onChange={(e) => setFormData({ ...formData, port: parseInt(e.target.value) || 6321 })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Connection Type
-                  </label>
-                  <select
-                    value={formData.connection_type}
-                    onChange={(e) => setFormData({ ...formData, connection_type: e.target.value })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                  >
-                    <option value="TCP/IP">TCP/IP</option>
-                    <option value="ZKTeco">ZKTeco (ZK Protocol)</option>
-                    <option value="RS485">RS485</option>
-                    <option value="Wiegand">Wiegand</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Comm Key
-                  </label>
-                  <input
-                    type="number"
-                    value={formData.comm_key ?? 0}
-                    onChange={(e) => setFormData({ ...formData, comm_key: parseInt(e.target.value) || 0 })}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                    placeholder="0"
-                    min={0}
-                  />
-                  <p className="text-xs text-gray-400 mt-1">ZKTeco device password (0 if none)</p>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Location
-                </label>
-                <input
-                  type="text"
-                  value={formData.location}
-                  onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                  placeholder="e.g., Main Entrance, Back Gate"
-                />
-              </div>
-
-              <div className="flex gap-3 pt-4">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowModal(false);
-                    resetForm();
-                  }}
-                  className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
-                >
-                  {editingDevice ? 'Update' : 'Add Device'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
       </>
       )}
 

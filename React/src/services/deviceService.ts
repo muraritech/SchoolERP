@@ -90,11 +90,24 @@ export interface DiagnosticLogsResponse {
   logs: DiagnosticLogEntry[];
 }
 
+export interface EasyTimeProStatus {
+  server_online: boolean;
+  server_url: string;
+  poller_running: boolean;
+  error?: string;
+}
+
+export interface EasyTimeProSyncResult {
+  synced: number;
+  devices: { id: number; device_name: string; serial_number: string; status: string }[];
+  message: string;
+}
+
 const deviceService = {
   // Get all devices
   getDevices: async (isActive?: boolean): Promise<AttendanceDevice[]> => {
     const params = isActive !== undefined ? { is_active: isActive } : {};
-    const response = await api.get('/devices', { params });
+    const response = await api.get('/devices/', { params });
     return response.data;
   },
 
@@ -106,7 +119,7 @@ const deviceService = {
 
   // Create device
   createDevice: async (data: DeviceCreate): Promise<AttendanceDevice> => {
-    const response = await api.post('/devices', data);
+    const response = await api.post('/devices/', data);
     return response.data;
   },
 
@@ -174,6 +187,44 @@ const deviceService = {
   // Diagnostic mode: clear log buffer
   diagnosticClearLogs: async (id: number): Promise<{ message: string }> => {
     const response = await api.delete(`/devices/${id}/diagnostic/logs`);
+    return response.data;
+  },
+
+  // ===== EasyTimePro Server Integration =====
+
+  // Get EasyTimePro server status
+  getEasyTimeProStatus: async (): Promise<EasyTimeProStatus> => {
+    const response = await api.get('/devices/easytimepro/status');
+    return response.data;
+  },
+
+  // Sync devices from EasyTimePro server
+  syncEasyTimeProDevices: async (): Promise<EasyTimeProSyncResult> => {
+    const response = await api.post('/devices/easytimepro/sync');
+    return response.data;
+  },
+
+  // Get raw terminals from EasyTimePro
+  getEasyTimeProTerminals: async (): Promise<{ count: number; terminals: any[] }> => {
+    const response = await api.get('/devices/easytimepro/terminals');
+    return response.data;
+  },
+
+  // Get recent transactions from EasyTimePro
+  getEasyTimeProTransactions: async (page: number = 1, pageSize: number = 50): Promise<any> => {
+    const response = await api.get('/devices/easytimepro/transactions', { params: { page, page_size: pageSize } });
+    return response.data;
+  },
+
+  // Start transaction poller
+  startPoller: async (): Promise<{ status: string; message: string }> => {
+    const response = await api.post('/devices/easytimepro/poller/start');
+    return response.data;
+  },
+
+  // Stop transaction poller
+  stopPoller: async (): Promise<{ status: string; message: string }> => {
+    const response = await api.post('/devices/easytimepro/poller/stop');
     return response.data;
   },
 };
