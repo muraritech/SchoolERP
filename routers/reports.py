@@ -538,9 +538,10 @@ async def generate_annual_report(
             sa1 = level_results[1] if len(level_results) > 1 else (None, 0.0)
             sa2 = level_results[2] if len(level_results) > 2 else (None, 0.0)
 
-            non_none = [v for v, _ in level_results if v is not None]
-            total = round(sum(non_none), 2) if non_none else None
-            total_max = round(sum(mx for _, mx in level_results), 2)
+            # Round each level to integer first so displayed column values add up to displayed total
+            non_none_rounded = [round(v) for v, _ in level_results if v is not None]
+            total = sum(non_none_rounded) if non_none_rounded else None
+            total_max = round(sum(mx for _, mx in level_results))
 
             # Calculate percentage for teacher remarks
             percentage = (total / total_max * 100) if (total is not None and total_max > 0) else 0
