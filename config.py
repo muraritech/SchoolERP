@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     APP_VERSION: str = "1.0.0"
     DEBUG: bool = True
 
+    # EasyTimePro (ZKTeco) Server Configuration
+    EASYTIMEPRO_BASE_URL: str = "https://178.156.251.34:8443"
+    EASYTIMEPRO_USERNAME: str = "admin"
+    EASYTIMEPRO_PASSWORD: str = "DareDevil@071520"
+    EASYTIMEPRO_POLL_INTERVAL: int = 30  # seconds between transaction polls
+    EASYTIMEPRO_VERIFY_SSL: bool = False  # self-signed certificate
+
     # SMTP / Email Configuration (for Help Desk tickets)
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587

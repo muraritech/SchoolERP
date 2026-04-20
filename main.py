@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from database import engine, Base
-from routers import auth, subjects, students, class_names, sections, class_sections, grades, academic_years, exam_types, examination_schedules, marks_entry, devices, attendance, sms, results, dashboard, chat, role_access, fees, payment_gateway, whatsapp, school_settings, helpdesk, departments, staff, staff_attendance, staff_salary, push_receiver, academic_calendar, reports, scholastic, notifications
+from routers import auth, subjects, students, class_names, sections, class_sections, grades, academic_years, exam_types, examination_schedules, marks_entry, devices, attendance, sms, results, dashboard, chat, role_access, fees, payment_gateway, whatsapp, school_settings, helpdesk, departments, staff, staff_attendance, staff_salary, push_receiver, academic_calendar, reports, scholastic, notifications, easytimepro
 from config import settings
 import logging
 
@@ -23,9 +23,24 @@ async def lifespan(app: FastAPI):
     print(f"Starting {settings.APP_NAME} v{settings.APP_VERSION}")
     from services.device_listener import device_listener_manager
     await device_listener_manager.resume_active_devices()
+
+    # EasyTimePro: sync devices and start transaction poller
+    try:
+        from services.easytimepro import sync_devices_from_server, transaction_poller
+        sync_devices_from_server()
+        await transaction_poller.start()
+        print("EasyTimePro: device sync complete, transaction poller started")
+    except Exception as e:
+        print(f"EasyTimePro: startup failed (will retry on API call): {e}")
+
     yield
     # Shutdown
     print(f"Shutting down {settings.APP_NAME}")
+    try:
+        from services.easytimepro import transaction_poller as tp
+        await tp.stop()
+    except Exception:
+        pass
     await device_listener_manager.stop_all()
 
 # Initialize FastAPI application
@@ -33,7 +48,8 @@ app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
     description="School Management ERP Web API with role-based access control",
-    lifespan=lifespan
+    lifespan=lifespan,
+    redirect_slashes=False
 )
 
 # CORS Configuration
@@ -57,6 +73,7 @@ app.include_router(academic_years.router)
 app.include_router(exam_types.router)
 app.include_router(examination_schedules.router)
 app.include_router(marks_entry.router)
+app.include_router(easytimepro.router)
 app.include_router(devices.router)
 app.include_router(attendance.router)
 app.include_router(sms.router)
@@ -87,6 +104,12 @@ async def root():
         "app": settings.APP_NAME,
         "version": settings.APP_VERSION
     }
+
+@app.get("/api/etp-test", tags=["Debug"])
+async def etp_test():
+    """Debug: test if new routes register."""
+    route_paths = [r.path for r in app.routes if hasattr(r, 'path') and 'easytimepro' in r.path]
+    return {"etp_routes_in_app": route_paths, "total_routes": len(app.routes)}
 
 if __name__ == "__main__":
     import uvicorn
