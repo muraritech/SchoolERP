@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import attendanceService, {
   StudentAttendanceSummary,
   WeeklyAttendanceSummary,
@@ -17,6 +17,8 @@ import attendanceService, {
 } from '../../services/attendanceService';
 import { staffAttendanceService } from '../../services/attendanceService';
 import classSectionService from '../../services/classSectionService';
+import deviceService, { AttendanceDevice, EasyTimeProStatus } from '../../services/deviceService';
+import SmsRulesInfo from '../../components/SmsRulesInfo';
 
 interface ClassOption {
   class_name: string;
@@ -50,6 +52,8 @@ const AttendanceSummary = () => {
   });
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedSection, setSelectedSection] = useState('');
+  // Daily-view status filter: '' | 'present' | 'absent' | 'late'
+  const [statusFilter, setStatusFilter] = useState<string>('');
   const [searchText, setSearchText] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   useEffect(() => {
@@ -98,6 +102,40 @@ const AttendanceSummary = () => {
   const [staffHistory, setStaffHistory] = useState<StaffAttendanceHistory | null>(null);
   const [showStaffModal, setShowStaffModal] = useState(false);
 
+  // EasyTimePro & Device status
+  const [etpStatus, setEtpStatus] = useState<EasyTimeProStatus | null>(null);
+  const [devices, setDevices] = useState<AttendanceDevice[]>([]);
+
+  const fetchEtpStatus = useCallback(async () => {
+    try {
+      const status = await deviceService.getEasyTimeProStatus();
+      setEtpStatus(status);
+    } catch {
+      setEtpStatus(null);
+    }
+  }, []);
+
+  const fetchDevices = useCallback(async () => {
+    try {
+      const data = await deviceService.getDevices(true);
+      setDevices(data);
+    } catch {
+      // silent
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchEtpStatus();
+    fetchDevices();
+  }, [fetchEtpStatus, fetchDevices]);
+
+  useEffect(() => {
+    const interval = setInterval(fetchEtpStatus, 30000);
+    return () => clearInterval(interval);
+  }, [fetchEtpStatus]);
+
+  const connectedDevices = devices.filter(d => d.status === 'connected');
+
   const years = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i);
   const months = [
     { value: 1, name: 'January' }, { value: 2, name: 'February' }, { value: 3, name: 'March' },
@@ -129,7 +167,7 @@ const AttendanceSummary = () => {
   // Reset page when view or filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection, debouncedSearch, activeTab]);
+  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection, statusFilter, debouncedSearch, activeTab]);
 
   // Load data when view, filters, or page change
   useEffect(() => {
@@ -138,7 +176,7 @@ const AttendanceSummary = () => {
     } else {
       loadStaffData();
     }
-  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection, debouncedSearch, currentPage, activeTab]);
+  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection, statusFilter, debouncedSearch, currentPage, activeTab]);
 
   const loadClasses = async () => {
     try {
@@ -162,6 +200,7 @@ const AttendanceSummary = () => {
             attendance_date: selectedDate,
             class_name: selectedClass || undefined,
             section_name: selectedSection || undefined,
+            status_filter: statusFilter || undefined,
             search: debouncedSearch || undefined,
             page: currentPage,
             page_size: pageSize
@@ -262,6 +301,7 @@ const AttendanceSummary = () => {
         case 'daily': {
           const daily = await staffAttendanceService.getStaffDailyAttendance({
             attendance_date: selectedDate,
+            status_filter: statusFilter || undefined,
             search: debouncedSearch || undefined,
             page: currentPage,
             page_size: pageSize
@@ -455,6 +495,44 @@ const AttendanceSummary = () => {
         <p className="text-gray-600 mt-1">View and analyze attendance across different time periods</p>
       </div>
 
+      {/* EasyTimePro & Device Status Banner */}
+      <div className="mb-6 bg-white rounded-lg shadow-sm p-4">
+        <div className="flex items-center justify-between flex-wrap gap-4">
+          <div className="flex items-center gap-2">
+            <span className="text-gray-600 text-sm">Connected Devices:</span>
+            {connectedDevices.length > 0 ? (
+              <div className="flex gap-2 flex-wrap">
+                {connectedDevices.map(device => (
+                  <span key={device.id} className="px-3 py-1 bg-green-100 text-green-800 rounded-full text-xs font-medium">
+                    {device.device_name} ✓
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <span className="text-orange-600 text-sm">No devices connected</span>
+            )}
+          </div>
+          {etpStatus && (
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2">
+                <span className="relative flex h-2.5 w-2.5">
+                  {etpStatus.server_online && (
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                  )}
+                  <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${etpStatus.server_online ? 'bg-green-500' : 'bg-red-500'}`}></span>
+                </span>
+                <span className={`text-sm font-medium ${etpStatus.server_online ? 'text-green-700' : 'text-red-700'}`}>
+                  EasyTimePro: {etpStatus.server_online ? 'Online' : 'Offline'}
+                </span>
+              </div>
+              <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${etpStatus.poller_running ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
+                Log Capture: {etpStatus.poller_running ? 'Active' : 'Stopped'}
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* Students / Staff Toggle */}
       <div className="mb-6">
         <div className="inline-flex rounded-lg border border-gray-200 bg-white p-1 shadow-sm">
@@ -495,6 +573,9 @@ const AttendanceSummary = () => {
         </div>
       )}
 
+      {/* SMS rules quick reference (collapsible) */}
+      <SmsRulesInfo />
+
       {/* View Type Selector & Filters */}
       <div className="bg-white rounded-xl shadow-sm p-5 mb-6">
         <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-7 gap-4">
@@ -513,6 +594,23 @@ const AttendanceSummary = () => {
               <option value="overall">Overall Attendance</option>
             </select>
           </div>
+
+          {/* Status Filter (daily view only) */}
+          {viewType === 'daily' && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Status</label>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white shadow-sm"
+              >
+                <option value="">All Status</option>
+                <option value="present">Present</option>
+                <option value="absent">Absent</option>
+                <option value="late">Late</option>
+              </select>
+            </div>
+          )}
 
           {/* Conditional Date/Period Filters */}
           {viewType === 'daily' && (

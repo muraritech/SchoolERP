@@ -10,6 +10,7 @@ from auth import get_current_user, require_role
 from typing import List, Optional
 from datetime import datetime
 from services.device_listener import device_listener_manager, process_rfid_scan, diagnostic_logger
+from services.easytimepro import get_client, sync_devices_from_server
 import socket
 import asyncio
 import logging
@@ -68,11 +69,16 @@ async def list_devices(
     db: Session = Depends(get_db)
 ):
     """List all attendance devices."""
+    # Sync EasyTimePro devices before listing
+    try:
+        sync_devices_from_server()
+    except Exception:
+        logger.warning("[Devices] EasyTimePro sync failed, returning cached data")
+
     query = db.query(AttendanceDevice)
     if is_active is not None:
         query = query.filter(AttendanceDevice.is_active == is_active)
     return query.order_by(AttendanceDevice.device_name).all()
-
 
 @router.get("/{device_id}", response_model=AttendanceDeviceResponse)
 async def get_device(

@@ -4,7 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import dashboardService, { DashboardStats, ClassTopperInfo, TopperExam } from '../../services/dashboardService';
 import {
   PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
-  ResponsiveContainer, AreaChart, Area
+  ResponsiveContainer, ComposedChart, Line
 } from 'recharts';
 
 const Dashboard = () => {
@@ -535,30 +535,67 @@ const Dashboard = () => {
         <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm">
           <h3 className="text-base font-semibold text-gray-900 mb-4">Weekly Attendance Trend</h3>
           {stats.attendance.trend.length > 0 ? (
-            <ResponsiveContainer width="100%" height={250}>
-              <AreaChart data={stats.attendance.trend}>
-                <defs>
-                  <linearGradient id="colorPresent" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10B981" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
-                  </linearGradient>
-                  <linearGradient id="colorAbsent" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#EF4444" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#EF4444" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
+            <ResponsiveContainer width="100%" height={280}>
+              <ComposedChart
+                data={stats.attendance.trend.map((d: any) => {
+                  const total = d.total || ((d.present || 0) + (d.absent || 0)) || 1;
+                  const presentOnly = Math.max(0, (d.present || 0) - (d.late || 0));
+                  return {
+                    ...d,
+                    presentOnly,
+                    pct: Math.round(((d.present || 0) / total) * 100),
+                  };
+                })}
+                margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
+              >
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F3F4F6" />
-                <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#6B7280' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: '#6B7280' }} axisLine={false} tickLine={false} />
+                <XAxis
+                  dataKey="day"
+                  tick={{ fontSize: 11, fill: '#6B7280' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  yAxisId="left"
+                  tick={{ fontSize: 11, fill: '#6B7280' }}
+                  axisLine={false}
+                  tickLine={false}
+                  label={{ value: 'Students', angle: -90, position: 'insideLeft', style: { fontSize: 11, fill: '#6B7280' } }}
+                />
+                <YAxis
+                  yAxisId="right"
+                  orientation="right"
+                  domain={[0, 100]}
+                  tick={{ fontSize: 11, fill: '#0EA5E9' }}
+                  axisLine={false}
+                  tickLine={false}
+                  unit="%"
+                />
                 <Tooltip
                   contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+                  formatter={(value: any, name: any) => {
+                    if (name === 'Attendance %') return [`${value}%`, name];
+                    return [value, name];
+                  }}
                 />
-                <Area type="monotone" dataKey="present" stroke="#10B981" fillOpacity={1} fill="url(#colorPresent)" strokeWidth={2} />
-                <Area type="monotone" dataKey="absent" stroke="#EF4444" fillOpacity={1} fill="url(#colorAbsent)" strokeWidth={2} />
-              </AreaChart>
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Bar yAxisId="left" dataKey="presentOnly" name="Present" stackId="a" fill="#10B981" radius={[0, 0, 0, 0]} />
+                <Bar yAxisId="left" dataKey="late" name="Late" stackId="a" fill="#F59E0B" radius={[0, 0, 0, 0]} />
+                <Bar yAxisId="left" dataKey="absent" name="Absent" stackId="a" fill="#EF4444" radius={[6, 6, 0, 0]} />
+                <Line
+                  yAxisId="right"
+                  type="monotone"
+                  dataKey="pct"
+                  name="Attendance %"
+                  stroke="#0EA5E9"
+                  strokeWidth={3}
+                  dot={{ r: 4, fill: '#0EA5E9' }}
+                  activeDot={{ r: 6 }}
+                />
+              </ComposedChart>
             </ResponsiveContainer>
           ) : (
-            <div className="flex items-center justify-center h-[250px] text-gray-400 text-sm">
+            <div className="flex items-center justify-center h-[280px] text-gray-400 text-sm">
               No attendance data for this week
             </div>
           )}

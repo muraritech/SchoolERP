@@ -5,6 +5,7 @@ import academicYearService, { AcademicYear } from '../../services/academicYearSe
 import examTypeService from '../../services/examTypeService';
 import classSectionService from '../../services/classSectionService';
 import ReportCard from './ReportCard';
+import schoolSettingsService, { SchoolSettings } from '../../services/schoolSettingsService';
 
 interface ExamType {
   id: number;
@@ -45,6 +46,7 @@ const Results = () => {
   const [showPrintPreview, setShowPrintPreview] = useState(false);
   const [printLoading, setPrintLoading] = useState(false);
   const [selectedStudentId, setSelectedStudentId] = useState<number | 'all'>('all');
+  const [schoolSettings, setSchoolSettings] = useState<SchoolSettings | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
 
   const handlePrint = useReactToPrint({
@@ -86,12 +88,14 @@ const Results = () => {
 
   const loadInitialData = async () => {
     try {
-      const [years, classes] = await Promise.all([
+      const [years, classes, settings] = await Promise.all([
         academicYearService.listAcademicYears(),
-        classSectionService.listClassSections()
+        classSectionService.listClassSections(),
+        schoolSettingsService.get().catch(() => null)
       ]);
       setAcademicYears(years);
       setClassSections(classes);
+      if (settings) setSchoolSettings(settings);
       
       const unique = [...new Set(classes.map(cs => cs.class_name))];
       setUniqueClasses(unique);
@@ -484,6 +488,7 @@ const Results = () => {
                     gradeScale={reportData.grade_scale}
                     displayMarks={displayMarks === 'Yes'}
                     isLast={index === filteredCards.length - 1}
+                    schoolSettings={schoolSettings}
                   />
                 ))}
               </div>

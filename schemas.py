@@ -71,14 +71,21 @@ class UserUpdate(BaseModel):
     email: Optional[str] = None
     password: Optional[str] = None
 
-class UserResponse(UserBase):
-    """User response schema."""
+class UserResponse(BaseModel):
+    """User response schema. Uses plain str for email so synthetic addresses
+    like '<mobile>@parent.local' (used for parent auto-accounts) don't fail
+    EmailStr validation when listing users."""
     id: int
+    email: str
+    username: str
+    full_name: str
+    phone: Optional[str] = None
+    role_id: int
     is_active: bool
     role_name: Optional[str] = None
     created_at: datetime
     updated_at: datetime
-    
+
     class Config:
         from_attributes = True
 

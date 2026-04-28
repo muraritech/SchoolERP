@@ -62,6 +62,19 @@ export interface AnnualSubjectPerformance {
   class_average: number;
 }
 
+export interface AnnualSubjectWiseMark {
+  subject_name: string;
+  fa_marks: number | null;
+  fa_max: number;
+  sa1_marks: number | null;
+  sa1_max: number;
+  sa2_marks: number | null;
+  sa2_max: number;
+  total_marks: number | null;
+  total_max: number;
+  teacher_remarks?: string;
+}
+
 export interface AnnualReportStudent {
   student_id: number;
   student_name: string;
@@ -82,6 +95,7 @@ export interface AnnualReportStudent {
   attendance_percentage: number;
   attendance_monthly?: AnnualAttendanceMonth[];
   subject_performance?: AnnualSubjectPerformance[];
+  subject_wise_marks?: AnnualSubjectWiseMark[];
   class_rank?: number;
   total_students?: number;
   remarks: string;

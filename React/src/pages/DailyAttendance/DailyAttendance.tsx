@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import attendanceService, { DailyAttendanceRecord, AttendanceLog, PaginatedResponse, ManualAttendanceEntry, StaffAttendanceRecord } from '../../services/attendanceService';
 import { staffAttendanceService } from '../../services/attendanceService';
-import deviceService, { AttendanceDevice } from '../../services/deviceService';
+import deviceService, { AttendanceDevice, EasyTimeProStatus } from '../../services/deviceService';
 import classSectionService, { ClassSection } from '../../services/classSectionService';
 import api from '../../services/api';
+import SmsRulesInfo from '../../components/SmsRulesInfo';
 
 interface ClassOption {
   class_name: string;
@@ -197,11 +198,30 @@ const DailyAttendance: React.FC = () => {
     }
   }, []);
 
+  // EasyTimePro server status
+  const [etpStatus, setEtpStatus] = useState<EasyTimeProStatus | null>(null);
+
+  const fetchEtpStatus = useCallback(async () => {
+    try {
+      const status = await deviceService.getEasyTimeProStatus();
+      setEtpStatus(status);
+    } catch {
+      setEtpStatus(null);
+    }
+  }, []);
+
   useEffect(() => {
     fetchAttendance();
     fetchDevices();
     fetchClassSections();
-  }, [fetchAttendance, fetchDevices, fetchClassSections]);
+    fetchEtpStatus();
+  }, [fetchAttendance, fetchDevices, fetchClassSections, fetchEtpStatus]);
+
+  // Refresh ETP status periodically
+  useEffect(() => {
+    const interval = setInterval(fetchEtpStatus, 30000);
+    return () => clearInterval(interval);
+  }, [fetchEtpStatus]);
 
   // Poll for live scans every 5 seconds
   useEffect(() => {
@@ -666,6 +686,9 @@ const DailyAttendance: React.FC = () => {
         </button>
       </div>
 
+      {/* SMS rules quick reference (collapsible) */}
+      <SmsRulesInfo />
+
       {/* Messages */}
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg flex justify-between items-center">
@@ -685,21 +708,41 @@ const DailyAttendance: React.FC = () => {
       <>
       {/* Device Status Bar */}
       <div className="bg-white rounded-lg shadow-sm p-4">
-        <div className="flex items-center gap-6">
-          <div className="flex items-center gap-2">
-            <span className="text-gray-600">Connected Devices:</span>
-            {connectedDevices.length > 0 ? (
-              <div className="flex gap-2">
-                {connectedDevices.map(device => (
-                  <span key={device.id} className="px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm">
-                    {device.device_name} ✓
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <span className="text-orange-600">No devices connected</span>
-            )}
+        <div className="flex items-center justify-between flex-wrap gap-4">
+          <div className="flex items-center gap-6">
+            <div className="flex items-center gap-2">
+              <span className="text-gray-600">Connected Devices:</span>
+              {connectedDevices.length > 0 ? (
+                <div className="flex gap-2 flex-wrap">
+                  {connectedDevices.map(device => (
+                    <span key={device.id} className="px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm">
+                      {device.device_name} ✓
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <span className="text-orange-600">No devices connected</span>
+              )}
+            </div>
           </div>
+          {etpStatus && (
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2">
+                <span className="relative flex h-2.5 w-2.5">
+                  {etpStatus.server_online && (
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                  )}
+                  <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${etpStatus.server_online ? 'bg-green-500' : 'bg-red-500'}`}></span>
+                </span>
+                <span className={`text-sm font-medium ${etpStatus.server_online ? 'text-green-700' : 'text-red-700'}`}>
+                  EasyTimePro: {etpStatus.server_online ? 'Online' : 'Offline'}
+                </span>
+              </div>
+              <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${etpStatus.poller_running ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
+                Log Capture: {etpStatus.poller_running ? 'Active' : 'Stopped'}
+              </span>
+            </div>
+          )}
         </div>
       </div>
 

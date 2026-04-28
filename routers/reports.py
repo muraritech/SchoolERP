@@ -43,6 +43,18 @@ class AnnualSubjectPerformance(BaseModel):
     class_topper: float = 0
     class_average: float = 0
 
+class AnnualSubjectWiseMark(BaseModel):
+    subject_name: str
+    fa_marks: Optional[float] = None   # (FA1+FA2+FA3+FA4) / 12
+    fa_max: float = 0
+    sa1_marks: Optional[float] = None  # SA1 / 4
+    sa1_max: float = 0
+    sa2_marks: Optional[float] = None  # SA2 / 2
+    sa2_max: float = 0
+    total_marks: Optional[float] = None
+    total_max: float = 0
+    teacher_remarks: Optional[str] = None
+
 class AnnualReportStudent(BaseModel):
     student_id: int
     student_name: str
@@ -63,6 +75,7 @@ class AnnualReportStudent(BaseModel):
     attendance_percentage: float = 0.0
     attendance_monthly: List[AnnualAttendanceMonth] = []
     subject_performance: List[AnnualSubjectPerformance] = []
+    subject_wise_marks: List[AnnualSubjectWiseMark] = []
     class_rank: Optional[int] = None
     total_students: Optional[int] = None
     remarks: str = ""
@@ -103,8 +116,12 @@ def get_grade_for_percentage(db: Session, percentage: float):
         GradeCriteria.max_percentage >= percentage
     ).order_by(GradeCriteria.display_order).first()
     if grade:
-        return {"grade": grade.grade, "grade_point": grade.grade_point or 0}
-    return {"grade": "FAIL", "grade_point": 0}
+        return {
+            "grade": grade.grade,
+            "grade_point": grade.grade_point or 0,
+            "teacher_remarks": grade.teacher_remarks or ""
+        }
+    return {"grade": "FAIL", "grade_point": 0, "teacher_remarks": "Keep trying"}
 
 
 # ========== Endpoints ==========
@@ -219,10 +236,19 @@ async def generate_annual_report(
     # Get exam type names
     exam_types = {e.id: e.name for e in db.query(ExamType).filter(ExamType.id.in_(all_exam_ids)).all()}
 
-    # Get subjects from examination schedules (only mapped subjects)
-    # Collect subjects from all exam schedules for the selected exam types and class section
+
+    # --- Subject ordering: match SA2 exam order if possible ---
     schedule_subject_ids = set()
     schedule_subject_names = {}
+    sa2_subject_order = []
+    sa2_exam_type_id = None
+    # Try to find SA2 exam_type_id from levels (usually 3rd level)
+    if len(req.levels) >= 3:
+        sa2_exam_type_ids = req.levels[2].exam_type_ids
+        if sa2_exam_type_ids:
+            sa2_exam_type_id = sa2_exam_type_ids[0]
+
+    # Collect all subjects from all exam schedules for the selected exam types and class section
     for eid in all_exam_ids:
         es = db.query(ExaminationSchedule).join(
             ExaminationScheduleClassSection,
@@ -237,6 +263,15 @@ async def generate_annual_report(
             ExaminationSchedule.created_at.desc()
         ).first()
         if es:
+            # If this is the SA2 schedule, record subject order
+            if eid == sa2_exam_type_id:
+                sa2_subjects = db.query(ExaminationScheduleSubject).options(
+                    joinedload(ExaminationScheduleSubject.subject)
+                ).filter(
+                    ExaminationScheduleSubject.examination_schedule_id == es.id
+                ).order_by(ExaminationScheduleSubject.display_order, ExaminationScheduleSubject.id).all()
+                sa2_subject_order = [ss.subject.id for ss in sa2_subjects if ss.subject and ss.subject.is_active]
+            # Collect all subjects for all exams
             for ss in db.query(ExaminationScheduleSubject).options(
                 joinedload(ExaminationScheduleSubject.subject)
             ).filter(
@@ -247,7 +282,15 @@ async def generate_annual_report(
                     schedule_subject_names[ss.subject.id] = ss.subject.name
 
     if schedule_subject_ids:
-        subject_ids = list(schedule_subject_ids)
+        # Use SA2 subject order if available, else default to sorted by name
+        if sa2_subject_order:
+            subject_ids = [sid for sid in sa2_subject_order if sid in schedule_subject_ids]
+            # Add any extra subjects not in SA2 at the end (sorted by name)
+            extra_ids = [sid for sid in schedule_subject_ids if sid not in sa2_subject_order]
+            extra_ids_sorted = sorted(extra_ids, key=lambda x: schedule_subject_names.get(x, ""))
+            subject_ids += extra_ids_sorted
+        else:
+            subject_ids = sorted(list(schedule_subject_ids), key=lambda x: schedule_subject_names.get(x, ""))
         subject_mappings = None  # not used below when we have schedule subjects
     else:
         # Fallback: use class-level subject mappings if no schedules exist
@@ -270,9 +313,15 @@ async def generate_annual_report(
 
     # Organize: marks_dict[student_id][exam_type_id] = list of (marks_obtained, max_marks, is_absent)
     marks_dict: dict = {}
+    # subject_exam_lookup[subject_id][student_id][exam_type_id] = (obtained_or_None, max_marks)
+    subject_exam_lookup: dict = {}
     for m in all_marks:
         marks_dict.setdefault(m.student_id, {}).setdefault(m.exam_type_id, []).append(
             (m.marks_obtained, m.max_marks or 50, m.is_absent)
+        )
+        obt = m.marks_obtained if (m.marks_obtained is not None and not m.is_absent) else None
+        subject_exam_lookup.setdefault(m.subject_id, {}).setdefault(m.student_id, {})[m.exam_type_id] = (
+            obt, m.max_marks or 50
         )
 
     # Fetch attendance for ALL exam types for the year
@@ -464,6 +513,49 @@ async def generate_annual_report(
                 class_average=stats["average"],
             ))
 
+        # Subject-wise marks: FA (sum/12) + SA-1 (/4) + SA-2 (/2)
+        LEVEL_DIVISORS = [12, 4, 2]
+        sw_marks_list: List[AnnualSubjectWiseMark] = []
+        print(f"DEBUG sw: sid={sid} subject_ids={subject_ids} levels={[l.exam_type_ids for l in req.levels[:3]]}")
+        for subj_id in subject_ids:
+            level_results = []
+            for lev_idx, (level, divisor) in enumerate(zip(req.levels[:3], LEVEL_DIVISORS)):
+                raw_obt = 0.0
+                raw_max = 0.0
+                for eid in level.exam_type_ids:
+                    entry = subject_exam_lookup.get(subj_id, {}).get(sid, {}).get(eid)
+                    if entry is not None:
+                        obt, mx = entry
+                        raw_max += mx
+                        if obt is not None:
+                            raw_obt += obt
+                if raw_max > 0:
+                    level_results.append((round(raw_obt / divisor, 2), round(raw_max / divisor, 2)))
+                else:
+                    level_results.append((None, 0.0))
+
+            fa = level_results[0] if len(level_results) > 0 else (None, 0.0)
+            sa1 = level_results[1] if len(level_results) > 1 else (None, 0.0)
+            sa2 = level_results[2] if len(level_results) > 2 else (None, 0.0)
+
+            # Round each level to integer first so displayed column values add up to displayed total
+            non_none_rounded = [round(v) for v, _ in level_results if v is not None]
+            total = sum(non_none_rounded) if non_none_rounded else None
+            total_max = round(sum(mx for _, mx in level_results))
+
+            # Calculate percentage for teacher remarks
+            percentage = (total / total_max * 100) if (total is not None and total_max > 0) else 0
+            grade_info = get_grade_for_percentage(db, percentage)
+            sw_marks_list.append(AnnualSubjectWiseMark(
+                subject_name=subject_names.get(subj_id, f"Subject {subj_id}"),
+                fa_marks=fa[0], fa_max=fa[1],
+                sa1_marks=sa1[0], sa1_max=sa1[1],
+                sa2_marks=sa2[0], sa2_max=sa2[1],
+                total_marks=total, total_max=total_max,
+                teacher_remarks=grade_info["teacher_remarks"]
+            ))
+
+        print(f"DEBUG sw_marks_list len={len(sw_marks_list)}")
         student_report_data.append({
             "student": student,
             "student_name": student_name,
@@ -476,6 +568,7 @@ async def generate_annual_report(
             "att_pct": att_pct,
             "attendance_monthly": attendance_monthly,
             "subj_perf": subj_perf,
+            "sw_marks": sw_marks_list,
         })
 
     # Calculate class ranks based on total weighted percentage
@@ -519,6 +612,7 @@ async def generate_annual_report(
             attendance_percentage=data["att_pct"],
             attendance_monthly=data["attendance_monthly"],
             subject_performance=data["subj_perf"],
+            subject_wise_marks=data["sw_marks"],
             class_rank=rank_map.get(i),
             total_students=total_students_count,
             remarks=""
