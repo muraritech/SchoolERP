@@ -18,6 +18,7 @@ import attendanceService, {
 import { staffAttendanceService } from '../../services/attendanceService';
 import classSectionService from '../../services/classSectionService';
 import deviceService, { AttendanceDevice, EasyTimeProStatus } from '../../services/deviceService';
+import SmsRulesInfo from '../../components/SmsRulesInfo';
 
 interface ClassOption {
   class_name: string;
@@ -51,6 +52,8 @@ const AttendanceSummary = () => {
   });
   const [selectedClass, setSelectedClass] = useState('');
   const [selectedSection, setSelectedSection] = useState('');
+  // Daily-view status filter: '' | 'present' | 'absent' | 'late'
+  const [statusFilter, setStatusFilter] = useState<string>('');
   const [searchText, setSearchText] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   useEffect(() => {
@@ -164,7 +167,7 @@ const AttendanceSummary = () => {
   // Reset page when view or filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection, debouncedSearch, activeTab]);
+  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection, statusFilter, debouncedSearch, activeTab]);
 
   // Load data when view, filters, or page change
   useEffect(() => {
@@ -173,7 +176,7 @@ const AttendanceSummary = () => {
     } else {
       loadStaffData();
     }
-  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection, debouncedSearch, currentPage, activeTab]);
+  }, [viewType, selectedDate, selectedWeekStart, selectedMonth, selectedYear, selectedClass, selectedSection, statusFilter, debouncedSearch, currentPage, activeTab]);
 
   const loadClasses = async () => {
     try {
@@ -197,6 +200,7 @@ const AttendanceSummary = () => {
             attendance_date: selectedDate,
             class_name: selectedClass || undefined,
             section_name: selectedSection || undefined,
+            status_filter: statusFilter || undefined,
             search: debouncedSearch || undefined,
             page: currentPage,
             page_size: pageSize
@@ -297,6 +301,7 @@ const AttendanceSummary = () => {
         case 'daily': {
           const daily = await staffAttendanceService.getStaffDailyAttendance({
             attendance_date: selectedDate,
+            status_filter: statusFilter || undefined,
             search: debouncedSearch || undefined,
             page: currentPage,
             page_size: pageSize
@@ -568,6 +573,9 @@ const AttendanceSummary = () => {
         </div>
       )}
 
+      {/* SMS rules quick reference (collapsible) */}
+      <SmsRulesInfo />
+
       {/* View Type Selector & Filters */}
       <div className="bg-white rounded-xl shadow-sm p-5 mb-6">
         <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-7 gap-4">
@@ -586,6 +594,23 @@ const AttendanceSummary = () => {
               <option value="overall">Overall Attendance</option>
             </select>
           </div>
+
+          {/* Status Filter (daily view only) */}
+          {viewType === 'daily' && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Status</label>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white shadow-sm"
+              >
+                <option value="">All Status</option>
+                <option value="present">Present</option>
+                <option value="absent">Absent</option>
+                <option value="late">Late</option>
+              </select>
+            </div>
+          )}
 
           {/* Conditional Date/Period Filters */}
           {viewType === 'daily' && (
