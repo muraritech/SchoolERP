@@ -94,30 +94,49 @@ async def get_dashboard_stats(
         (present_today / total_students * 100) if total_students > 0 else 0, 1
     )
 
-    # ==================== ATTENDANCE TREND (Last 7 days - single aggregate query) ====================
+    # ==================== ATTENDANCE TREND (Last 7 days) ====================
+    # AttendanceLog can hold multiple rows per student per day (every swipe).
+    # Use DISTINCT student_id per status so duplicate punches don't inflate
+    # totals. Mirror "today" logic: late counts as present, and any unmarked
+    # active student is treated as absent.
     seven_days_ago = today - timedelta(days=6)
     weekly_attendance = db.query(
         AttendanceLog.attendance_date,
-        func.sum(case((AttendanceLog.status == "present", 1), else_=0)).label("present"),
-        func.sum(case((AttendanceLog.status == "absent", 1), else_=0)).label("absent"),
-        func.sum(case((AttendanceLog.status == "late", 1), else_=0)).label("late"),
-        func.count(AttendanceLog.id).label("total")
+        func.count(func.distinct(case(
+            (AttendanceLog.status == "present", AttendanceLog.student_id)
+        ))).label("present"),
+        func.count(func.distinct(case(
+            (AttendanceLog.status == "absent", AttendanceLog.student_id)
+        ))).label("absent"),
+        func.count(func.distinct(case(
+            (AttendanceLog.status == "late", AttendanceLog.student_id)
+        ))).label("late"),
+        func.count(func.distinct(AttendanceLog.student_id)).label("marked"),
     ).filter(
         AttendanceLog.attendance_date >= seven_days_ago,
-        AttendanceLog.attendance_date <= today
-    ).group_by(AttendanceLog.attendance_date).order_by(AttendanceLog.attendance_date).all()
+        AttendanceLog.attendance_date <= today,
+    ).group_by(AttendanceLog.attendance_date).all()
 
-    attendance_trend = [
-        {
-            "date": record.attendance_date.isoformat(),
-            "day": record.attendance_date.strftime("%a"),
-            "present": record.present,
-            "absent": record.absent + max(0, total_students - (record.present + record.absent + record.late)),
-            "late": record.late,
-            "total": total_students
-        }
-        for record in weekly_attendance
-    ]
+    by_date = {r.attendance_date: r for r in weekly_attendance}
+    attendance_trend = []
+    for i in range(7):
+        d = seven_days_ago + timedelta(days=i)
+        r = by_date.get(d)
+        present_d = (r.present if r else 0) + (r.late if r else 0)
+        absent_marked = r.absent if r else 0
+        marked = r.marked if r else 0
+        not_marked = max(0, total_students - marked) if d <= today else 0
+        # For future dates inside the window (shouldn't normally happen here),
+        # don't auto-fill absentees.
+        absent_d = absent_marked + not_marked
+        attendance_trend.append({
+            "date": d.isoformat(),
+            "day": d.strftime("%a"),
+            "present": present_d,
+            "absent": absent_d,
+            "late": r.late if r else 0,
+            "total": total_students,
+        })
 
     # ==================== ACADEMIC YEAR ====================
     current_academic_year = db.query(AcademicYear).filter(AcademicYear.is_current == True).first()
