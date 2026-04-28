@@ -365,6 +365,35 @@ async def get_staff_daily_attendance(
     summary_total_absent = summary_absent_marked + summary_not_marked
     summary_percentage = round(summary_present / total_staff * 100, 1) if total_staff > 0 else 0
 
+    # ===== Apply status filter at SQL level (BEFORE pagination) so the
+    # paginated list, total count and "Total Records" all agree.
+    # Bug previously: filter was applied in Python AFTER paging, so picking
+    # "Present" on a page where everyone happened to be absent showed an
+    # empty list. =====
+    if status_filter:
+        sf = status_filter.lower()
+        if sf == "absent":
+            absent_logs = db.query(StaffAttendance.staff_id).filter(
+                StaffAttendance.attendance_date == attendance_date,
+                StaffAttendance.status == "absent",
+            )
+            any_log = db.query(StaffAttendance.staff_id).filter(
+                StaffAttendance.attendance_date == attendance_date,
+            )
+            staff_query = staff_query.filter(
+                or_(
+                    Staff.id.in_(absent_logs.subquery()),
+                    ~Staff.id.in_(any_log.subquery()),
+                )
+            )
+        else:
+            matching_logs = db.query(StaffAttendance.staff_id).filter(
+                StaffAttendance.attendance_date == attendance_date,
+                StaffAttendance.status == sf,
+            ).subquery()
+            staff_query = staff_query.filter(Staff.id.in_(matching_logs))
+        total_staff = staff_query.count()
+
     # Pagination
     staff_query = staff_query.order_by(Staff.first_name)
     offset = (page - 1) * page_size
@@ -381,14 +410,6 @@ async def get_staff_daily_attendance(
     for s in staff_list:
         log = attendance_by_staff.get(s.id)
         staff_status = log.status if log else "absent"
-
-        if status_filter:
-            if status_filter == "absent" and log and log.status != "absent":
-                continue
-            elif status_filter != "absent" and not log:
-                continue
-            elif status_filter != "absent" and log and log.status != status_filter:
-                continue
 
         results.append({
             "staff_id": s.id,

@@ -4,6 +4,7 @@ import { staffAttendanceService } from '../../services/attendanceService';
 import deviceService, { AttendanceDevice, EasyTimeProStatus } from '../../services/deviceService';
 import classSectionService, { ClassSection } from '../../services/classSectionService';
 import api from '../../services/api';
+import SmsRulesInfo from '../../components/SmsRulesInfo';
 
 interface ClassOption {
   class_name: string;
@@ -684,6 +685,9 @@ const DailyAttendance: React.FC = () => {
           Staff
         </button>
       </div>
+
+      {/* SMS rules quick reference (collapsible) */}
+      <SmsRulesInfo />
 
       {/* Messages */}
       {error && (
