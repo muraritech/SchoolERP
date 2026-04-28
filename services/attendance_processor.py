@@ -46,7 +46,11 @@ logger = logging.getLogger(__name__)
 
 SCHOOL_START_TIME = dt_time(9, 0, 0)
 DUPLICATE_SCAN_GAP_SECONDS = 60       # ignore re-scan of same card within this window
-SMS_DEDUP_WINDOW_MINUTES = 5          # don't resend same event SMS within this window
+SMS_DEDUP_WINDOW_MINUTES = 5          # safety net only; per-day uniqueness is the real guard
+# Maximum age of a swipe (relative to "now") for which we will still send
+# an SMS. Older events still update the attendance row but stay silent --
+# this is what stops 48h backfill / catch-up bursts from spamming parents.
+SMS_FRESHNESS_SECONDS = 10 * 60       # 10 minutes
 
 # Per-RFID lock to serialize concurrent scans for the same card
 _rfid_locks: dict[str, threading.Lock] = {}
@@ -70,11 +74,18 @@ def process_realtime_swipe(
     rfid_card: str,
     scan_time: datetime,
     terminal_sn: Optional[str] = None,
+    allow_sms: Optional[bool] = None,
 ) -> dict:
     """
     Process a single swipe end-to-end.
 
-    Returns a dict describing what happened. Never raises — all errors
+    ``allow_sms`` overrides the freshness check:
+      * None (default) -> SMS is sent only if scan_time is within
+        SMS_FRESHNESS_SECONDS of now (prevents backfill spam).
+      * True  -> force SMS (use only for guaranteed-real-time paths).
+      * False -> never send SMS for this call (e.g. 48h backfill replay).
+
+    Returns a dict describing what happened. Never raises -- all errors
     are logged and returned in ``status``/``message``.
     """
     rfid_card = (rfid_card or "").strip()
@@ -83,9 +94,15 @@ def process_realtime_swipe(
     if scan_time is None:
         scan_time = datetime.now()
 
+    if allow_sms is None:
+        age = abs((datetime.now() - scan_time).total_seconds())
+        sms_enabled = age <= SMS_FRESHNESS_SECONDS
+    else:
+        sms_enabled = bool(allow_sms)
+
     lock = _get_rfid_lock(rfid_card)
     with lock:
-        return _process_inner(rfid_card, scan_time, terminal_sn)
+        return _process_inner(rfid_card, scan_time, terminal_sn, sms_enabled)
 
 
 # ----------------------------------------------------------------------------
@@ -93,7 +110,7 @@ def process_realtime_swipe(
 # ----------------------------------------------------------------------------
 
 def _process_inner(rfid_card: str, scan_time: datetime,
-                   terminal_sn: Optional[str]) -> dict:
+                   terminal_sn: Optional[str], sms_enabled: bool) -> dict:
     db: Session = SessionLocal()
     try:
         device_id = _resolve_device_id(db, terminal_sn)
@@ -105,11 +122,12 @@ def _process_inner(rfid_card: str, scan_time: datetime,
             .first()
         )
         if student:
-            return _process_student(db, student, device_id, rfid_card, scan_time)
+            return _process_student(db, student, device_id, rfid_card,
+                                    scan_time, sms_enabled)
 
         staff = db.query(Staff).filter(Staff.rfid == rfid_card).first()
         if staff:
-            return _process_staff(db, staff, device_id, scan_time)
+            return _process_staff(db, staff, device_id, scan_time, sms_enabled)
 
         logger.warning(
             "[AttendanceProcessor] Card %s not matched to any student or staff "
@@ -190,7 +208,8 @@ def register_device(serial_number: str, ip_address: str = "0.0.0.0",
 # ----- Student --------------------------------------------------------------
 
 def _process_student(db: Session, student: Student, device_id: Optional[int],
-                     rfid_card: str, scan_time: datetime) -> dict:
+                     rfid_card: str, scan_time: datetime,
+                     sms_enabled: bool) -> dict:
     today = scan_time.date()
     existing = (
         db.query(AttendanceLog)
@@ -203,6 +222,29 @@ def _process_student(db: Session, student: Student, device_id: Optional[int],
 
     student_name = f"{student.first_name} {student.surname or ''}".strip()
 
+    # Special case: an absent row was created by the 10 AM job. If the
+    # student turns up later, reset the row to a normal check-in. Per the
+    # SMS spec the absent SMS already counted as both check-in & check-out
+    # for the day -> NO further SMS today.
+    if existing and existing.status == "absent" and not existing.check_in_time:
+        existing.status = "present" if scan_time.time() <= SCHOOL_START_TIME else "late"
+        existing.check_in_time = scan_time
+        existing.rfid_scanned = rfid_card
+        existing.device_id = device_id
+        existing.sms_sent = True   # absent SMS already counted as check-in
+        existing.whatsapp_sent = True  # ... and as check-out
+        existing.updated_at = datetime.utcnow()
+        db.commit()
+        logger.info("[AttendanceProcessor] Late arrival after absent SMS: %s -- "
+                    "row reset to '%s', NO further SMS sent today",
+                    student_name, existing.status)
+        return {
+            "status": "checkin_after_absent",
+            "student_id": student.id,
+            "student_name": student_name,
+            "log_id": existing.id,
+        }
+
     if existing and existing.check_in_time:
         gap = (scan_time - existing.check_in_time).total_seconds()
         if gap < DUPLICATE_SCAN_GAP_SECONDS and not existing.check_out_time:
@@ -212,19 +254,29 @@ def _process_student(db: Session, student: Student, device_id: Optional[int],
             )
             return {"status": "duplicate", "student_name": student_name}
 
+        # Always roll forward the check-out time so the latest swipe wins,
+        # but only fire the SMS once per day.
         existing.check_out_time = scan_time
         existing.updated_at = datetime.utcnow()
         db.commit()
         logger.info("[AttendanceProcessor] Check-out: %s @ %s", student_name, scan_time)
-        _send_student_sms(db, student, existing, "check_out", scan_time)
+        if sms_enabled and not existing.whatsapp_sent:
+            sent = _send_student_sms(db, student, existing, "check_out", scan_time)
+            if sent:
+                existing.whatsapp_sent = True   # repurposed as "check-out SMS sent" flag
+                try:
+                    db.commit()
+                except Exception:
+                    db.rollback()
         return {
             "status": "checkout",
             "student_id": student.id,
             "student_name": student_name,
             "log_id": existing.id,
+            "sms_sent": bool(sms_enabled and existing.whatsapp_sent),
         }
 
-    # Check-in (new log)
+    # Check-in (new log). Status is just metadata; SMS template stays "check_in".
     status_val = "late" if scan_time.time() > SCHOOL_START_TIME else "present"
     new_log = AttendanceLog(
         student_id=student.id,
@@ -240,20 +292,34 @@ def _process_student(db: Session, student: Student, device_id: Optional[int],
     db.refresh(new_log)
     logger.info("[AttendanceProcessor] Check-in (%s): %s @ %s",
                 status_val, student_name, scan_time)
-    _send_student_sms(db, student, new_log, "check_in", scan_time)
+    if sms_enabled:
+        # Late students get an EXTRA "late arrival" alert SMS in addition
+        # to the regular check-in SMS. Per-day SMSLog dedup inside
+        # _send_student_sms ensures it never fires twice for the same day.
+        if status_val == "late":
+            _send_student_sms(db, student, new_log, "late", scan_time)
+        if not new_log.sms_sent:
+            sent = _send_student_sms(db, student, new_log, "check_in", scan_time)
+            if sent:
+                new_log.sms_sent = True
+                try:
+                    db.commit()
+                except Exception:
+                    db.rollback()
     return {
         "status": "checkin",
         "student_id": student.id,
         "student_name": student_name,
         "log_id": new_log.id,
         "attendance_status": status_val,
+        "sms_sent": bool(sms_enabled and new_log.sms_sent),
     }
 
 
 # ----- Staff ----------------------------------------------------------------
 
 def _process_staff(db: Session, staff: Staff, device_id: Optional[int],
-                   scan_time: datetime) -> dict:
+                   scan_time: datetime, sms_enabled: bool) -> dict:
     today = scan_time.date()
     existing = (
         db.query(StaffAttendance)
@@ -274,7 +340,8 @@ def _process_staff(db: Session, staff: Staff, device_id: Optional[int],
         existing.updated_at = datetime.utcnow()
         db.commit()
         logger.info("[AttendanceProcessor] Staff check-out: %s @ %s", staff_name, scan_time)
-        _send_staff_sms(staff, "check_out", scan_time, existing.check_in_time)
+        if sms_enabled:
+            _send_staff_sms(staff, "check_out", scan_time, existing.check_in_time)
         return {
             "status": "checkout",
             "staff_id": staff.id,
@@ -294,7 +361,13 @@ def _process_staff(db: Session, staff: Staff, device_id: Optional[int],
     db.refresh(new_att)
     logger.info("[AttendanceProcessor] Staff check-in (%s): %s @ %s",
                 status_val, staff_name, scan_time)
-    _send_staff_sms(staff, "check_in", scan_time, None)
+    if sms_enabled:
+        # Late staff get an EXTRA late-arrival SMS in addition to the
+        # regular check-in. Per-day SMSLog dedup inside _send_staff_sms
+        # ensures it never fires twice for the same day.
+        if status_val == "late":
+            _send_staff_sms(staff, "late", scan_time, None)
+        _send_staff_sms(staff, "check_in", scan_time, None)
     return {
         "status": "checkin",
         "staff_id": staff.id,
@@ -309,22 +382,36 @@ def _process_staff(db: Session, staff: Staff, device_id: Optional[int],
 _DEFAULT_TEMPLATES = {
     "check_in": "Dear Parent, your ward {student_name} ({class_name}) "
                 "has arrived at school on {date} at {check_in_time}.",
+    "late": "Dear Parent, your ward {student_name} ({class_name}) "
+            "arrived LATE to school on {date} at {check_in_time}. "
+            "Please ensure timely arrival going forward. - School Admin",
     "attendance_late": "Dear Parent, your ward {student_name} ({class_name}) "
                        "was late to school on {date}. Check-in time: {check_in_time}.",
     "check_out": "Dear Parent, your ward {student_name} ({class_name}) has left "
                  "school on {date}. Check-in: {check_in_time}, Check-out: {check_out_time}.",
-    "staff_check_in": "Dear {staff_name}, your check-in has been recorded "
-                      "on {date} at {check_in_time}.",
-    "staff_check_out": "Dear {staff_name}, your check-out has been recorded "
-                       "on {date} at {check_out_time}.",
+    "staff_check_in": "Hello {staff_name}, your attendance has been marked. "
+                      "Check-IN recorded on {date} at {check_in_time}. "
+                      "Have a productive day. - School Admin",
+    "staff_late": "Hello {staff_name}, you arrived LATE on {date} at "
+                  "{check_in_time}. Please ensure timely arrival going "
+                  "forward. - School Admin",
+    "staff_check_out": "Hello {staff_name}, your Check-OUT has been recorded "
+                       "on {date} at {check_out_time} "
+                       "(Check-in was at {check_in_time}). "
+                       "Thank you for your service today. - School Admin",
 }
 
 
 def _resolve_template_type(event_type: str, log_status: Optional[str]) -> str:
+    # Per spec:
+    #   - on-time student   -> 2 SMS/day: check_in, check_out
+    #   - late student      -> 3 SMS/day: late, check_in, check_out
+    #   - check_in SMS uses the standard "check_in" template (row is still
+    #     flagged status='late' for attendance reports)
+    if event_type == "late":
+        return "late"
     if event_type == "check_out":
         return "check_out"
-    if log_status == "late":
-        return "attendance_late"
     return "check_in"
 
 
@@ -359,30 +446,35 @@ def _format_staff_message(template_text: str, staff: Staff, scan_time: datetime,
 
 
 def _send_student_sms(db: Session, student: Student, log: AttendanceLog,
-                      event_type: str, scan_time: datetime) -> None:
+                      event_type: str, scan_time: datetime) -> bool:
+    """Returns True iff an SMS was actually dispatched successfully."""
     phone = (student.mobile_number or "").strip() or (student.phone_number or "").strip()
     if not phone:
-        logger.info("[SMS] no phone for student %s — skipping", student.id)
-        return
+        logger.info("[SMS] no phone for student %s -- skipping", student.id)
+        return False
 
     template_type = _resolve_template_type(event_type, log.status)
     msg_type = f"attendance_{template_type}"
 
-    # Dedup check
-    cutoff = datetime.utcnow() - timedelta(minutes=SMS_DEDUP_WINDOW_MINUTES)
-    dup = (
+    # Hard guarantee: at most ONE successful SMS per (student, msg_type, day).
+    today = (log.attendance_date or scan_time.date())
+    day_start = datetime.combine(today, dt_time(0, 0, 0))
+    day_end = day_start + timedelta(days=1)
+    already = (
         db.query(SMSLog)
         .filter(
             SMSLog.student_id == student.id,
-            SMSLog.status == "sent",
-            SMSLog.created_at >= cutoff,
             SMSLog.message_type == msg_type,
+            SMSLog.status == "sent",
+            SMSLog.created_at >= day_start,
+            SMSLog.created_at < day_end,
         )
         .first()
     )
-    if dup:
-        logger.info("[SMS] duplicate %s SMS skipped for student %s", template_type, student.id)
-        return
+    if already:
+        logger.info("[SMS] %s already sent today for student %s (sms_log id=%s) -- "
+                    "skipping", msg_type, student.id, already.id)
+        return False
 
     config = _get_active_sms_config(db)
     template = _get_template(db, template_type)
@@ -391,46 +483,49 @@ def _send_student_sms(db: Session, student: Student, log: AttendanceLog,
     try:
         message = _format_student_message(template_text, student, log, scan_time)
     except Exception as fmt_err:
-        logger.warning("[SMS] template format failed (%s) — using default", fmt_err)
+        logger.warning("[SMS] template format failed (%s) -- using default", fmt_err)
         message = _format_student_message(
             _DEFAULT_TEMPLATES[template_type], student, log, scan_time)
 
     sent_ok, response_text = _dispatch_sms(config, phone, message)
     _record_sms_log(db, config, student.id, phone, message, msg_type, sent_ok, response_text)
-    if sent_ok:
-        log.sms_sent = True
-        try:
-            db.commit()
-        except Exception:
-            db.rollback()
+    return bool(sent_ok)
 
 
 def _send_staff_sms(staff: Staff, event_type: str, scan_time: datetime,
-                    check_in_time: Optional[datetime]) -> None:
+                    check_in_time: Optional[datetime]) -> bool:
     phone = (staff.mobile or "").strip()
     if not phone:
-        logger.info("[SMS] no phone for staff %s — skipping", staff.id)
-        return
+        logger.info("[SMS] no phone for staff %s -- skipping", staff.id)
+        return False
 
-    template_type = "staff_check_out" if event_type == "check_out" else "staff_check_in"
+    template_type = "staff_check_out" if event_type == "check_out" else (
+        "staff_late" if event_type == "late" else "staff_check_in"
+    )
     msg_type = f"attendance_{template_type}"
 
     db: Session = SessionLocal()
     try:
-        cutoff = datetime.utcnow() - timedelta(minutes=SMS_DEDUP_WINDOW_MINUTES)
-        dup = (
+        # Per-day uniqueness for staff (no FK to staff in sms_logs, so match
+        # by phone + message_type + today).
+        today = scan_time.date()
+        day_start = datetime.combine(today, dt_time(0, 0, 0))
+        day_end = day_start + timedelta(days=1)
+        already = (
             db.query(SMSLog)
             .filter(
                 SMSLog.phone_number == phone,
-                SMSLog.status == "sent",
-                SMSLog.created_at >= cutoff,
                 SMSLog.message_type == msg_type,
+                SMSLog.status == "sent",
+                SMSLog.created_at >= day_start,
+                SMSLog.created_at < day_end,
             )
             .first()
         )
-        if dup:
-            logger.info("[SMS] duplicate %s SMS skipped for staff %s", template_type, staff.id)
-            return
+        if already:
+            logger.info("[SMS] %s already sent today for staff %s -- skipping",
+                        msg_type, staff.id)
+            return False
 
         config = _get_active_sms_config(db)
         template = _get_template(db, template_type)
@@ -439,12 +534,13 @@ def _send_staff_sms(staff: Staff, event_type: str, scan_time: datetime,
         try:
             message = _format_staff_message(template_text, staff, scan_time, check_in_time)
         except Exception as fmt_err:
-            logger.warning("[SMS] template format failed (%s) — using default", fmt_err)
+            logger.warning("[SMS] template format failed (%s) -- using default", fmt_err)
             message = _format_staff_message(
                 _DEFAULT_TEMPLATES[template_type], staff, scan_time, check_in_time)
 
         sent_ok, response_text = _dispatch_sms(config, phone, message)
         _record_sms_log(db, config, None, phone, message, msg_type, sent_ok, response_text)
+        return bool(sent_ok)
     finally:
         db.close()
 
@@ -570,3 +666,143 @@ def _send_generic(config: SMSConfig, phone: str, message: str) -> Tuple[bool, st
     }
     r = requests.get(config.base_url, params=params, timeout=30)
     return (r.status_code == 200), r.text
+
+
+# ----------------------------------------------------------------------------
+# Daily absent job (run by a 10:00 IST systemd timer)
+# ----------------------------------------------------------------------------
+
+_ABSENT_TEMPLATE = (
+    "Dear Parent, your ward {student_name} ({class_name}) is marked ABSENT "
+    "for {date}. Please contact the school if this is incorrect."
+)
+
+
+def mark_absent_students(today: Optional[date] = None) -> dict:
+    """Mark every active student with no attendance row for ``today`` as absent
+    and send EXACTLY ONE absent SMS per parent.
+
+    The freshly-created absent row has ``sms_sent=True`` and
+    ``whatsapp_sent=True`` so the live RFID pipeline will treat both
+    check-in and check-out as already notified -- the parent will not
+    receive any further SMS today, even if the child arrives late
+    (rule #3 in the SMS spec). The status will be reset to present/late
+    if a swipe arrives later (handled in _process_student).
+    """
+    if today is None:
+        today = date.today()
+
+    db: Session = SessionLocal()
+    sent_count = 0
+    skipped_count = 0
+    marked_count = 0
+    try:
+        # Find every active student that has NO attendance row for today.
+        already = (
+            db.query(AttendanceLog.student_id)
+            .filter(AttendanceLog.attendance_date == today)
+            .subquery()
+        )
+        absentees = (
+            db.query(Student)
+            .options(joinedload(Student.class_info))
+            .filter(Student.is_active == True)  # noqa: E712
+            .filter(~Student.id.in_(already))
+            .all()
+        )
+        config = _get_active_sms_config(db)
+        template = _get_template(db, "attendance_absent")
+        template_text = (template.message_template
+                         if template else _ABSENT_TEMPLATE)
+
+        for student in absentees:
+            # Idempotency: if an absent SMS already went out today, skip.
+            day_start = datetime.combine(today, dt_time(0, 0, 0))
+            day_end = day_start + timedelta(days=1)
+            already_sent = (
+                db.query(SMSLog)
+                .filter(
+                    SMSLog.student_id == student.id,
+                    SMSLog.message_type == "attendance_absent",
+                    SMSLog.status == "sent",
+                    SMSLog.created_at >= day_start,
+                    SMSLog.created_at < day_end,
+                )
+                .first()
+            )
+
+            absent_log = AttendanceLog(
+                student_id=student.id,
+                attendance_date=today,
+                status="absent",
+                is_manual_entry=False,
+                # mark BOTH so a late arrival won't trigger any further SMS:
+                sms_sent=True,
+                whatsapp_sent=True,
+            )
+            db.add(absent_log)
+            try:
+                db.commit()
+                marked_count += 1
+            except Exception as e:
+                db.rollback()
+                logger.exception("[Absent] failed to insert absent row "
+                                 "for student %s: %s", student.id, e)
+                continue
+
+            if already_sent:
+                skipped_count += 1
+                continue
+
+            phone = ((student.mobile_number or "").strip()
+                     or (student.phone_number or "").strip())
+            if not phone:
+                continue
+
+            student_name = f"{student.first_name} {student.surname or ''}".strip()
+            cls = "N/A"
+            if student.class_info:
+                cls = (f"{student.class_info.class_name} - "
+                       f"{student.class_info.section_name}")
+            try:
+                message = template_text.format(
+                    student_name=student_name,
+                    class_name=cls,
+                    date=today.strftime("%d-%m-%Y"),
+                    admission_number=student.admission_number,
+                )
+            except Exception:
+                message = _ABSENT_TEMPLATE.format(
+                    student_name=student_name,
+                    class_name=cls,
+                    date=today.strftime("%d-%m-%Y"),
+                    admission_number=student.admission_number,
+                )
+
+            sent_ok, response_text = _dispatch_sms(config, phone, message)
+            _record_sms_log(
+                db, config, student.id, phone, message,
+                "attendance_absent", sent_ok, response_text,
+            )
+            if sent_ok:
+                sent_count += 1
+
+        logger.info("[Absent] marked=%s sms_sent=%s sms_skipped_dup=%s",
+                    marked_count, sent_count, skipped_count)
+        return {
+            "date": today.isoformat(),
+            "marked_absent": marked_count,
+            "absent_sms_sent": sent_count,
+            "absent_sms_skipped_duplicate": skipped_count,
+        }
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    # Allow `python -m services.attendance_processor absent`
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "absent":
+        print(mark_absent_students())
+    else:
+        print("usage: python -m services.attendance_processor absent")
