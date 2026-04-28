@@ -60,6 +60,43 @@ def detect_intent(message: str) -> ToolCall:
     """
     msg = message.strip().lower()
 
+    # --- Daily Attendance Counts (how many present/absent/late today) ---
+    # Examples:
+    #   "how many students present today"
+    #   "how many staff absent"
+    #   "students late today"
+    #   "present students count"
+    #   "attendance summary today"
+    #   "today attendance" / "today's attendance"
+    count_status_map = [
+        (r'\b(absent|missing|not\s+present|did\s+not\s+come)\b', 'absent'),
+        (r'\b(late|tardy)\b', 'late'),
+        (r'\b(present|here|came|attended)\b', 'present'),
+    ]
+    count_who_map = [
+        (r'\b(staff|teacher|teachers|employee|employees|faculty)\b', 'staff'),
+        (r'\b(student|students|kid|kids|pupil|pupils|children)\b', 'students'),
+    ]
+    if re.search(r'\b(how\s+many|count|number\s+of|total)\b', msg) or \
+       re.search(r'\battendance\s+(summary|count|today|status)\b', msg) or \
+       re.search(r"\btoday'?s?\s+attendance\b", msg):
+        who = None
+        for pat, val in count_who_map:
+            if re.search(pat, msg):
+                who = val
+                break
+        status = None
+        for pat, val in count_status_map:
+            if re.search(pat, msg):
+                status = val
+                break
+        # If user mentions both attendance + a who/status keyword anywhere, treat as count query
+        if who or status or re.search(r'\battendance\b', msg):
+            return ToolCall(tool="attendance_count", params={
+                "who": who or "both",         # students | staff | both
+                "status": status or "all",     # present | absent | late | all
+            })
+
     # --- Greetings / Small Talk ---
     greeting_patterns = [
         r'^(hi|hello|hey|hola|howdy|good\s*(morning|afternoon|evening|night)|what\'?s\s*up|sup|yo)\b',
@@ -1050,6 +1087,151 @@ def tool_staff_attendance(db: Session, identifier: str, days: int = 30) -> ChatR
     )
 
 
+def tool_attendance_count(db: Session, who: str = "both", status: str = "all", target_date: Optional[date] = None) -> ChatResponse:
+    """
+    Tool: Daily attendance counts for students and/or staff.
+
+    who:    'students' | 'staff' | 'both'
+    status: 'present'  | 'absent' | 'late' | 'all'
+
+    "Present" includes everyone marked present OR late (late counts as present-but-tardy).
+    "Absent" includes both explicit absent rows AND people with no log for the day.
+    """
+    target_date = target_date or date.today()
+
+    def _student_counts() -> Dict[str, int]:
+        total = db.query(func.count(Student.id)).filter(Student.is_active == True).scalar() or 0
+        rows = db.query(
+            AttendanceLog.status,
+            func.count(func.distinct(AttendanceLog.student_id)),
+        ).join(Student, Student.id == AttendanceLog.student_id).filter(
+            AttendanceLog.attendance_date == target_date,
+            Student.is_active == True,
+        ).group_by(AttendanceLog.status).all()
+        sc = dict(rows)
+        present_only = sc.get("present", 0)
+        late = sc.get("late", 0)
+        absent_marked = sc.get("absent", 0)
+        marked = present_only + late + absent_marked
+        not_marked = max(0, total - marked)
+        return {
+            "total": total,
+            "present": present_only + late,
+            "present_only": present_only,
+            "late": late,
+            "absent": absent_marked + not_marked,
+            "absent_marked": absent_marked,
+            "not_marked": not_marked,
+        }
+
+    def _staff_counts() -> Dict[str, int]:
+        total = db.query(func.count(Staff.id)).filter(Staff.is_active == True).scalar() or 0
+        rows = db.query(
+            StaffAttendance.status,
+            func.count(func.distinct(StaffAttendance.staff_id)),
+        ).join(Staff, Staff.id == StaffAttendance.staff_id).filter(
+            StaffAttendance.attendance_date == target_date,
+            Staff.is_active == True,
+        ).group_by(StaffAttendance.status).all()
+        sc = dict(rows)
+        present_only = sc.get("present", 0)
+        late = sc.get("late", 0)
+        absent_marked = sc.get("absent", 0)
+        leave = sc.get("leave", 0)
+        marked = present_only + late + absent_marked + leave
+        not_marked = max(0, total - marked)
+        return {
+            "total": total,
+            "present": present_only + late,
+            "present_only": present_only,
+            "late": late,
+            "absent": absent_marked + not_marked,
+            "absent_marked": absent_marked,
+            "not_marked": not_marked,
+            "leave": leave,
+        }
+
+    students = _student_counts() if who in ("students", "both") else None
+    staff = _staff_counts() if who in ("staff", "both") else None
+
+    date_label = "Today" if target_date == date.today() else target_date.strftime("%d %b %Y")
+    pct = lambda part, whole: round(part / whole * 100, 1) if whole > 0 else 0.0
+
+    icon_map = {"present": "✅", "absent": "❌", "late": "⏰", "all": "📊"}
+    head_icon = icon_map.get(status, "📊")
+
+    lines = [f"## {head_icon} Attendance Summary — {date_label}"]
+    if status != "all":
+        lines.append(f"**Filter:** {status.title()} only")
+    lines.append("")
+
+    data: Dict[str, Any] = {
+        "card_type": "attendance_count",
+        "date": str(target_date),
+        "status_filter": status,
+        "who": who,
+    }
+
+    def render_block(label: str, c: Dict[str, int], is_staff: bool = False) -> List[str]:
+        out = [f"### {label}"]
+        out.append("| Metric | Count | % |")
+        out.append("|--------|------:|---:|")
+        out.append(f"| Total {label.lower()} | **{c['total']}** | 100% |")
+        if status in ("all", "present"):
+            out.append(f"| ✅ Present (incl. late) | **{c['present']}** | {pct(c['present'], c['total'])}% |")
+        if status in ("all", "late"):
+            out.append(f"| ⏰ Late | **{c['late']}** | {pct(c['late'], c['total'])}% |")
+        if status in ("all", "absent"):
+            out.append(f"| ❌ Absent (incl. not marked) | **{c['absent']}** | {pct(c['absent'], c['total'])}% |")
+            if c.get("not_marked", 0) > 0:
+                out.append(f"| &nbsp;&nbsp;↳ not marked yet | {c['not_marked']} | — |")
+        if is_staff and status == "all" and c.get("leave", 0) > 0:
+            out.append(f"| 🏖️ On leave | {c['leave']} | {pct(c['leave'], c['total'])}% |")
+        out.append("")
+        return out
+
+    if students is not None:
+        lines += render_block("Students", students, is_staff=False)
+        data["students"] = students
+    if staff is not None:
+        lines += render_block("Staff", staff, is_staff=True)
+        data["staff"] = staff
+
+    if students is not None and staff is not None and status == "all":
+        combined_total = students["total"] + staff["total"]
+        combined_present = students["present"] + staff["present"]
+        lines.append(
+            f"**Overall present:** {combined_present} / {combined_total} "
+            f"({pct(combined_present, combined_total)}%)"
+        )
+
+    if who == "students":
+        suggestions = [
+            "how many students present today",
+            "how many students late today",
+            "how many staff present today",
+        ]
+    elif who == "staff":
+        suggestions = [
+            "how many staff absent today",
+            "how many staff late today",
+            "how many students present today",
+        ]
+    else:
+        suggestions = [
+            "how many students absent today",
+            "how many staff late today",
+            "today attendance summary",
+        ]
+
+    return ChatResponse(
+        reply="\n".join(lines),
+        tool_used="attendance_count",
+        data=data,
+        suggestions=suggestions,
+    )
+
+
 def tool_small_talk(talk_type: str, original: str) -> ChatResponse:
     """Tool: Handle greetings, thanks, and farewells."""
     import random
@@ -1121,6 +1303,12 @@ def tool_help() -> ChatResponse:
             "Check attendance records for a staff member.\n"
             "- `staff attendance of <name> last 30 days`\n"
             "- `teacher attendance of <employee_id>`\n\n"
+            "### 7️⃣ Today's Attendance Counts\n"
+            "Quick daily totals for present / absent / late.\n"
+            "- `how many students present today`\n"
+            "- `how many staff absent`\n"
+            "- `how many students late today`\n"
+            "- `today attendance summary`\n\n"
             "---\n"
             "💡 **Tip:** Use admission numbers, employee IDs, or names in any query!\n"
             "💬 **Tip:** You can also just say hi for a quick chat!"
@@ -1757,6 +1945,12 @@ def chat_message(body: ChatMessage, db: Session = Depends(get_db)):
         return tool_staff_details(db, intent.params["identifier"])
     elif intent.tool == "staff_attendance":
         return tool_staff_attendance(db, intent.params["identifier"], intent.params.get("days", 30))
+    elif intent.tool == "attendance_count":
+        return tool_attendance_count(
+            db,
+            who=intent.params.get("who", "both"),
+            status=intent.params.get("status", "all"),
+        )
     elif intent.tool == "small_talk":
         return tool_small_talk(intent.params.get("type", "greeting"), intent.params.get("original", ""))
     elif intent.tool == "help_menu":
