@@ -12,7 +12,7 @@ and executed against the database.
 """
 
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional, List, Dict, Any
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
@@ -59,6 +59,72 @@ def detect_intent(message: str) -> ToolCall:
     and extracted parameters.
     """
     msg = message.strip().lower()
+
+    # --- Fee Collection / Pending Aggregates ---
+    # Examples that should trigger this branch:
+    #   "how much fee collected today"
+    #   "students list who paid fees today"
+    #   "how much fee collected for this academic year"
+    #   "how much fee pending for this academic year"
+    #   "pending fees of students list for this month"
+    #   "pending fees of students list for last 2 months"
+    #   "pending fees of students list from past 6 months"
+    fee_agg_kw = re.search(r'\b(fee|fees|payment|paid|collect|collected|collection|pending|due|outstanding|unpaid)\b', msg)
+    if fee_agg_kw:
+        # Aggregate phrases that signal "show me totals/list", not a per-student lookup.
+        # Per-student queries like "pending fees of Ravi" should fall through to fee_details.
+        agg_signal = bool(re.search(
+            r'\b(today|yesterday|this\s+week|this\s+month|current\s+month|'
+            r'last\s+\d*\s*month|past\s+\d+\s+months?|past\s+month|previous\s+month|'
+            r'last\s+month|this\s+(academic\s+)?year|current\s+(academic\s+)?year|'
+            r'academic\s+year|how\s+much|all\s+students?|list|total|overall|summary)\b', msg
+        ))
+        # PENDING flavour — totals or list of students with dues
+        pending_match = bool(re.search(r'\b(pending|due|outstanding|unpaid)\b', msg)) and agg_signal
+        # COLLECTED flavour — totals OR list of payers
+        collected_match = (not pending_match) and agg_signal and bool(
+            re.search(r'\b(collected|collection|paid|received|how\s+much)\b', msg)
+        )
+        if pending_match or collected_match:
+
+            # Determine period
+            period = "today"
+            months_back = 0
+            if re.search(r'\b(today|todays|today\'s)\b', msg):
+                period = "today"
+            elif re.search(r'\b(yesterday)\b', msg):
+                period = "yesterday"
+            elif re.search(r'\b(this\s+week|current\s+week|week)\b', msg) and not re.search(r'last\s+\d*\s*week', msg):
+                period = "this_week"
+            elif re.search(r'\b(this\s+month|current\s+month)\b', msg):
+                period = "this_month"
+            elif re.search(r'\b(this\s+(academic\s+)?year|current\s+(academic\s+)?year|academic\s+year)\b', msg):
+                period = "academic_year"
+            else:
+                m = re.search(r'\b(?:last|past|previous)\s+(\d+)\s+months?\b', msg)
+                if m:
+                    months_back = max(1, min(int(m.group(1)), 24))
+                    period = "last_n_months"
+                elif re.search(r'\b(last\s+month|past\s+month|previous\s+month)\b', msg):
+                    months_back = 1
+                    period = "last_n_months"
+                elif re.search(r'\bthis\s+month\b', msg):
+                    period = "this_month"
+
+            # List vs aggregate-only
+            want_list = bool(re.search(r'\b(list|who|students|names|details|breakdown|each)\b', msg))
+
+            if pending_match:
+                return ToolCall(tool="fee_pending", params={
+                    "period": period,
+                    "months_back": months_back,
+                    "want_list": want_list or True,  # pending requests are most useful as a list
+                })
+            return ToolCall(tool="fee_collected", params={
+                "period": period,
+                "months_back": months_back,
+                "want_list": want_list,
+            })
 
     # --- Daily Attendance Counts (how many present/absent/late today) ---
     # Examples:
@@ -1087,6 +1153,279 @@ def tool_staff_attendance(db: Session, identifier: str, days: int = 30) -> ChatR
     )
 
 
+def _resolve_period(period: str, months_back: int = 0) -> tuple:
+    """Return (start_date, end_date, label) for a named period."""
+    today = date.today()
+    if period == "today":
+        return today, today, "Today"
+    if period == "yesterday":
+        y = today - timedelta(days=1)
+        return y, y, "Yesterday"
+    if period == "this_week":
+        start = today - timedelta(days=today.weekday())
+        return start, today, f"This week ({start} → {today})"
+    if period == "this_month":
+        start = today.replace(day=1)
+        return start, today, f"This month ({start.strftime('%b %Y')})"
+    if period == "last_n_months":
+        n = max(1, months_back or 1)
+        y, m = today.year, today.month - (n - 1)
+        while m <= 0:
+            m += 12
+            y -= 1
+        start = date(y, m, 1)
+        return start, today, f"Last {n} month{'s' if n > 1 else ''} ({start} → {today})"
+    return today, today, "Today"
+
+
+def _current_academic_year(db: Session):
+    ay = db.query(AcademicYear).filter(AcademicYear.is_current == True).first()
+    if not ay:
+        ay = db.query(AcademicYear).filter(AcademicYear.is_active == True).order_by(AcademicYear.id.desc()).first()
+    return ay
+
+
+def tool_fee_collected(db: Session, period: str = "today", months_back: int = 0, want_list: bool = False) -> ChatResponse:
+    """Tool: Total fee collected over a period, optionally with a list of payers."""
+    current_ay = _current_academic_year(db)
+
+    if period == "academic_year":
+        if not current_ay:
+            return ChatResponse(
+                reply="⚠️ No current academic year is set. Please configure one first.",
+                tool_used="fee_collected",
+            )
+        start_date = getattr(current_ay, 'start_date', None) or date.today().replace(month=4, day=1)
+        end_date = date.today()
+        label = f"Academic Year {getattr(current_ay, 'name', current_ay.id)} ({start_date} → {end_date})"
+    else:
+        start_date, end_date, label = _resolve_period(period, months_back)
+
+    start_dt = datetime.combine(start_date, datetime.min.time())
+    end_dt = datetime.combine(end_date, datetime.max.time())
+
+    base_filters = [
+        FeePayment.status == "completed",
+        FeePayment.payment_date >= start_dt,
+        FeePayment.payment_date <= end_dt,
+    ]
+    if period == "academic_year" and current_ay:
+        base_filters.append(FeePayment.academic_year_id == current_ay.id)
+
+    total = float(db.query(func.coalesce(func.sum(FeePayment.amount_paid), 0))
+                    .filter(*base_filters).scalar() or 0)
+    payment_count = db.query(func.count(FeePayment.id)).filter(*base_filters).scalar() or 0
+
+    method_rows = db.query(
+        FeePayment.payment_method,
+        func.count(FeePayment.id),
+        func.coalesce(func.sum(FeePayment.amount_paid), 0),
+    ).filter(*base_filters).group_by(FeePayment.payment_method).all()
+
+    lines = [
+        f"## 💰 Fee Collection — {label}",
+        "",
+        f"**Total Collected:** ₹{total:,.2f}",
+        f"**Payments:** {payment_count}",
+        "",
+    ]
+
+    if method_rows:
+        lines.append("### By Payment Method")
+        lines.append("| Method | Count | Amount |")
+        lines.append("|--------|------:|-------:|")
+        for method, cnt, amt in method_rows:
+            lines.append(f"| {(method or 'unknown').title()} | {cnt} | ₹{float(amt):,.2f} |")
+        lines.append("")
+
+    payers_data = []
+    if want_list and payment_count > 0:
+        payments = db.query(FeePayment).options(
+            joinedload(FeePayment.student).joinedload(Student.class_info)
+        ).filter(*base_filters).order_by(FeePayment.payment_date.desc()).limit(100).all()
+        more = f" of {payment_count}" if payment_count > len(payments) else ""
+        lines.append(f"### Students Who Paid ({len(payments)}{more})")
+        lines.append("| # | Student | Adm No | Class | Amount | Method | Date |")
+        lines.append("|---|---------|--------|-------|-------:|--------|------|")
+        for i, p in enumerate(payments, 1):
+            s = p.student
+            if not s:
+                continue
+            name = f"{s.first_name} {s.surname or ''}".strip()
+            cls = f"{s.class_info.class_name} - {s.class_info.section_name}" if s.class_info else "—"
+            dt = p.payment_date.strftime("%d %b %Y") if p.payment_date else "—"
+            lines.append(
+                f"| {i} | {name} | {s.admission_number} | {cls} | "
+                f"₹{float(p.amount_paid):,.2f} | {(p.payment_method or '').title()} | {dt} |"
+            )
+            payers_data.append({
+                "student_id": s.id,
+                "student_name": name,
+                "admission_number": s.admission_number,
+                "class": cls,
+                "amount": float(p.amount_paid),
+                "method": p.payment_method,
+                "date": dt,
+                "receipt": p.receipt_number,
+            })
+
+    return ChatResponse(
+        reply="\n".join(lines),
+        tool_used="fee_collected",
+        data={
+            "card_type": "fee_collected",
+            "period": period,
+            "label": label,
+            "total_collected": total,
+            "payment_count": payment_count,
+            "by_method": [{"method": m, "count": c, "amount": float(a)} for m, c, a in method_rows],
+            "payers": payers_data,
+        },
+        suggestions=[
+            "students list who paid fees today",
+            "how much fee collected this month",
+            "how much fee collected for this academic year",
+            "pending fees of students list for this month",
+        ],
+    )
+
+
+def tool_fee_pending(db: Session, period: str = "academic_year", months_back: int = 0, want_list: bool = True) -> ChatResponse:
+    """
+    Tool: Students with pending fees.
+
+    For "academic_year": full-year expected vs full-year paid.
+    For shorter windows: full-year expected vs paid IN that window
+      (i.e. "what was due that they didn't cover during that period").
+    """
+    current_ay = _current_academic_year(db)
+    if not current_ay:
+        return ChatResponse(
+            reply="⚠️ No current academic year is set. Please configure one first.",
+            tool_used="fee_pending",
+        )
+
+    fee_structs = db.query(FeeStructure).filter(
+        FeeStructure.academic_year_id == current_ay.id,
+        FeeStructure.is_active == True,
+    ).all()
+    expected_by_class: Dict[int, float] = {}
+    for fs in fee_structs:
+        expected_by_class[fs.class_name_id] = expected_by_class.get(fs.class_name_id, 0.0) + float(fs.amount or 0)
+
+    if period == "academic_year":
+        ay_label = f"Academic Year {getattr(current_ay, 'name', current_ay.id)}"
+        paid_filter = [FeePayment.academic_year_id == current_ay.id]
+    else:
+        start_date, end_date, period_label = _resolve_period(period, months_back)
+        ay_label = f"{period_label} (vs full-year fee)"
+        paid_filter = [
+            FeePayment.payment_date >= datetime.combine(start_date, datetime.min.time()),
+            FeePayment.payment_date <= datetime.combine(end_date, datetime.max.time()),
+        ]
+
+    paid_rows = db.query(
+        FeePayment.student_id,
+        func.coalesce(func.sum(FeePayment.amount_paid), 0),
+    ).filter(
+        FeePayment.status == "completed",
+        *paid_filter,
+    ).group_by(FeePayment.student_id).all()
+    paid_by_student: Dict[int, float] = {sid: float(amt) for sid, amt in paid_rows}
+
+    students = db.query(Student).options(joinedload(Student.class_info)).filter(
+        Student.is_active == True
+    ).all()
+
+    class_name_id_cache: Dict[str, Optional[int]] = {}
+    def _resolve_class_name_id(class_name_str: Optional[str]) -> Optional[int]:
+        if not class_name_str:
+            return None
+        if class_name_str in class_name_id_cache:
+            return class_name_id_cache[class_name_str]
+        cn = db.query(ClassName).filter(func.lower(ClassName.name) == class_name_str.lower()).first()
+        cid = cn.id if cn else None
+        class_name_id_cache[class_name_str] = cid
+        return cid
+
+    pending_rows: List[Dict[str, Any]] = []
+    total_expected = 0.0
+    total_paid = 0.0
+    for s in students:
+        cls_str = s.class_info.class_name if s.class_info else None
+        cn_id = _resolve_class_name_id(cls_str)
+        expected = expected_by_class.get(cn_id, 0.0) if cn_id else 0.0
+        paid = paid_by_student.get(s.id, 0.0)
+        pending = max(0.0, expected - paid)
+        total_expected += expected
+        total_paid += paid
+        if expected > 0 and pending > 0:
+            cls = f"{cls_str} - {s.class_info.section_name}" if s.class_info else "—"
+            pending_rows.append({
+                "student_id": s.id,
+                "student_name": f"{s.first_name} {s.surname or ''}".strip(),
+                "admission_number": s.admission_number,
+                "class": cls,
+                "mobile": s.mobile_number,
+                "expected": expected,
+                "paid": paid,
+                "pending": pending,
+            })
+
+    pending_rows.sort(key=lambda r: r["pending"], reverse=True)
+    grand_pending = max(0.0, total_expected - total_paid)
+
+    lines = [
+        f"## ⚠️ Pending Fees — {ay_label}",
+        "",
+        f"**Students with dues:** {len(pending_rows)}",
+        f"**Total expected (full year):** ₹{total_expected:,.2f}",
+        f"**Total paid (in window):** ₹{total_paid:,.2f}",
+        f"**Total pending:** ₹{grand_pending:,.2f}",
+        "",
+    ]
+
+    if not pending_rows:
+        lines.append("🎉 **All students are up to date with their fees for this period!**")
+    elif want_list:
+        max_show = 50
+        shown = pending_rows[:max_show]
+        more = f" of {len(pending_rows)}" if len(pending_rows) > max_show else ""
+        lines.append(f"### Top {len(shown)}{more} Students by Pending Amount")
+        lines.append("| # | Student | Adm No | Class | Mobile | Expected | Paid | Pending |")
+        lines.append("|---|---------|--------|-------|--------|---------:|-----:|--------:|")
+        for i, r in enumerate(shown, 1):
+            lines.append(
+                f"| {i} | {r['student_name']} | {r['admission_number']} | {r['class']} | "
+                f"{r['mobile'] or '—'} | ₹{r['expected']:,.0f} | ₹{r['paid']:,.0f} | "
+                f"**₹{r['pending']:,.0f}** |"
+            )
+        if len(pending_rows) > max_show:
+            lines.append("")
+            lines.append(f"_… and {len(pending_rows) - max_show} more students with pending fees._")
+
+    return ChatResponse(
+        reply="\n".join(lines),
+        tool_used="fee_pending",
+        data={
+            "card_type": "fee_pending",
+            "period": period,
+            "label": ay_label,
+            "total_expected": total_expected,
+            "total_paid": total_paid,
+            "total_pending": grand_pending,
+            "student_count": len(pending_rows),
+            "students": pending_rows[:200],
+        },
+        suggestions=[
+            "pending fees of students list for this month",
+            "pending fees of students list from past 6 months",
+            "how much fee pending for this academic year",
+            "how much fee collected today",
+        ],
+    )
+
+
 def tool_attendance_count(db: Session, who: str = "both", status: str = "all", target_date: Optional[date] = None) -> ChatResponse:
     """
     Tool: Daily attendance counts for students and/or staff.
@@ -1309,6 +1648,14 @@ def tool_help() -> ChatResponse:
             "- `how many staff absent`\n"
             "- `how many students late today`\n"
             "- `today attendance summary`\n\n"
+            "### 8️⃣ Fee Collection & Pending\n"
+            "Aggregate fee figures and lists.\n"
+            "- `how much fee collected today`\n"
+            "- `students list who paid fees today`\n"
+            "- `how much fee collected for this academic year`\n"
+            "- `how much fee pending for this academic year`\n"
+            "- `pending fees of students list for this month`\n"
+            "- `pending fees of students list from past 6 months`\n\n"
             "---\n"
             "💡 **Tip:** Use admission numbers, employee IDs, or names in any query!\n"
             "💬 **Tip:** You can also just say hi for a quick chat!"
@@ -1950,6 +2297,20 @@ def chat_message(body: ChatMessage, db: Session = Depends(get_db)):
             db,
             who=intent.params.get("who", "both"),
             status=intent.params.get("status", "all"),
+        )
+    elif intent.tool == "fee_collected":
+        return tool_fee_collected(
+            db,
+            period=intent.params.get("period", "today"),
+            months_back=intent.params.get("months_back", 0),
+            want_list=intent.params.get("want_list", False),
+        )
+    elif intent.tool == "fee_pending":
+        return tool_fee_pending(
+            db,
+            period=intent.params.get("period", "academic_year"),
+            months_back=intent.params.get("months_back", 0),
+            want_list=intent.params.get("want_list", True),
         )
     elif intent.tool == "small_talk":
         return tool_small_talk(intent.params.get("type", "greeting"), intent.params.get("original", ""))
