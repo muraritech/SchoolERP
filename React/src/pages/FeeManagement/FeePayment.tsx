@@ -4,6 +4,7 @@ import feeService, { FeeStructure, FeePayment, RazorpayOrderResponse } from '../
 import academicYearService, { AcademicYear } from '../../services/academicYearService';
 import classNameService, { ClassName } from '../../services/classNameService';
 import schoolSettingsService, { SchoolSettings } from '../../services/schoolSettingsService';
+import api from '../../services/api';
 
 declare global {
   interface Window {
@@ -111,19 +112,38 @@ const FeePaymentPage: React.FC = () => {
 
   const searchStudents = async (query: string) => {
     setStudentSearch(query);
-    if (query.length < 2) { setStudentResults([]); return; }
+    // If user clears or shrinks below 2 chars, reset results & any prior selection
+    if (query.length < 2) {
+      setStudentResults([]);
+      if (selectedStudent && query !== selectedStudent.name) {
+        setSelectedStudent(null);
+        setPayForm(p => ({ ...p, student_id: '' }));
+      }
+      return;
+    }
     try {
-      // We'll use the existing student API
-      const { default: api } = await import('../../services/api');
-      const res = await api.get(`/students?search=${encodeURIComponent(query)}&limit=10`);
-      const students = (res.data?.students || res.data || []).map((s: any) => ({
+      // Backend route: GET /api/students/?search=<q>&page_size=10&is_active=true
+      // (api baseURL already includes /api). Trailing slash is required —
+      // FastAPI returns 404 for /api/students without it.
+      const res = await api.get('/students/', {
+        params: {
+          search: query,
+          page_size: 10,
+          is_active: true,
+        },
+      });
+      const raw = Array.isArray(res.data) ? res.data : (res.data?.students || []);
+      const students: StudentOption[] = raw.map((s: any) => ({
         id: s.id,
-        name: `${s.first_name} ${s.surname || ''}`.trim(),
+        name: `${s.first_name || ''} ${s.surname || ''}`.trim() || s.admission_number,
         admission_number: s.admission_number,
         class_name: s.class_name || null,
       }));
       setStudentResults(students);
-    } catch { setStudentResults([]); }
+    } catch (err) {
+      console.error('Student search failed:', err);
+      setStudentResults([]);
+    }
   };
 
   const selectStudent = (s: StudentOption) => {
