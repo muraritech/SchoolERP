@@ -7,7 +7,8 @@ from datetime import datetime, date
 from database import get_db
 from models import (
     FeeStructure, FeePayment, PaymentGatewayConfig,
-    Student, Class, AcademicYear, ClassName, User, TermDueDate
+    Student, Class, AcademicYear, ClassName, User, TermDueDate,
+    Staff, SchoolSettings
 )
 from schemas import (
     FeeStructureCreate, FeeStructureUpdate, FeeStructureResponse,
@@ -279,9 +280,9 @@ async def get_my_children_fees(
 ):
     """Get fee summary for parent's children with term-wise breakdown."""
     students = db.query(Student).filter(
-        Student.is_active == True,
-        (Student.user_id == current_user.id) | (Student.mobile_number == current_user.phone)
-    ).all()
+        Student.is_active == 1,
+        Student.mobile_number == current_user.phone
+    ).all() if current_user.phone else []
 
     if not students:
         return {"students": [], "total_paid": 0, "total_pending": 0}
@@ -427,6 +428,190 @@ async def list_fee_payments(
 
     payments = query.order_by(desc(FeePayment.payment_date)).limit(limit).all()
     return [_payment_to_response(p, db) for p in payments]
+
+
+@router.post("/payments/email-director-daily", summary="Email daily fee collections to Director/Principal")
+async def email_director_daily(
+    target_date: Optional[str] = Query(None, description="YYYY-MM-DD; defaults to today"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Build and send a daily fee-collection summary email to the Director / Principal.
+
+    Recipients are identified as active Staff records whose `designation`
+    contains "director" or "principal" (case-insensitive) and who have an
+    email on file. All matching staff are emailed.
+    """
+    from datetime import date as _date, datetime as _dt, timedelta
+    from services.email_service import send_email
+
+    # Determine the target day
+    if target_date:
+        try:
+            day = _dt.strptime(target_date, "%Y-%m-%d").date()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid date format, use YYYY-MM-DD")
+    else:
+        day = _date.today()
+    start = _dt.combine(day, _dt.min.time())
+    end = start + timedelta(days=1)
+
+    # Locate Director and/or Principal recipients
+    recipients = (
+        db.query(Staff)
+        .filter(
+            Staff.is_active == 1,
+            (Staff.designation.ilike("%director%") | Staff.designation.ilike("%principal%")),
+            Staff.email.isnot(None),
+            Staff.email != "",
+        )
+        .order_by(Staff.id)
+        .all()
+    )
+    if not recipients:
+        raise HTTPException(
+            status_code=404,
+            detail="No active Staff with designation 'Director' or 'Principal' and a valid email was found.",
+        )
+
+    # Pull all completed payments for the day
+    payments = (
+        db.query(FeePayment)
+        .filter(
+            FeePayment.payment_date >= start,
+            FeePayment.payment_date < end,
+            FeePayment.status == "completed",
+        )
+        .order_by(FeePayment.payment_date)
+        .all()
+    )
+
+    rows = []
+    total = 0.0
+    for p in payments:
+        student = db.query(Student).filter(Student.id == p.student_id).first()
+        cls = None
+        if student and student.class_id:
+            cls = db.query(Class).filter(Class.id == student.class_id).first()
+        fee_type = None
+        if p.fee_structure_id:
+            fee_type = db.query(FeeStructure.fee_type).filter(FeeStructure.id == p.fee_structure_id).scalar()
+        amt = float(p.amount_paid or 0)
+        rows.append({
+            "receipt": p.receipt_number or "-",
+            "student": (f"{student.first_name} {student.surname or ''}".strip() if student else "-"),
+            "admission": (student.admission_number if student else "-"),
+            "class": (cls.class_name if cls else "-"),
+            "fee_type": fee_type or "-",
+            "term": (p.term if p.term is not None else "-"),
+            "amount": amt,
+            "method": p.payment_method or "-",
+            "time": (p.payment_date.strftime("%H:%M") if p.payment_date else "-"),
+        })
+        total += amt
+
+    school = db.query(SchoolSettings).first()
+    school_name = school.school_name if school else "School"
+    recipient_emails = [r.email for r in recipients]
+    recipient_descs = [
+        f"{r.first_name} {r.last_name or ''}".strip()
+        + (f" ({r.designation})" if r.designation else "")
+        for r in recipients
+    ]
+    greeting_name = "/ ".join(
+        f"{r.first_name} {r.last_name or ''}".strip() for r in recipients
+    ) or "Sir/Madam"
+    day_str = day.strftime("%d %b %Y")
+
+    if not rows:
+        text = (
+            f"Hi {greeting_name},\n\n"
+            f"No fee payments were recorded on {day_str}.\n\n"
+            f"Regards,\n{school_name}"
+        )
+        html = (
+            f"<html><body style='font-family:Arial,sans-serif'>"
+            f"<p>Hi {greeting_name},</p>"
+            f"<p>No fee payments were recorded on <b>{day_str}</b>.</p>"
+            f"<p style='color:#6b7280;font-size:12px'>Regards,<br/>{school_name}</p>"
+            f"</body></html>"
+        )
+    else:
+        tr = "".join(
+            f"<tr>"
+            f"<td style='padding:6px 8px;text-align:center'>{i + 1}</td>"
+            f"<td style='padding:6px 8px'>{r['receipt']}</td>"
+            f"<td style='padding:6px 8px'>{r['student']}</td>"
+            f"<td style='padding:6px 8px'>{r['admission']}</td>"
+            f"<td style='padding:6px 8px'>{r['class']}</td>"
+            f"<td style='padding:6px 8px'>{r['fee_type']}</td>"
+            f"<td style='padding:6px 8px;text-align:center'>{r['term']}</td>"
+            f"<td style='padding:6px 8px;text-align:right'>&#8377; {r['amount']:.2f}</td>"
+            f"<td style='padding:6px 8px'>{r['method']}</td>"
+            f"<td style='padding:6px 8px'>{r['time']}</td>"
+            f"</tr>"
+            for i, r in enumerate(rows)
+        )
+        html = (
+            "<html><body style='font-family:Arial,sans-serif;color:#111827'>"
+            f"<p>Hi {greeting_name},</p>"
+            f"<p>Below is the summary of fee payments collected on <b>{day_str}</b>.</p>"
+            "<table cellspacing='0' cellpadding='0' "
+            "style='border-collapse:collapse;font-size:13px;border:1px solid #d1d5db'>"
+            "<thead style='background:#f3f4f6'>"
+            "<tr>"
+            "<th style='padding:8px;border:1px solid #d1d5db'>#</th>"
+            "<th style='padding:8px;border:1px solid #d1d5db'>Receipt</th>"
+            "<th style='padding:8px;border:1px solid #d1d5db'>Student</th>"
+            "<th style='padding:8px;border:1px solid #d1d5db'>Admission #</th>"
+            "<th style='padding:8px;border:1px solid #d1d5db'>Class</th>"
+            "<th style='padding:8px;border:1px solid #d1d5db'>Fee Type</th>"
+            "<th style='padding:8px;border:1px solid #d1d5db'>Term</th>"
+            "<th style='padding:8px;border:1px solid #d1d5db'>Amount</th>"
+            "<th style='padding:8px;border:1px solid #d1d5db'>Method</th>"
+            "<th style='padding:8px;border:1px solid #d1d5db'>Time</th>"
+            "</tr></thead>"
+            f"<tbody style='border:1px solid #d1d5db'>{tr}</tbody>"
+            "<tfoot><tr style='background:#fef3c7;font-weight:bold'>"
+            "<td colspan='7' style='padding:8px;text-align:right;border:1px solid #d1d5db'>Total</td>"
+            f"<td style='padding:8px;text-align:right;border:1px solid #d1d5db'>&#8377; {total:.2f}</td>"
+            f"<td colspan='2' style='padding:8px;border:1px solid #d1d5db'>{len(rows)} payment(s)</td>"
+            "</tr></tfoot>"
+            "</table>"
+            f"<p style='margin-top:18px;color:#6b7280;font-size:12px'>"
+            f"Generated automatically by {school_name} School ERP."
+            "</p>"
+            "</body></html>"
+        )
+        text_lines = [f"Daily Fee Collections - {day_str}", ""]
+        for i, r in enumerate(rows):
+            text_lines.append(
+                f"{i + 1}. {r['receipt']} | {r['student']} ({r['admission']}, {r['class']}) "
+                f"| {r['fee_type']} Term {r['term']} | Rs.{r['amount']:.2f} via {r['method']} at {r['time']}"
+            )
+        text_lines += ["", f"Total: Rs.{total:.2f} ({len(rows)} payments)"]
+        text = "\n".join(text_lines)
+
+    subject = f"Daily Fee Collections - {day_str} ({len(rows)} payments, Rs.{total:.2f})"
+    sent = send_email(recipient_emails, subject, text, html, from_name=school_name)
+    if not sent:
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to send email - check SMTP configuration in server logs.",
+        )
+
+    return {
+        "sent": True,
+        "director_email": ", ".join(recipient_emails),
+        "director_name": ", ".join(recipient_descs),
+        "recipients": [
+            {"name": d, "email": e}
+            for d, e in zip(recipient_descs, recipient_emails)
+        ],
+        "date": day.isoformat(),
+        "count": len(rows),
+        "total_amount": round(total, 2),
+    }
 
 
 @router.get("/payments/history/{student_id}", response_model=List[FeePaymentResponse], summary="Student Payment History")

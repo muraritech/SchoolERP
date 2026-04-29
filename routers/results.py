@@ -42,9 +42,9 @@ async def get_my_children_results(
 ):
     """Get exam results for parent's children."""
     students = db.query(Student).filter(
-        Student.is_active == True,
-        (Student.user_id == current_user.id) | (Student.mobile_number == current_user.phone)
-    ).all()
+        Student.is_active == 1,
+        Student.mobile_number == current_user.phone
+    ).all() if current_user.phone else []
 
     if not students:
         return {"students": []}
