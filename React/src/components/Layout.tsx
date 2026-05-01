@@ -182,6 +182,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         { path: '/staff/departments', label: 'Departments', icon: FaBuilding, roles: ['super_admin', 'admin'] },
         { path: '/staff/list', label: 'Staff List', icon: FaUsers, roles: ['super_admin', 'admin'] },
         { path: '/staff/salary', label: 'Salary', icon: FaMoneyBillWave, roles: ['super_admin', 'admin'] },
+        { path: '/staff/announcements', label: 'Announcements', icon: FaBullseye, roles: ['super_admin', 'admin', 'principal'] },
       ]
     },
     {

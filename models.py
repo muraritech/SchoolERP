@@ -919,6 +919,41 @@ class TermDueDate(Base):
     academic_year = relationship("AcademicYear")
 
 
+# ==================== MOBILE LOGIN LOG ====================
+class MobileLoginLog(Base):
+    """Audit log of mobile-app logins (per successful OTP verification).
+    Used by the dashboard to compute 'currently logged-in' vs 'ever logged-in'.
+    """
+    __tablename__ = "mobile_login_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    role = Column(String(20), nullable=False, index=True)  # 'parent' | 'teacher'
+    login_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    last_seen_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    device_name = Column(String(100), nullable=True)
+    logout_at = Column(DateTime, nullable=True)
+
+    user = relationship("User")
+
+
+# ==================== ANNOUNCEMENTS ====================
+class Announcement(Base):
+    """School-wide announcements posted by Principal/Admin and pushed to the mobile app."""
+    __tablename__ = "announcements"
+
+    id = Column(Integer, primary_key=True, index=True)
+    sender_user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    title = Column(String(200), nullable=False)
+    body = Column(Text, nullable=False)
+    audience = Column(String(20), default="all", nullable=False)  # 'all' | 'parents' | 'teachers'
+    push_sent_count = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    sender = relationship("User")
+
+
 # ==================== MOBILE OTP ====================
 class MobileOtp(Base):
     """One-time passwords for the mobile app login flow."""

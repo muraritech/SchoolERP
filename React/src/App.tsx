@@ -37,6 +37,7 @@ import AcademicCalendarPage from './pages/AcademicCalendar/AcademicCalendar';
 import AnnualReport from './pages/Reports/AnnualReport';
 import AssessmentReport from './pages/Reports/AssessmentReport';
 import HomeworkPage from './pages/Homework/Homework';
+import AnnouncementsPage from './pages/Announcements/Announcements';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated, isLoading, menuAccess } = useAuth();
@@ -369,6 +370,14 @@ const AppRoutes = () => {
         element={
           <ProtectedRoute>
             <StaffSalary />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/staff/announcements"
+        element={
+          <ProtectedRoute>
+            <AnnouncementsPage />
           </ProtectedRoute>
         }
       />

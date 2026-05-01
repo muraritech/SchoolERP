@@ -22,8 +22,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import MobileOtp, Student, Staff, User, Role, Parent, RoleEnum
-from auth import AuthService
+from models import MobileOtp, Student, Staff, User, Role, Parent, RoleEnum, MobileLoginLog
+from auth import AuthService, get_current_user
 from services.email_service import send_otp_email
 from config import settings
 
@@ -266,6 +266,26 @@ def verify_otp(payload: VerifyOtpIn, db: Session = Depends(get_db)):
     db.commit()
 
     token = AuthService.create_access_token(user_id=user.id, role=user.role.name)
+
+    # Log the mobile login so the dashboard can report active sessions.
+    try:
+        login_role = "parent" if user.role.name == RoleEnum.PARENT.value else (
+            "teacher" if user.role.name == RoleEnum.TEACHER.value else user.role.name
+        )
+        now = datetime.utcnow()
+        log = MobileLoginLog(
+            user_id=user.id,
+            role=login_role,
+            login_at=now,
+            expires_at=now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+            last_seen_at=now,
+        )
+        db.add(log)
+        db.commit()
+    except Exception as e:
+        logger.warning("Failed to write MobileLoginLog for user %s: %s", user.id, e)
+        db.rollback()
+
     return VerifyOtpOut(
         access_token=token,
         role=user.role.name,
@@ -273,3 +293,32 @@ def verify_otp(payload: VerifyOtpIn, db: Session = Depends(get_db)):
         full_name=user.full_name or "",
         expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
+
+
+@router.post("/logout", status_code=200)
+def logout(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Mark the user's active login session as logged-out on the dashboard."""
+    try:
+        now = datetime.utcnow()
+        log = (
+            db.query(MobileLoginLog)
+            .filter(
+                MobileLoginLog.user_id == current_user.id,
+                MobileLoginLog.logout_at.is_(None),
+            )
+            .order_by(MobileLoginLog.id.desc())
+            .first()
+        )
+        if log:
+            log.logout_at = now
+            db.commit()
+    except Exception as e:
+        logger.warning("Failed to set logout_at for user %s: %s", current_user.id, e)
+        db.rollback()
+    return {"ok": True}
+
+
+@router.post("/heartbeat", status_code=200)
+def heartbeat(current_user: User = Depends(get_current_user)):
+    """Lightweight keep-alive. get_current_user already bumps last_seen_at."""
+    return {"ok": True}

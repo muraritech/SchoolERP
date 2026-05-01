@@ -137,6 +137,34 @@ async def get_current_user(
         )
     # Set audit context so created_by / modified_by are populated automatically
     _audit_user_name.set(user.full_name or user.username)
+
+    # Touch the most-recent active MobileLoginLog row so the dashboard can show
+    # 'currently active' status. Best-effort; never blocks the request.
+    try:
+        role_name = user.role.name if user.role else None
+        if role_name in ("parent", "teacher"):
+            from models import MobileLoginLog
+            from datetime import datetime as _dt
+            now = _dt.utcnow()
+            log = (
+                db.query(MobileLoginLog)
+                .filter(
+                    MobileLoginLog.user_id == user.id,
+                    MobileLoginLog.expires_at > now,
+                    MobileLoginLog.logout_at.is_(None),
+                )
+                .order_by(MobileLoginLog.id.desc())
+                .first()
+            )
+            if log:
+                log.last_seen_at = now
+                db.commit()
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+
     return user
 
 # Dependency to verify role-based access
