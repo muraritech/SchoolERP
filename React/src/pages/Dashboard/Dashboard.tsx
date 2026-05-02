@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import dashboardService, { DashboardStats, ClassTopperInfo, TopperExam } from '../../services/dashboardService';
+import MobileLoginsCard from '../../components/MobileLoginsCard';
 import {
   PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   ResponsiveContainer, ComposedChart, Line
@@ -295,6 +296,9 @@ const Dashboard = () => {
       </div>
 
       {/* ==================== CHARTS ROW (Attendance only) ==================== */}
+      {(((user as any)?.role === 'super_admin') || ((user as any)?.role === 'admin') || ((user as any)?.role === 'principal')) && (
+        <MobileLoginsCard totalTeachers={stats.staff.teachers} />
+      )}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
         {/* Attendance Pie Chart */}
         <div onClick={() => navigate('/attendance/summary')} className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm cursor-pointer hover:shadow-md hover:scale-[1.02] transition-all">

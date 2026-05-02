@@ -159,6 +159,19 @@ const feeService = {
     return res.data;
   },
 
+  emailDirectorDaily: async (targetDate?: string): Promise<{
+    sent: boolean;
+    director_email: string;
+    director_name: string;
+    date: string;
+    count: number;
+    total_amount: number;
+  }> => {
+    const params = targetDate ? `?target_date=${targetDate}` : '';
+    const res = await api.post(`/fees/payments/email-director-daily${params}`);
+    return res.data;
+  },
+
   // Fee Summary
   getFeeSummary: async (
     academicYearId?: number,

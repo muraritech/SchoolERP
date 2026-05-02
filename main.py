@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from database import engine, Base
-from routers import auth, subjects, students, class_names, sections, class_sections, grades, academic_years, exam_types, examination_schedules, marks_entry, devices, attendance, sms, results, dashboard, chat, role_access, fees, payment_gateway, whatsapp, school_settings, helpdesk, departments, staff, staff_attendance, staff_salary, push_receiver, academic_calendar, reports, scholastic, notifications, easytimepro
+from routers import auth, subjects, students, class_names, sections, class_sections, grades, academic_years, exam_types, examination_schedules, marks_entry, devices, attendance, sms, results, dashboard, chat, role_access, fees, payment_gateway, whatsapp, school_settings, helpdesk, departments, staff, staff_attendance, staff_salary, push_receiver, academic_calendar, reports, scholastic, notifications, easytimepro, mobile_auth, homework, parent, mobile_stats, announcements
 from config import settings
 import logging
 
@@ -95,6 +95,11 @@ app.include_router(academic_calendar.router)
 app.include_router(reports.router)
 app.include_router(scholastic.router)
 app.include_router(notifications.router)
+app.include_router(mobile_auth.router)
+app.include_router(homework.router)
+app.include_router(parent.router)
+app.include_router(mobile_stats.router)
+app.include_router(announcements.router)
 
 @app.get("/", tags=["Health"])
 async def root():

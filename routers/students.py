@@ -91,9 +91,9 @@ async def get_my_children(
 ):
     """Get students linked to the current parent user."""
     students = db.query(Student).options(joinedload(Student.class_info)).filter(
-        Student.is_active == True,
-        (Student.user_id == current_user.id) | (Student.mobile_number == current_user.phone)
-    ).all()
+        Student.is_active == 1,
+        Student.mobile_number == current_user.phone
+    ).all() if current_user.phone else []
 
     return [
         {

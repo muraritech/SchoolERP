@@ -19,6 +19,61 @@ from auth import get_current_user, require_role, User
 router = APIRouter(prefix="/api/marks-entry", tags=["Marks Entry"])
 
 
+@router.get("/teacher-options", summary="Lookups for teacher mobile marks entry")
+async def get_teacher_options(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Returns everything the mobile teacher needs to pick before opening the grid:
+    - current academic year (id + name)
+    - all active class sections with a friendly label "<class> - <section>"
+    - all active exam types for the current academic year (plus any without one)
+    """
+    current_year = db.query(AcademicYear).filter(AcademicYear.is_current == True).first()
+    if not current_year:
+        current_year = db.query(AcademicYear).order_by(AcademicYear.id.desc()).first()
+    academic_year_id = current_year.id if current_year else None
+    academic_year_name = current_year.name if current_year else None
+
+    sections = (
+        db.query(ClassSection)
+        .options(joinedload(ClassSection.class_name), joinedload(ClassSection.section))
+        .filter(ClassSection.is_active == True)
+        .all()
+    )
+    section_list = []
+    for cs in sections:
+        cn = cs.class_name.name if cs.class_name else ""
+        sn = cs.section.name if cs.section else ""
+        label = f"{cn} - {sn}".strip(" -")
+        section_list.append({
+            "id": cs.id,
+            "class_name": cn,
+            "section_name": sn,
+            "label": label or f"Section {cs.id}",
+        })
+    section_list.sort(key=lambda x: x["label"])
+
+    exam_q = db.query(ExamType).filter(ExamType.is_active == True)
+    if academic_year_id:
+        exam_q = exam_q.filter(
+            (ExamType.academic_year_id == academic_year_id) | (ExamType.academic_year_id == None)
+        )
+    exam_types = exam_q.order_by(ExamType.display_order).all()
+    exam_list = [
+        {"id": e.id, "name": e.name, "academic_year_id": e.academic_year_id}
+        for e in exam_types
+    ]
+
+    return {
+        "academic_year_id": academic_year_id,
+        "academic_year_name": academic_year_name,
+        "class_sections": section_list,
+        "exam_types": exam_list,
+    }
+
+
 @router.get("/grid", response_model=MarksEntryGridResponse, summary="Get Marks Entry Grid")
 async def get_marks_entry_grid(
     exam_type_id: int,

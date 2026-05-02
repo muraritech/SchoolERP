@@ -917,3 +917,95 @@ class TermDueDate(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     academic_year = relationship("AcademicYear")
+
+
+# ==================== MOBILE LOGIN LOG ====================
+class MobileLoginLog(Base):
+    """Audit log of mobile-app logins (per successful OTP verification).
+    Used by the dashboard to compute 'currently logged-in' vs 'ever logged-in'.
+    """
+    __tablename__ = "mobile_login_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    role = Column(String(20), nullable=False, index=True)  # 'parent' | 'teacher'
+    login_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    last_seen_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    device_name = Column(String(100), nullable=True)
+    logout_at = Column(DateTime, nullable=True)
+
+    user = relationship("User")
+
+
+# ==================== ANNOUNCEMENTS ====================
+class Announcement(Base):
+    """School-wide announcements posted by Principal/Admin and pushed to the mobile app."""
+    __tablename__ = "announcements"
+
+    id = Column(Integer, primary_key=True, index=True)
+    sender_user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    title = Column(String(200), nullable=False)
+    body = Column(Text, nullable=False)
+    audience = Column(String(20), default="all", nullable=False)  # 'all' | 'parents' | 'teachers'
+    push_sent_count = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    sender = relationship("User")
+
+
+# ==================== MOBILE OTP ====================
+class MobileOtp(Base):
+    """One-time passwords for the mobile app login flow."""
+    __tablename__ = "mobile_otps"
+
+    id = Column(Integer, primary_key=True, index=True)
+    mobile_number = Column(String(15), nullable=False, index=True)
+    otp_hash = Column(String(255), nullable=False)
+    role_hint = Column(String(20), nullable=True)  # 'parent' | 'teacher' | None
+    sent_to_email = Column(String(150), nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    expires_at = Column(DateTime, nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+# ==================== HOMEWORK ====================
+class HomeworkAssignment(Base):
+    """Homework assigned by a teacher to a class-section."""
+    __tablename__ = "homework_assignments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=False, index=True)
+    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=True, index=True)
+    title = Column(String(200), nullable=False)
+    description = Column(Text, nullable=True)
+    due_date = Column(Date, nullable=True, index=True)
+    assigned_by_staff_id = Column(Integer, ForeignKey("staff.id"), nullable=True)
+    assigned_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    class_info = relationship("Class")
+    subject = relationship("Subject")
+    assigned_by_staff = relationship("Staff")
+    attachments = relationship("HomeworkAttachment", back_populates="homework",
+                               cascade="all, delete-orphan")
+
+
+class HomeworkAttachment(Base):
+    """File attachments (worksheets, raw images) for a homework assignment."""
+    __tablename__ = "homework_attachments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    homework_id = Column(Integer, ForeignKey("homework_assignments.id", ondelete="CASCADE"),
+                         nullable=False, index=True)
+    file_name = Column(String(255), nullable=False)
+    file_path = Column(String(500), nullable=False)  # path under uploads/homework/
+    mime_type = Column(String(100), nullable=True)
+    file_size = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    homework = relationship("HomeworkAssignment", back_populates="attachments")

@@ -58,6 +58,29 @@ const FeePaymentPage: React.FC = () => {
   const receiptRef = useRef<HTMLDivElement>(null);
   const handlePrint = useReactToPrint({ contentRef: receiptRef });
 
+  // Email Director
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const [emailDate, setEmailDate] = useState<string>(todayIso);
+  const [emailingDirector, setEmailingDirector] = useState(false);
+
+  const handleEmailDirector = async () => {
+    if (!confirm(`Send fee collections for ${emailDate} to the Director / Principal email(s)?`)) return;
+    setEmailingDirector(true);
+    setError('');
+    setSuccess('');
+    try {
+      const res = await feeService.emailDirectorDaily(emailDate);
+      setSuccess(
+        `Emailed ${res.count} payment(s) totaling ₹${res.total_amount.toFixed(2)} ` +
+        `to ${res.director_name} <${res.director_email}> for ${res.date}.`
+      );
+    } catch (e: any) {
+      setError(e?.response?.data?.detail || 'Failed to email Director / Principal');
+    } finally {
+      setEmailingDirector(false);
+    }
+  };
+
   // School settings for receipt header
   const [schoolInfo, setSchoolInfo] = useState<SchoolSettings | null>(null);
 
@@ -330,12 +353,34 @@ const FeePaymentPage: React.FC = () => {
         <div className="h-1 bg-teal-500 rounded-t-lg"></div>
         <div className="bg-gray-100 px-4 py-3 border-b border-gray-200 flex justify-between items-center">
           <h2 className="text-lg font-normal text-orange-600 tracking-wide">FEE PAYMENTS</h2>
-          <button
-            onClick={() => { resetPayForm(); setShowPayForm(true); }}
-            className="bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded text-sm font-medium"
-          >
-            + Collect Fee
-          </button>
+          <div className="flex items-center gap-2">
+            <input
+              type="date"
+              value={emailDate}
+              onChange={e => setEmailDate(e.target.value)}
+              max={todayIso}
+              className="px-2 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              title="Date for the Director / Principal email summary"
+            />
+            <button
+              onClick={handleEmailDirector}
+              disabled={emailingDirector || !emailDate}
+              className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-3 py-2 rounded text-sm font-medium flex items-center gap-1.5"
+              title="Email this day's fee payments to the Director and Principal"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
+                <polyline points="22,6 12,13 2,6" />
+              </svg>
+              {emailingDirector ? 'Sending…' : 'Email Director / Principal'}
+            </button>
+            <button
+              onClick={() => { resetPayForm(); setShowPayForm(true); }}
+              className="bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded text-sm font-medium"
+            >
+              + Collect Fee
+            </button>
+          </div>
         </div>
         <div className="p-4 flex flex-wrap gap-4 items-end">
           <div>

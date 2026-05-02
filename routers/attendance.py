@@ -370,9 +370,9 @@ async def get_my_children_attendance(
 ):
     """Get attendance for parent's children. Supports single date or month/year view."""
     students = db.query(Student).filter(
-        Student.is_active == True,
-        (Student.user_id == current_user.id) | (Student.mobile_number == current_user.phone)
-    ).all()
+        Student.is_active == 1,
+        Student.mobile_number == current_user.phone
+    ).all() if current_user.phone else []
 
     student_ids = [s.id for s in students]
     if not student_ids:
@@ -415,7 +415,8 @@ async def get_my_children_attendance(
                     "day": day_num,
                     "weekday": d.strftime("%a"),
                     "status": log.status if log else "not_marked",
-                    "scan_time": log.scan_time.isoformat() if log and log.scan_time else None,
+                    "scan_time": log.check_in_time.isoformat() if log and log.check_in_time else None,
+                    "check_out_time": log.check_out_time.isoformat() if log and log.check_out_time else None,
                 })
 
             result.append({
@@ -449,7 +450,8 @@ async def get_my_children_attendance(
             "admission_number": s.admission_number,
             "class_name": s.class_info.class_name if s.class_info else None,
             "status": log.status if log else "not_marked",
-            "scan_time": log.scan_time.isoformat() if log and log.scan_time else None,
+            "scan_time": log.check_in_time.isoformat() if log and log.check_in_time else None,
+            "check_out_time": log.check_out_time.isoformat() if log and log.check_out_time else None,
         })
 
     return {"date": attendance_date.isoformat(), "students": result}
